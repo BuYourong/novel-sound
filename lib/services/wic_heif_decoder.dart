@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:flutter/services.dart';
 
 /// Thrown when an illustration cannot be turned into pixels.
@@ -26,9 +24,6 @@ class ReaderImageFailure implements Exception {
 class WicHeifDecoder {
   static const _channel = MethodChannel('fqapp/heic_images');
 
-  /// False on platforms without the bridge (every non-Windows target).
-  static bool get isSupported => Platform.isWindows;
-
   static Future<Uint8List> decodePng(
     Uint8List bytes, {
     int maxWidth = 2048,
@@ -48,19 +43,20 @@ class WicHeifDecoder {
     } on MissingPluginException {
       throw const ReaderImageFailure(heifUnavailableMessage, retryable: false);
     } on PlatformException catch (error) {
-      // `unsupported_image` means this system has no HEIF/HEVC decoder and
-      // `cancelled`/`busy` mean the bridge is unavailable right now. None of
-      // them improves by fetching the same file again.
+      final keepCachedBytes = switch (error.code) {
+        'unsupported_image' ||
+        'invalid_arguments' ||
+        'invalid_image' ||
+        'image_too_large' ||
+        'cancelled' ||
+        'busy' => true,
+        _ => false,
+      };
       throw ReaderImageFailure(
-        error.message?.isNotEmpty == true
-            ? error.message!
-            : (error.code == 'unsupported_image'
-                  ? heifUnavailableMessage
-                  : '插图解码失败'),
-        retryable:
-            error.code != 'unsupported_image' &&
-            error.code != 'cancelled' &&
-            error.code != 'busy',
+        error.code == 'unsupported_image'
+            ? heifUnavailableMessage
+            : (error.message?.isNotEmpty == true ? error.message! : '插图解码失败'),
+        retryable: !keepCachedBytes,
       );
     }
   }

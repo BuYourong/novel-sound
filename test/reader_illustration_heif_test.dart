@@ -1,6 +1,6 @@
 import 'dart:async';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -101,6 +101,31 @@ void main() {
       expect(isHeifUrl('https://cdn.test/a/b.png?x=.heic'), isFalse);
       expect(isHeifUrl('https://cdn.test/heic'), isFalse);
     });
+  });
+
+  group('Windows HEIF bridge errors', () {
+    const channel = MethodChannel('fqapp/heic_images');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    tearDown(() => messenger.setMockMethodCallHandler(channel, null));
+
+    for (final code in ['image_too_large', 'invalid_image', 'busy']) {
+      test('$code keeps the downloaded bytes', () async {
+        messenger.setMockMethodCallHandler(channel, (_) async {
+          throw PlatformException(code: code);
+        });
+        await expectLater(
+          WicHeifDecoder.decodePng(heifHeader(['heic'])),
+          throwsA(
+            isA<ReaderImageFailure>().having(
+              (failure) => failure.retryable,
+              'retryable',
+              isFalse,
+            ),
+          ),
+        );
+      });
+    }
   });
 
   group('loadCachedIllustrationBytes', () {

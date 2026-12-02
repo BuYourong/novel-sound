@@ -6,6 +6,7 @@ import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 
 import '../../services/poster_cache.dart';
 import '../../services/wic_heif_decoder.dart';
@@ -16,11 +17,8 @@ typedef HeifBytesLoader = Future<Uint8List> Function(String url);
 
 /// Turns HEIF bytes into PNG. Production uses the Windows bridge; tests inject
 /// their own.
-typedef HeifPngDecoder = Future<Uint8List> Function(
-  Uint8List bytes,
-  int width,
-  int height,
-);
+typedef HeifPngDecoder =
+    Future<Uint8List> Function(Uint8List bytes, int width, int height);
 
 /// True when this build should route [url] through the HEIF bridge: Windows,
 /// and the CDN named the illustration `.heic`/`.heif`.
@@ -43,11 +41,15 @@ abstract class HeifCache {
 /// The production cache: [PosterCache], so the HEIF path shares the store,
 /// cache keys and byte budget with every other illustration.
 class PosterCacheHeifCache implements HeifCache {
-  const PosterCacheHeifCache();
+  const PosterCacheHeifCache([this._manager]);
+
+  final BaseCacheManager? _manager;
+
+  BaseCacheManager get _cache => _manager ?? PosterCache.instance;
 
   @override
   Future<Uint8List?> readCached(String url) async {
-    final info = await PosterCache.instance.getFileFromCache(url);
+    final info = await _cache.getFileFromCache(url);
     if (info == null) return null;
     try {
       return await info.file.readAsBytes();
@@ -59,7 +61,7 @@ class PosterCacheHeifCache implements HeifCache {
 
   @override
   Future<Uint8List> fetchAndRead(String url) async {
-    final file = await PosterCache.instance.getSingleFile(url);
+    final file = await _cache.getSingleFile(url);
     return await file.readAsBytes();
   }
 }

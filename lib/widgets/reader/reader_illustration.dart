@@ -12,9 +12,8 @@ import '../../services/wic_heif_decoder.dart';
 import 'eink_image_provider.dart';
 import 'heif_illustration_provider.dart';
 
-typedef ReaderImageProviderFactory = ImageProvider<Object> Function(
-  ChapterImage image,
-);
+typedef ReaderImageProviderFactory =
+    ImageProvider<Object> Function(ChapterImage image);
 
 class ReaderIllustration extends StatefulWidget {
   final ChapterImage image;

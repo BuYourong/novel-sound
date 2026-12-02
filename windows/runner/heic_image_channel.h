@@ -58,7 +58,7 @@ class Channel {
                 std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                     result);
   void WorkerMain();
-  void DrainReady();
+  void ReplyToReadyJob();
   void Answer(const std::shared_ptr<Job>& job);
   void Reject(const std::shared_ptr<Job>& job, const char* code,
               const char* message);
@@ -71,9 +71,10 @@ class Channel {
   std::mutex mutex_;
   std::condition_variable wake_;
   std::deque<std::shared_ptr<Job>> jobs_;
+  size_t queued_bytes_ = 0;
   // The job the worker is decoding right now, so shutdown can answer it too.
   std::shared_ptr<Job> active_;
-  std::vector<std::shared_ptr<Job>> ready_;
+  std::shared_ptr<Job> ready_;
   std::thread worker_;
   bool stopping_ = false;
   bool shut_down_ = false;

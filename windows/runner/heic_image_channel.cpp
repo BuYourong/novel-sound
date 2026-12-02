@@ -2,6 +2,7 @@
 
 #include <flutter/standard_method_codec.h>
 
+#include <chrono>
 #include <string>
 #include <utility>
 
@@ -9,6 +10,8 @@
 
 namespace heic_image {
 namespace {
+
+constexpr size_t kQueuedByteLimit = 2 * wic_heic::kMaxEncodedBytes;
 
 uint32_t ReadDimensionArg(const flutter::EncodableMap& args, const char* key) {
   const auto it = args.find(flutter::EncodableValue(key));
@@ -110,9 +113,10 @@ void Channel::Shutdown() {
     if (shut_down_) return;
     shut_down_ = true;
     stopping_ = true;
-    outstanding.swap(ready_);
+    if (ready_) outstanding.push_back(std::move(ready_));
     for (auto& job : jobs_) outstanding.push_back(std::move(job));
     jobs_.clear();
+    queued_bytes_ = 0;
     // The worker may be inside EncodeFirstFramePng right now; answer that job
     // too, so no MethodResult is left dangling when the window goes away.
     if (active_) {
@@ -160,25 +164,26 @@ void Channel::OnDecode(
     return;
   }
 
-  auto job = std::make_shared<Job>();
-  job->max_width = ReadDimensionArg(*args, "maxWidth");
-  job->max_height = ReadDimensionArg(*args, "maxHeight");
-  job->payload.assign(bytes->begin(), bytes->end());
-
   {
     std::lock_guard<std::mutex> lock(mutex_);
     if (stopping_) {
       result->Error("cancelled", "窗口已关闭");
       return;
     }
-    if (jobs_.size() >= kMaxQueued) {
+    if (jobs_.size() >= kMaxQueued ||
+        bytes->size() > kQueuedByteLimit - queued_bytes_) {
       // A chapter with a dozen illustrations queues faster than WIC decodes;
       // the page retries when the reader scrolls back to it.
       result->Error("busy", "插图解码排队中，请稍后再试");
       return;
     }
+    auto job = std::make_shared<Job>();
+    job->max_width = ReadDimensionArg(*args, "maxWidth");
+    job->max_height = ReadDimensionArg(*args, "maxHeight");
+    job->payload.assign(bytes->begin(), bytes->end());
     job->result = std::move(result);
-    jobs_.push_back(job);
+    jobs_.push_back(std::move(job));
+    queued_bytes_ += bytes->size();
   }
   wake_.notify_one();
 }
@@ -188,10 +193,13 @@ void Channel::WorkerMain() {
     std::shared_ptr<Job> job;
     {
       std::unique_lock<std::mutex> lock(mutex_);
-      wake_.wait(lock, [this] { return stopping_ || !jobs_.empty(); });
+      wake_.wait(lock, [this] {
+        return stopping_ || (!ready_ && !jobs_.empty());
+      });
       if (stopping_) return;
       job = std::move(jobs_.front());
       jobs_.pop_front();
+      queued_bytes_ -= job->payload.size();
       active_ = job;
     }
 
@@ -200,27 +208,18 @@ void Channel::WorkerMain() {
         job->max_height, &job->png);
     // The encoded input is no longer needed; release it before the PNG bytes
     // travel to the platform thread.
-    job->payload.clear();
-    job->payload.shrink_to_fit();
+    std::vector<uint8_t>().swap(job->payload);
 
-    bool post = false;
-    {
-      std::unique_lock<std::mutex> lock(mutex_);
-      active_.reset();
-      // If the platform thread stopped draining (a failed PostMessage means the
-      // window is gone), park here instead of stacking undelivered PNGs. The
-      // wait ends at shutdown or when the platform thread catches up.
-      wake_.wait(lock, [this] {
-        return stopping_ || ready_.size() < kMaxQueued;
-      });
-      // During shutdown the reply is answered by Shutdown(); the window may
-      // already be gone, so posting would be pointless or unsafe.
-      if (!stopping_) {
-        ready_.push_back(job);
-        post = true;
-      }
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (stopping_) return;
+    ready_ = std::move(active_);
+    // A full Win32 message queue can reject the wakeup. Retry without holding
+    // the lock so the UI can drain its queue or shut the worker down.
+    while (!stopping_ && !::PostMessageW(window_, kDecodeDoneMessage, 0, 0)) {
+      if (::GetLastError() == ERROR_INVALID_WINDOW_HANDLE) return;
+      wake_.wait_for(lock, std::chrono::milliseconds(20),
+                     [this] { return stopping_; });
     }
-    if (post) ::PostMessage(window_, kDecodeDoneMessage, 0, 0);
   }
 }
 
@@ -228,19 +227,19 @@ bool Channel::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
   (void)wparam;
   (void)lparam;
   if (message != kDecodeDoneMessage) return false;
-  DrainReady();
+  ReplyToReadyJob();
   return true;
 }
 
-void Channel::DrainReady() {
-  std::vector<std::shared_ptr<Job>> batch;
+void Channel::ReplyToReadyJob() {
+  std::shared_ptr<Job> job;
   {
     std::lock_guard<std::mutex> lock(mutex_);
-    batch.swap(ready_);
+    job = std::move(ready_);
   }
-  // The worker may be parked waiting for room; it can continue now.
-  wake_.notify_all();
-  for (const auto& job : batch) Answer(job);
+  if (!job) return;
+  Answer(job);
+  wake_.notify_one();
 }
 
 void Channel::Answer(const std::shared_ptr<Job>& job) {

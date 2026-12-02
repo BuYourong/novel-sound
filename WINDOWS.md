@@ -16,12 +16,9 @@ Windows 10/11 x64：解压完整目录后运行 `fqapp.exe`，不要单独移动
 推荐流 Page Up/Page Down 切换上一条/下一条。竖片完整显示，两侧留边。
 阅读器使用滚轮、方向键或 Page Up/Page Down，宽窗口提供可搜索的侧边目录（`Ctrl + B` 折叠/展开，`F11` 全屏）。
 
-小说正文插图由上游以 HEIC（HEVC 编码的 HEIF）下发，Flutter 自带的解码器不认识这种格式，
-所以 Windows 版改由系统的 Windows Imaging Component 解码，再交给原来的图片控件显示。
-这需要系统装有「HEIF 图像扩展」（HEIF Image Extension，微软商店免费提供）——
-能在此电脑的资源管理器里直接预览 .heic 图片的机器已经具备。缺少该扩展时插图位置
-显示「插图加载失败」；再点「重试插图」只重新读取已缓存的图片，不会重复下载，
-装上扩展后即可直接显示。其余格式（JPEG/PNG/WebP/GIF）不经过这条路径。
+部分小说正文插图使用 HEIC（HEVC 编码的 HEIF）。Windows 版使用系统的图像解码组件显示这类插图。
+如果应用提示系统缺少 HEIF 或 HEVC 解码支持，可在 Microsoft Store 检查「HEIF 图像扩展」和
+「HEVC 视频扩展」。安装后重新打开应用，即可从仍在缓存中的原图重试。
 
 最小化后按后台播放设置继续播放，关闭窗口保存进度并退出。
 
