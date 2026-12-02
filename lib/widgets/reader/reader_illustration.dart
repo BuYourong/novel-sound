@@ -21,6 +21,10 @@ class ReaderIllustration extends StatefulWidget {
   final ReaderImageProviderFactory? providerFactory;
   final bool allowFullscreen;
 
+  /// 章节正文插图在 Windows 上走 HEIC 桥；评论配图等缩略图显式传 false，
+  /// 保持原来的网络解码路径（这些图没有 HEIF 来源，也不需要 WIC 通道）。
+  final bool allowHeifBridge;
+
   /// Decode cap for the inline view. Defaults leave chapter illustrations at
   /// their native size; thumbnail callers (comment attachments) pass their
   /// box size so a 96dp image never decodes as a 2048×4096 bitmap.
@@ -35,6 +39,7 @@ class ReaderIllustration extends StatefulWidget {
     required this.image,
     this.providerFactory,
     this.allowFullscreen = true,
+    this.allowHeifBridge = true,
     this.maxDecodeWidth,
     this.maxDecodeHeight,
   });
@@ -57,10 +62,10 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   Timer? _loadTimer;
 
   /// Set when the last failure cannot be fixed by downloading again — no HEIF
-  /// decoder on this system, bytes the decoder refuses, or a closing window.
-  /// The next retry then re-reads the cached file instead of fetching it again,
-  /// so a machine missing the HEIF extension does not keep pulling the same
-  /// illustration.
+  /// decoder on this system, bytes the decoder refuses, a closing window or a
+  /// decode backlog. The next retry then re-reads the cached file instead of
+  /// fetching it again, so a machine missing the HEIF extension does not keep
+  /// pulling the same illustration.
   String? _permanentFailure;
 
   @override
@@ -116,12 +121,24 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
 
   /// 章节插图默认走 CachedNetworkImageProvider；只有 Windows 上、上游地址
   /// 明确是 .heic/.heif 的插图改走 WIC 桥（Flutter 在 Windows 没有 HEIF
-  /// 解码器）。评论配图由调用方的 providerFactory 接管，不走这里。
+  /// 解码器）。调用方显式关闭 [ReaderIllustration.allowHeifBridge] 时始终
+  /// 沿用原路径。
+  /// Whether this illustration goes through the WIC bridge.
+  ///
+  /// The same predicate [_networkProvider] uses to pick the provider. It cannot
+  /// be read back off [_provider]: in e-ink mode that field holds the
+  /// [EinkImageProvider] wrapper, and a failed HEIF image would then be retried
+  /// as an ordinary one.
+  bool get _usesHeifBridge =>
+      widget.providerFactory == null &&
+      widget.allowHeifBridge &&
+      shouldUseHeifBridge(widget.image.url);
+
   ImageProvider<Object> _networkProvider() {
     final url = widget.image.url;
     final maxWidth = widget.maxDecodeWidth ?? 2048;
     final maxHeight = widget.maxDecodeHeight ?? 4096;
-    if (shouldUseHeifBridge(url)) {
+    if (widget.allowHeifBridge && shouldUseHeifBridge(url)) {
       return HeifIllustrationProvider(
         url,
         maxWidth: maxWidth,
@@ -142,7 +159,10 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   void didUpdateWidget(covariant ReaderIllustration oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image.url != widget.image.url ||
-        oldWidget.providerFactory != widget.providerFactory) {
+        oldWidget.providerFactory != widget.providerFactory ||
+        oldWidget.allowHeifBridge != widget.allowHeifBridge ||
+        oldWidget.maxDecodeWidth != widget.maxDecodeWidth ||
+        oldWidget.maxDecodeHeight != widget.maxDecodeHeight) {
       _stalled = false;
       _permanentFailure = null;
       _provider = _createProvider();
@@ -158,11 +178,19 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     // cached file again still picks up a system that has since gained the
     // decoder, so the retry stays useful.
     final keepCachedBytes = _permanentFailure != null;
+    final usesHeifBridge = _usesHeifBridge;
     setState(() => _retrying = true);
     try {
+      // Injected providers own their own source; the original code left their
+      // cache alone and so does this.
       if (!keepCachedBytes && widget.providerFactory == null) {
-        // Drop the disk entry from the store the provider actually reads.
-        await PosterCache.instance.removeFile(widget.image.url);
+        if (usesHeifBridge) {
+          // The HEIF path reads PosterCache directly, so drop that disk entry.
+          await PosterCache.instance.removeFile(widget.image.url);
+        } else {
+          // Every other image keeps the original eviction call and store.
+          await CachedNetworkImage.evictFromCache(widget.image.url);
+        }
       }
       // The in-memory cache holds only decoded frames, so clearing it never
       // costs a download and lets a retry re-read whatever is on disk.
@@ -212,6 +240,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
                   image: image,
                   providerFactory: factory,
                   allowFullscreen: false,
+                  allowHeifBridge: widget.allowHeifBridge,
                 ),
               ),
             ),

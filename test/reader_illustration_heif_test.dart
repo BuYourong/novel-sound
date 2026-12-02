@@ -103,6 +103,35 @@ void main() {
     });
   });
 
+  group('loadCachedIllustrationBytes', () {
+    test('reads an existing file without touching the network', () async {
+      final cache = _CountingCache(_solidPng);
+      // A file the cache already has, whose validity has expired.
+      cache.seed('https://example.test/old.heic');
+
+      final bytes = await loadCachedIllustrationBytes(
+        'https://example.test/old.heic',
+        cache: cache,
+      );
+
+      expect(bytes, _solidPng);
+      expect(cache.networkReads, 0, reason: '已有文件不应先走网络');
+      expect(cache.cachedReads, 1);
+    });
+
+    test('falls back to the network only when nothing is cached', () async {
+      final cache = _CountingCache(_solidPng);
+
+      final bytes = await loadCachedIllustrationBytes(
+        'https://example.test/fresh.heic',
+        cache: cache,
+      );
+
+      expect(bytes, _solidPng);
+      expect(cache.networkReads, 1);
+    });
+  });
+
   group('HeifIllustrationProvider', () {
     testWidgets('decodes HEIF through the injected decoder', (tester) async {
       await tester.runAsync(() async {
@@ -204,4 +233,30 @@ Future<ImageInfo> _resolve(ImageProvider<Object> provider) {
   );
   stream.addListener(listener);
   return completer.future;
+}
+
+/// Cache double that counts network reads and can serve a pre-seeded, already
+/// expired entry — the case where a HEIC illustration is on disk but its URL
+/// signature has lapsed.
+class _CountingCache implements HeifCache {
+  _CountingCache(this.bytes);
+
+  final Uint8List bytes;
+  var networkReads = 0;
+  var cachedReads = 0;
+  var _seeded = false;
+
+  void seed(String url) => _seeded = true;
+
+  @override
+  Future<Uint8List?> readCached(String url) async {
+    cachedReads++;
+    return _seeded ? bytes : null;
+  }
+
+  @override
+  Future<Uint8List> fetchAndRead(String url) async {
+    networkReads++;
+    return bytes;
+  }
 }

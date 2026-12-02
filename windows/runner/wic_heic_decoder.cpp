@@ -4,6 +4,7 @@
 #include <wincodec.h>
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <limits>
 
@@ -194,16 +195,26 @@ Status EncodeFirstFramePng(const uint8_t* data, size_t size,
   if (source_height > limit_height) {
     scale = std::min(scale, static_cast<double>(limit_height) / source_height);
   }
+  // The pixel budget can bind before either side does, so fold it into the
+  // same ratio instead of shaving one side pixel by pixel (which would drift
+  // the aspect ratio).
+  const double pixels = static_cast<double>(source_width) * source_height;
+  if (pixels * scale * scale > static_cast<double>(kMaxPixels)) {
+    scale = std::sqrt(static_cast<double>(kMaxPixels) / pixels);
+  }
   uint32_t width = static_cast<uint32_t>(
       std::max(1.0, static_cast<double>(source_width) * scale));
   uint32_t height = static_cast<uint32_t>(
       std::max(1.0, static_cast<double>(source_height) * scale));
-  while (static_cast<uint64_t>(width) * height > kMaxPixels) {
+  // Rounding can still land one pixel over the budget; step the longer side.
+  if (static_cast<uint64_t>(width) * height > kMaxPixels) {
     if (width >= height) {
-      width = std::max(1u, width - 1);
+      width = static_cast<uint32_t>(kMaxPixels / height);
     } else {
-      height = std::max(1u, height - 1);
+      height = static_cast<uint32_t>(kMaxPixels / width);
     }
+    width = std::max(1u, width);
+    height = std::max(1u, height);
   }
 
   // Scale through WIC rather than materialising the native bitmap first.

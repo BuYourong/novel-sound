@@ -29,20 +29,54 @@ typedef HeifPngDecoder = Future<Uint8List> Function(
 /// handles it — keeps using [CachedNetworkImageProvider] unchanged.
 bool shouldUseHeifBridge(String url) => Platform.isWindows && isHeifUrl(url);
 
-/// The production loader: the same [PosterCache] store, cache key and
-/// stale-cache fallback [CachedNetworkImageProvider] uses.
-Future<Uint8List> loadCachedIllustrationBytes(String url) async {
-  final cache = PosterCache.instance;
-  try {
-    final file = await cache.getSingleFile(url);
-    return await file.readAsBytes();
-  } catch (error) {
-    // Offline: a cached copy past its `validTill` is still better than nothing,
-    // which is exactly what the normal provider does through its stream.
-    final stale = await cache.getFileFromCache(url);
-    if (stale != null) return stale.file.readAsBytes();
-    throw ReaderImageFailure('$error');
+/// What the HEIF path needs from a cache: the bytes already on disk, or a
+/// fetch when there are none. Narrow on purpose — the normal provider keeps
+/// using [BaseCacheManager] directly.
+abstract class HeifCache {
+  /// Bytes of an existing file, valid or expired; null when there is none.
+  Future<Uint8List?> readCached(String url);
+
+  /// Fetches through the network and returns the stored bytes.
+  Future<Uint8List> fetchAndRead(String url);
+}
+
+/// The production cache: [PosterCache], so the HEIF path shares the store,
+/// cache keys and byte budget with every other illustration.
+class PosterCacheHeifCache implements HeifCache {
+  const PosterCacheHeifCache();
+
+  @override
+  Future<Uint8List?> readCached(String url) async {
+    final info = await PosterCache.instance.getFileFromCache(url);
+    if (info == null) return null;
+    try {
+      return await info.file.readAsBytes();
+    } catch (_) {
+      // The database still lists it but the file is gone: fetch normally.
+      return null;
+    }
   }
+
+  @override
+  Future<Uint8List> fetchAndRead(String url) async {
+    final file = await PosterCache.instance.getSingleFile(url);
+    return await file.readAsBytes();
+  }
+}
+
+/// The production loader.
+///
+/// A file already on disk wins, even when its `validTill` has passed. The CDN
+/// signs illustration URLs with a short expiry, so a stale copy is usually the
+/// exact bitmap the page needs; asking the network first would stall the whole
+/// page behind a fresh signature and, offline, never resolve at all.
+Future<Uint8List> loadCachedIllustrationBytes(
+  String url, {
+  HeifCache cache = const PosterCacheHeifCache(),
+}) async {
+  final cached = await cache.readCached(url);
+  if (cached != null) return cached;
+  return cache.fetchAndRead(url);
 }
 
 /// Network illustration provider for HEIC payloads Flutter cannot decode.

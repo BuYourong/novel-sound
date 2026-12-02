@@ -113,6 +113,12 @@ void Channel::Shutdown() {
     outstanding.swap(ready_);
     for (auto& job : jobs_) outstanding.push_back(std::move(job));
     jobs_.clear();
+    // The worker may be inside EncodeFirstFramePng right now; answer that job
+    // too, so no MethodResult is left dangling when the window goes away.
+    if (active_) {
+      outstanding.push_back(std::move(active_));
+      active_.reset();
+    }
   }
   wake_.notify_all();
 
@@ -186,6 +192,7 @@ void Channel::WorkerMain() {
       if (stopping_) return;
       job = std::move(jobs_.front());
       jobs_.pop_front();
+      active_ = job;
     }
 
     job->status = wic_heic::EncodeFirstFramePng(
@@ -198,7 +205,14 @@ void Channel::WorkerMain() {
 
     bool post = false;
     {
-      std::lock_guard<std::mutex> lock(mutex_);
+      std::unique_lock<std::mutex> lock(mutex_);
+      active_.reset();
+      // If the platform thread stopped draining (a failed PostMessage means the
+      // window is gone), park here instead of stacking undelivered PNGs. The
+      // wait ends at shutdown or when the platform thread catches up.
+      wake_.wait(lock, [this] {
+        return stopping_ || ready_.size() < kMaxQueued;
+      });
       // During shutdown the reply is answered by Shutdown(); the window may
       // already be gone, so posting would be pointless or unsafe.
       if (!stopping_) {
@@ -224,6 +238,8 @@ void Channel::DrainReady() {
     std::lock_guard<std::mutex> lock(mutex_);
     batch.swap(ready_);
   }
+  // The worker may be parked waiting for room; it can continue now.
+  wake_.notify_all();
   for (const auto& job : batch) Answer(job);
 }
 

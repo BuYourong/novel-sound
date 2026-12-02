@@ -43,8 +43,9 @@ class Channel {
   Channel(const Channel&) = delete;
   Channel& operator=(const Channel&) = delete;
 
-  // Answers every outstanding decode with a cancellation error, stops the
-  // worker and joins it, then detaches the handler. Safe to call more than once.
+  // Answers every outstanding decode — queued, in flight and finished but not
+  // yet drained — with a cancellation error, stops the worker and joins it,
+  // then detaches the handler. Safe to call more than once.
   void Shutdown();
 
   // Returns true when |message| was kDecodeDoneMessage and has been consumed.
@@ -70,6 +71,8 @@ class Channel {
   std::mutex mutex_;
   std::condition_variable wake_;
   std::deque<std::shared_ptr<Job>> jobs_;
+  // The job the worker is decoding right now, so shutdown can answer it too.
+  std::shared_ptr<Job> active_;
   std::vector<std::shared_ptr<Job>> ready_;
   std::thread worker_;
   bool stopping_ = false;
