@@ -249,14 +249,16 @@ class ChapterContent {
   /// shows everything it knows how to show: pre-v3 flattened blocks, missing
   /// illustrations, or body text that still holds an inline content marker.
   /// Cached content remains readable while a source refresh is attempted.
-  bool needsRefresh({DateTime? now}) =>
+  /// Set [refreshImageUrls] to false when all illustrations are stored offline.
+  bool needsRefresh({DateTime? now, bool refreshImageUrls = true}) =>
       !blockTypesChecked ||
       illustrationsChecked &&
           blocks.any(
             (block) =>
                 block is ChapterParagraph && _holdsContentMarker(block.text),
           ) ||
-      needsImageRefresh(now: now);
+      !illustrationsChecked ||
+      (refreshImageUrls && needsImageRefresh(now: now));
 
   ChapterContent withoutLeadingTitle(String title) {
     final wanted = title.replaceAll(_titleSpaces, '');
@@ -802,9 +804,8 @@ String normalizeChapterText(
   for (final node in parseFragment(source).nodes) {
     append(node);
   }
-  return splitChapterParagraphs(
-    _stripContentMarkers(output.toString()),
-  ).join('\n');
+  return splitChapterParagraphs(_stripContentMarkers(output.toString()))
+      .join('\n');
 }
 
 /// Splits plain text from either the network or an existing offline cache.
