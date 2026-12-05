@@ -21,6 +21,7 @@ on:
       - 'scripts/prepare_core.cjs'
       - 'scripts/run_rust_host_tests.ps1'
       - '.github/workflows/windows.yml'
+      - '.github/workflows/release.yml'
   push:
     branches: [master, listen-follow, listen-follow-ex]
     # 打 tag 也出包（与 android-apk.yml 同理）：发版时 Windows 绿色包随
