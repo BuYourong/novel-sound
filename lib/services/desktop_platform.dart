@@ -36,6 +36,9 @@ bool get isMediaDesktop =>
 bool get isMacOSDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
 
+bool get isAndroidPlatform =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
+
 bool get isWindowsDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
 

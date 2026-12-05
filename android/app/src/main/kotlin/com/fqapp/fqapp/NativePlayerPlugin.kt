@@ -54,6 +54,9 @@ import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
 import io.flutter.plugin.common.PluginRegistry
+import io.flutter.plugin.common.StandardMessageCodec
+import io.flutter.plugin.platform.PlatformView
+import io.flutter.plugin.platform.PlatformViewFactory
 import io.flutter.view.TextureRegistry
 import java.io.EOFException
 import java.io.IOException
@@ -89,6 +92,7 @@ class NativePlayerPlugin internal constructor(
     companion object {
         private const val TAG = PLAYER_LOG_TAG
         private const val POST_NOTIFICATIONS_REQUEST = 7412
+        private const val PIP_VIDEO_VIEW_TYPE = "fqapp/native_player_surface"
 
         @Volatile private var instance: NativePlayerPlugin? = null
         private val floatingOwners = AtomicLong(0)
@@ -254,6 +258,22 @@ class NativePlayerPlugin internal constructor(
         // download/cache trees; configure it before any playback can occur.
         HttpBridge.configure(binding.applicationContext)
         textureRegistry = binding.textureRegistry
+        binding.platformViewRegistry.registerViewFactory(
+            PIP_VIDEO_VIEW_TYPE,
+            object : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
+                override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
+                    val playerId = ((args as? Map<*, *>)?.get("playerId") as? Number)
+                        ?.toInt()
+                        ?: throw IllegalArgumentException("playerId is required")
+                    return PipVideoPlatformView(
+                        context = context,
+                        playerId = playerId,
+                        attachSurface = ::attachPictureInPictureSurface,
+                        detachSurface = ::detachPictureInPictureSurface,
+                    )
+                }
+            },
+        )
         methodChannel = MethodChannel(binding.binaryMessenger, "fqapp/native_player")
         methodChannel.setMethodCallHandler(this)
         eventChannel = EventChannel(binding.binaryMessenger, "fqapp/native_player/events")
@@ -1035,27 +1055,9 @@ class NativePlayerPlugin internal constructor(
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
                     val instance = players[playerId] ?: return
-                    // Media3 reports display width/height after rotation. Its
-                    // ImageReader output still needs the format rotation in
-                    // Flutter; SurfaceTexture producers already apply it.
-                    val formatRotation = player.videoFormat?.rotationDegrees ?: 0
-                    val rotation = instance.videoOutput.rotationCorrection(formatRotation)
                     handler.post {
                         if (!attachedToEngine || players[playerId] !== instance) return@post
-                        eventSink?.success(
-                            mapOf(
-                                "playerId" to playerId,
-                                "type" to "videoSize",
-                                "width" to videoSize.width,
-                                "height" to videoSize.height,
-                                "rotationCorrection" to rotation,
-                                // 诊断（issue #11）：区分「producer 已代理旋转」与
-                                // 「需要 Flutter 自己转」两条路径，避免靠猜。
-                                "formatRotation" to formatRotation,
-                                "handlesCropAndRotation" to
-                                    instance.videoOutput.handlesCropAndRotation()
-                            )
-                        )
+                        publishVideoSize(instance, videoSize)
                     }
                 }
             }
@@ -1155,6 +1157,40 @@ class NativePlayerPlugin internal constructor(
                 Log.w(TAG, "surface texture swap failed for player $playerId", error)
             }
         }
+    }
+
+    private fun attachPictureInPictureSurface(playerId: Int, surface: android.view.Surface) {
+        handler.post {
+            if (!attachedToEngine) return@post
+            val instance = players[playerId] ?: return@post
+            instance.videoOutput.attachPictureInPictureSurface(surface)
+            publishVideoSize(instance, instance.player.videoSize)
+        }
+    }
+
+    private fun detachPictureInPictureSurface(playerId: Int, surface: android.view.Surface) {
+        handler.post {
+            if (!attachedToEngine) return@post
+            players[playerId]?.videoOutput?.detachPictureInPictureSurface(surface)
+        }
+    }
+
+    private fun publishVideoSize(instance: PlayerInstance, videoSize: VideoSize) {
+        if (videoSize.width <= 0 || videoSize.height <= 0) return
+        val formatRotation = instance.player.videoFormat?.rotationDegrees ?: 0
+        eventSink?.success(
+            mapOf(
+                "playerId" to instance.id,
+                "type" to "videoSize",
+                "width" to videoSize.width,
+                "height" to videoSize.height,
+                "rotationCorrection" to
+                    instance.videoOutput.rotationCorrection(formatRotation),
+                "formatRotation" to formatRotation,
+                "handlesCropAndRotation" to
+                    instance.videoOutput.handlesCropAndRotation(),
+            ),
+        )
     }
 
     private fun sendEvent(playerId: Int, type: String, value: Any) {

@@ -186,6 +186,8 @@ void main() {
         expect(find.text('浏览历史'), findsOneWidget);
         expect(find.text('收藏'), findsOneWidget);
         expect(find.text('已缓存'), findsOneWidget);
+        expect(find.text('查看已缓存'), findsOneWidget);
+        expect(find.text('查看离线缓存'), findsNothing);
         await tester.tap(find.byKey(const Key('shelf-cached-books-button')));
         await settle(tester);
         expect(find.byType(LibraryCachedView), findsOneWidget);

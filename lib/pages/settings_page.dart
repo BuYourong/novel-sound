@@ -38,6 +38,7 @@ import '../services/linux_platform.dart' show isLinuxDesktop;
 import '../services/native_player.dart';
 import '../services/player_layout_preferences.dart';
 import '../services/player_preferences.dart';
+import '../services/pip_service.dart';
 import '../services/book_open_preferences.dart';
 import '../services/boss_key_preferences.dart';
 import '../services/playback_hotkey_preferences.dart';
@@ -100,6 +101,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Widget build(BuildContext context) {
     // 开关读的是 ValueNotifier：先把持久化的值读出来，读到后自动重绘。
     unawaited(BookOpenPreferences.instance.load());
+    unawaited(PlayerPreferences.loadPictureInPictureAutoEnter());
     if (!isMediaDesktop) return _buildContent(context);
     unawaited(BossKeyPreferences.instance.load());
     unawaited(PlaybackHotkeyPreferences.instance.load());
@@ -214,6 +216,7 @@ class _SettingsPageState extends State<SettingsPage> {
           items: [
             _muteWhenColdStartItem(),
             if (!isMediaDesktop) _floatingWindowItem(),
+            if (isAndroidPlatform) _pictureInPictureAutoEnterItem(),
             if (!isMediaDesktop) _videoDecoderItem(),
           ],
         ),
@@ -771,6 +774,51 @@ class _SettingsPageState extends State<SettingsPage> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('请在系统设置中允许“显示在其他应用的上层”，然后回来再开启')),
       );
+    }
+  }
+
+  SettingsItem _pictureInPictureAutoEnterItem() => SettingsItem(
+    icon: CupertinoIcons.rectangle_on_rectangle,
+    title: '离开应用时自动进入小窗',
+    rowBuilder: (context) => FutureBuilder<bool>(
+      future: PipService.instance.supported(),
+      builder: (context, support) => ValueListenableBuilder<bool>(
+        valueListenable: PlayerPreferences.pictureInPictureAutoEnter,
+        builder: (context, value, _) {
+          final supported = support.data == true;
+          final unavailableDescription =
+              support.connectionState == ConnectionState.done
+              ? '此设备不支持系统画中画'
+              : '正在检查此设备对画中画的支持情况';
+          return SettingsToggleRow(
+            icon: CupertinoIcons.rectangle_on_rectangle,
+            title: '离开应用时自动进入小窗',
+            description: supported
+                ? '全屏播放页切到后台时进入系统画中画'
+                : unavailableDescription,
+            value: value,
+            optimistic: false,
+            onChanged: supported
+                ? (enabled) => _setPictureInPictureAutoEnter(context, enabled)
+                : null,
+          );
+        },
+      ),
+    ),
+  );
+
+  Future<void> _setPictureInPictureAutoEnter(
+    BuildContext context,
+    bool enabled,
+  ) async {
+    try {
+      await PlayerPreferences.setPictureInPictureAutoEnter(enabled);
+    } catch (_) {
+      if (context.mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('未能保存自动进入小窗设置')));
+      }
     }
   }
 

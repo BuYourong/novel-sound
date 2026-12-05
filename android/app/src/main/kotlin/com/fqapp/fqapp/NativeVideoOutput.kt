@@ -26,6 +26,7 @@ internal class NativeVideoOutput(
     private var surfaceTextureEntry: TextureRegistry.SurfaceTextureEntry? = null
     private var surfaceTextureSurface: Surface? = null
     private var swapped = false
+    private var pictureInPictureSurface: Surface? = null
 
     /**
      * True while the decoder renders to the floating overlay instead of the
@@ -46,7 +47,7 @@ internal class NativeVideoOutput(
 
     override fun onSurfaceAvailable() {
         if (released || swapped) return
-        if (floating) {
+        if (floating || pictureInPictureSurface != null) {
             needsSurface = false
             return
         }
@@ -64,8 +65,22 @@ internal class NativeVideoOutput(
         needsSurface = true
         // While floating the overlay owns the surface; only remember that the
         // Flutter side will need a rebind later.
-        if (floating || wasNeeding) return
+        if (floating || pictureInPictureSurface != null || wasNeeding) return
         player.clearVideoSurface()
+    }
+
+    /** Bind the decoder to the full-page PlatformView SurfaceView. */
+    fun attachPictureInPictureSurface(surface: Surface) {
+        if (released) return
+        pictureInPictureSurface = surface
+        if (!floating) player.setVideoSurface(surface)
+    }
+
+    /** Restore the Flutter output only when this exact SurfaceView is detached. */
+    fun detachPictureInPictureSurface(surface: Surface) {
+        if (released || pictureInPictureSurface !== surface) return
+        pictureInPictureSurface = null
+        if (!floating) attachFlutterSurface()
     }
 
     /** Detach the Flutter texture so the decoder can render to the floating overlay. */
@@ -92,7 +107,20 @@ internal class NativeVideoOutput(
         player.clearVideoSurface()
         // After a #2 swap the current Flutter surface is the SurfaceTexture
         // entry, not the producer.
+        if (pictureInPictureSurface != null) {
+            player.setVideoSurface(pictureInPictureSurface!!)
+            return
+        }
         if (needsSurface) return
+        if (swapped) {
+            surfaceTextureSurface?.let { player.setVideoSurface(it) }
+        } else {
+            attachFlutterSurface()
+        }
+    }
+
+    private fun attachFlutterSurface() {
+        if (released || floating || pictureInPictureSurface != null || needsSurface) return
         if (swapped) {
             surfaceTextureSurface?.let { player.setVideoSurface(it) }
         } else {
@@ -118,7 +146,9 @@ internal class NativeVideoOutput(
         val entry = textureRegistry.createSurfaceTexture()
         val surface = Surface(entry.surfaceTexture())
         try {
-            if (!floating) player.setVideoSurface(surface)
+            if (!floating && pictureInPictureSurface == null) {
+                player.setVideoSurface(surface)
+            }
         } catch (error: Throwable) {
             try {
                 surface.release()
@@ -148,14 +178,18 @@ internal class NativeVideoOutput(
     }
 
     fun rotationCorrection(formatRotationDegrees: Int): Int =
-        if (swapped) 0
+        if (pictureInPictureSurface != null &&
+            formatRotationDegrees in listOf(90, 180, 270)
+        ) formatRotationDegrees
+        else if (swapped) 0
         else if (!producer.handlesCropAndRotation() &&
             formatRotationDegrees in listOf(90, 180, 270)
         ) formatRotationDegrees else 0
 
     /** 诊断用：producer 是否已代劳裁剪与旋转（决定上面那条分支）。 */
     fun handlesCropAndRotation(): Boolean =
-        swapped || producer.handlesCropAndRotation()
+        if (pictureInPictureSurface != null) false
+        else swapped || producer.handlesCropAndRotation()
 
     fun release() {
         if (released) return

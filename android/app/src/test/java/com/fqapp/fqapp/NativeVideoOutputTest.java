@@ -129,4 +129,36 @@ public class NativeVideoOutputTest {
         }
         verifyNoInteractions(player);
     }
+
+    @Test
+    public void pictureInPictureSurfaceSurvivesFlutterCleanupAndRestoresTexture() {
+        Surface pictureInPictureSurface = mock(Surface.class);
+        output.attach();
+        clearInvocations(player, producer);
+
+        output.attachPictureInPictureSurface(pictureInPictureSurface);
+        output.onSurfaceCleanup();
+        output.detachPictureInPictureSurface(pictureInPictureSurface);
+        output.onSurfaceAvailable();
+
+        InOrder order = inOrder(player, producer);
+        order.verify(player).setVideoSurface(pictureInPictureSurface);
+        order.verify(producer).getSurface();
+        order.verify(player).setVideoSurface(restoredSurface);
+        verifyNoMoreInteractions(player, producer);
+    }
+
+    @Test
+    public void stalePictureInPictureSurfaceCannotDetachTheCurrentSurface() {
+        Surface oldSurface = mock(Surface.class);
+        Surface currentSurface = mock(Surface.class);
+        output.attachPictureInPictureSurface(oldSurface);
+        clearInvocations(player, producer);
+
+        output.attachPictureInPictureSurface(currentSurface);
+        output.detachPictureInPictureSurface(oldSurface);
+
+        verify(player).setVideoSurface(currentSurface);
+        verifyNoMoreInteractions(player, producer);
+    }
 }

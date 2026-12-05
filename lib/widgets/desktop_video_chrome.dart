@@ -5,12 +5,14 @@ import '../models/media_item.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
+import '../pages/search_page.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 
 import '../services/desktop_platform.dart';
 import 'video_player_chrome.dart';
+import 'windows_hongguo_player_drawer.dart';
 import 'player/playlet_danmaku_layer.dart';
 import 'player/playlet_danmaku_settings.dart';
 import 'player/player_statistics_overlay.dart';
@@ -33,8 +35,10 @@ class DesktopVideoChrome extends StatefulWidget {
 
 class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
   VideoPlayerChrome get c => widget.configuration;
+  bool get _windowsHongguo => isWindowsDesktop && c.shortSeries;
   bool _visible = true;
   bool _dockCollapsed = false;
+  int _drawerTab = 0;
   bool _statisticsVisible = false;
   double _volume = 1;
   double _rate = 1;
@@ -89,6 +93,10 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
   void didUpdateWidget(covariant DesktopVideoChrome oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.configuration.player != c.player) _bindPosition();
+    if (oldWidget.configuration.seriesId != c.seriesId) {
+      _drawerTab = 0;
+      _dockCollapsed = false;
+    }
     if (oldWidget.configuration.currentIndex != c.currentIndex) {
       _ensureCatalogCurrentVisible();
     }
@@ -258,7 +266,23 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
   /// 选集目录：停靠面板与弹窗共用。[docked] 为真时是停靠态——头部更
   /// 紧凑（剧名 2 行、简介 3 行），且剧名行右端带收起按钮；弹窗没有收起
   /// 概念（按钮不在这里出现），保持剧名 3 行、简介 5 行。
-  Widget _catalog({bool docked = false}) => SizedBox(
+  Widget _catalog({bool docked = false}) {
+    if (!_windowsHongguo) return _legacyCatalog(docked: docked);
+    return WindowsHongguoPlayerDrawer(
+      configuration: c,
+      selectedTab: _drawerTab,
+      onTabSelected: (tab) => setState(() => _drawerTab = tab),
+      onClose: () {
+        if (docked) {
+          setState(() => _dockCollapsed = true);
+        } else {
+          Navigator.of(context).pop();
+        }
+      },
+    );
+  }
+
+  Widget _legacyCatalog({bool docked = false}) => SizedBox(
     width: _catalogWidth,
     child: ColoredBox(
       color: const Color(0xff1c1c1f),
@@ -488,6 +512,329 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
     );
   }
 
+  void _openDrawer(int tab, bool canDock) {
+    setState(() {
+      _drawerTab = tab;
+      if (canDock) _dockCollapsed = false;
+    });
+    if (!canDock) unawaited(_showCatalog());
+  }
+
+  Widget _hongguoTransport(bool full, bool canDock) => SizedBox(
+    height: 88,
+    child: StreamBuilder<Duration>(
+      stream: c.player?.positionStream,
+      initialData: c.player?.position ?? Duration.zero,
+      builder: (context, snapshot) {
+        final position = snapshot.data ?? Duration.zero;
+        final max = math.max(1, c.duration.inMilliseconds).toDouble();
+        return DecoratedBox(
+          decoration: const BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [Color(0x22000000), Color(0xdd000000)],
+            ),
+          ),
+          child: Column(
+            children: [
+              SizedBox(
+                height: 28,
+                child: SliderTheme(
+                  data: SliderTheme.of(context).copyWith(
+                    trackHeight: 3,
+                    thumbShape: const RoundSliderThumbShape(
+                      enabledThumbRadius: 4,
+                    ),
+                  ),
+                  child: Slider(
+                    value: (_scrub ?? position.inMilliseconds.toDouble()).clamp(
+                      0,
+                      max,
+                    ),
+                    max: max,
+                    activeColor: const Color(0xffff4b3e),
+                    onChanged: _ready
+                        ? (value) => setState(() => _scrub = value)
+                        : null,
+                    onChangeEnd: (value) {
+                      unawaited(_seek(Duration(milliseconds: value.round())));
+                      setState(() => _scrub = null);
+                    },
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            IconButton(
+                              tooltip: '播放 / 暂停（空格）',
+                              onPressed: _ready ? _toggle : null,
+                              icon: Icon(
+                                c.playing ? Icons.pause : Icons.play_arrow,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '上一集',
+                              onPressed: c.currentIndex > 0
+                                  ? () => c.onSelectEpisode(c.currentIndex - 1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_left),
+                            ),
+                            IconButton(
+                              tooltip: '下一集',
+                              onPressed: c.currentIndex + 1 < c.episodes.length
+                                  ? () => c.onSelectEpisode(c.currentIndex + 1)
+                                  : null,
+                              icon: const Icon(Icons.chevron_right),
+                            ),
+                            Text(
+                              '${_time(position)} / ${_time(c.duration)}',
+                              style: const TextStyle(fontSize: 12),
+                            ),
+                            if (c.onToggleDanmaku != null)
+                              IconButton(
+                                tooltip: '弹幕开关',
+                                onPressed: c.onToggleDanmaku,
+                                icon: Icon(
+                                  c.danmakuEnabled
+                                      ? Icons.subtitles
+                                      : Icons.subtitles_off,
+                                  size: 18,
+                                ),
+                              ),
+                            _DesktopPlayerMenu(
+                              label: '倍速',
+                              items: [
+                                for (final rate
+                                    in PlayerPreferences.playbackRates)
+                                  MenuItemButton(
+                                    onPressed: () {
+                                      setState(() => _rate = rate);
+                                      unawaited(widget.onRateSelected(rate));
+                                    },
+                                    child: Text('${rate}x'),
+                                  ),
+                              ],
+                              child: Padding(
+                                padding: const EdgeInsets.all(8),
+                                child: Text('${_rate}x'),
+                              ),
+                            ),
+                            if (c.qualityVariants.isNotEmpty &&
+                                c.onQualitySelected != null)
+                              _DesktopPlayerMenu(
+                                label: '清晰度',
+                                items: [
+                                  for (final variant in c.qualityVariants)
+                                    MenuItemButton(
+                                      onPressed: () =>
+                                          c.onQualitySelected!(variant),
+                                      child: Text(variant.name),
+                                    ),
+                                ],
+                                child: const Padding(
+                                  padding: EdgeInsets.all(8),
+                                  child: Text('清晰度'),
+                                ),
+                              ),
+                            IconButton(
+                              tooltip: '静音',
+                              onPressed: () {
+                                setState(
+                                  () => _volume = _volume == 0
+                                      ? PlayerPanelPreferences.takeUnmuteLevel()
+                                      : 0,
+                                );
+                                unawaited(
+                                  _applyVolume(_volume) ?? Future<void>.value(),
+                                );
+                              },
+                              icon: Icon(
+                                _volume == 0
+                                    ? Icons.volume_off
+                                    : Icons.volume_up,
+                                size: 18,
+                              ),
+                            ),
+                            _DesktopPlayerMenu(
+                              label: '更多播放控制',
+                              items: [
+                                MenuItemButton(
+                                  onPressed: _ready
+                                      ? () => _seek(
+                                          position -
+                                              const Duration(seconds: 10),
+                                        )
+                                      : null,
+                                  child: const Text('快退 10 秒'),
+                                ),
+                                MenuItemButton(
+                                  onPressed: _ready
+                                      ? () => _seek(
+                                          position +
+                                              const Duration(seconds: 10),
+                                        )
+                                      : null,
+                                  child: const Text('快进 10 秒'),
+                                ),
+                                SizedBox(
+                                  width: 180,
+                                  child: Slider(
+                                    value: _volume,
+                                    onChanged: (value) {
+                                      setState(() => _volume = value);
+                                      unawaited(
+                                        _applyVolume(value) ??
+                                            Future<void>.value(),
+                                      );
+                                    },
+                                  ),
+                                ),
+                              ],
+                              child: const Padding(
+                                padding: EdgeInsets.all(8),
+                                child: Icon(Icons.more_horiz, size: 18),
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: '全屏（F / Esc）',
+                              onPressed: _full,
+                              icon: Icon(
+                                full ? Icons.fullscreen_exit : Icons.fullscreen,
+                                size: 20,
+                              ),
+                            ),
+                            IconButton(
+                              key: const ValueKey('desktop-player-statistics'),
+                              tooltip: '详细统计信息',
+                              onPressed: () => setState(
+                                () => _statisticsVisible = !_statisticsVisible,
+                              ),
+                              icon: const Icon(Icons.query_stats, size: 18),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: () => _openDrawer(1, canDock),
+                      child: const Text('评论'),
+                    ),
+                    TextButton(
+                      onPressed: () => _openDrawer(0, canDock),
+                      child: const Text('选集'),
+                    ),
+                    TextButton(
+                      onPressed: () => _openDrawer(2, canDock),
+                      child: const Text('弹幕'),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    ),
+  );
+
+  void _openHongguoSearch() {
+    Navigator.of(context).push(
+      SearchRoute.open<void>(
+        context,
+        builder: (_) =>
+            const SearchPage(initialCategory: SearchCategory.general),
+      ),
+    );
+  }
+
+  Widget _titleBar({required bool docked, required bool canDock}) => SizedBox(
+    height: 48,
+    child: Row(
+      children: [
+        const SizedBox(width: 16),
+        if (_windowsHongguo) ...[
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 240),
+            child: Text(
+              c.seriesTitle.isNotEmpty ? c.seriesTitle : c.title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w600),
+            ),
+          ),
+          const SizedBox(width: 18),
+          Expanded(
+            child: Material(
+              color: const Color(0xff15161b),
+              borderRadius: BorderRadius.circular(8),
+              child: InkWell(
+                key: const ValueKey('windows-player-search'),
+                borderRadius: BorderRadius.circular(8),
+                onTap: _openHongguoSearch,
+                child: const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+                  child: Row(
+                    children: [
+                      Icon(Icons.search, size: 16, color: Colors.white54),
+                      SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '搜索短剧、漫剧、演员…',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(color: Colors.white54, fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(width: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xff24252b),
+              borderRadius: BorderRadius.circular(16),
+            ),
+            child: Text(
+              '第${c.currentIndex + 1}集',
+              style: const TextStyle(fontSize: 12),
+            ),
+          ),
+        ] else
+          Expanded(
+            child: docked
+                ? const SizedBox.shrink()
+                : Text(c.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+          ),
+        if (canDock && !docked)
+          IconButton(
+            tooltip: '展开面板',
+            onPressed: () {
+              setState(() => _dockCollapsed = false);
+              _scrollCatalogTo(c.currentIndex, animate: false);
+            },
+            icon: const Icon(Icons.view_sidebar_outlined),
+          ),
+        if (!canDock)
+          IconButton(
+            tooltip: '选集与作品信息',
+            onPressed: _showCatalog,
+            icon: const Icon(Icons.view_list),
+          ),
+      ],
+    ),
+  );
+
   @override
   Widget build(BuildContext context) => Theme(
     data: ThemeData.dark(useMaterial3: true).copyWith(
@@ -515,71 +862,76 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                 // 全屏时运输条浮在画面上（官方全屏播放器同型）：非全屏仍占
                 // 固定 112 的高度，画面几何不随控件显隐跳动；全屏若也占位，
                 // 画面会被顶上去，底下留一条黑条。
-                final picture = Center(
-                  child: AspectRatio(
-                    aspectRatio: 16 / 9,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: _toggle,
-                      onDoubleTap: _full,
-                      child: Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Center(
-                            child: AspectRatio(
-                              aspectRatio:
-                                  c.player != null &&
-                                      c.player!.videoWidth > 0 &&
-                                      c.player!.videoHeight > 0
-                                  ? c.player!.videoWidth / c.player!.videoHeight
-                                  : 16 / 9,
-                              child: c.child,
-                            ),
-                          ),
-                          Positioned.fill(
-                            child: Listener(
-                              behavior: HitTestBehavior.translucent,
-                              onPointerSignal: _onPointerSignal,
-                            ),
-                          ),
-                          if (c.danmakuEnabled)
-                            IgnorePointer(
-                              child: PlayletDanmakuLayer(
-                                entries: c.danmaku,
-                                position: _position,
-                                playing: c.playing,
-                                enabled: true,
-                                settings: c.danmakuSettings,
-                                rate: _rate,
-                                landscape: true,
-                              ),
-                            ),
-                          if (_statisticsVisible)
-                            Positioned.fill(
-                              child: LayoutBuilder(
-                                builder: (context, pictureConstraints) =>
-                                    PlayerStatisticsOverlay(
-                                      player: c.player,
-                                      position: _position,
-                                      duration: c.duration,
-                                      playbackRate: _rate,
-                                      currentIndex: c.currentIndex,
-                                      episodeLabel: '第${c.currentIndex + 1}集',
-                                      active: widget.routeVisible,
-                                      loadSample: c.loadSample,
-                                      displaySize: pictureConstraints.biggest,
-                                      onClose: () => setState(
-                                        () => _statisticsVisible = false,
-                                      ),
-                                    ),
-                              ),
-                            ),
-                        ],
+                final videoWidth = c.player?.videoWidth ?? 0;
+                final videoHeight = c.player?.videoHeight ?? 0;
+                final videoAspect = videoWidth > 0 && videoHeight > 0
+                    ? videoWidth / videoHeight
+                    : _windowsHongguo
+                    ? (c.currentEpisodeVertical == false ? 16 / 9 : 9 / 16)
+                    : 16 / 9;
+                final pictureContent = GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _toggle,
+                  onDoubleTap: _full,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Center(
+                        child: AspectRatio(
+                          aspectRatio: videoAspect,
+                          child: c.child,
+                        ),
                       ),
-                    ),
+                      Positioned.fill(
+                        child: Listener(
+                          behavior: HitTestBehavior.translucent,
+                          onPointerSignal: _onPointerSignal,
+                        ),
+                      ),
+                      if (c.danmakuEnabled)
+                        IgnorePointer(
+                          child: PlayletDanmakuLayer(
+                            entries: c.danmaku,
+                            position: _position,
+                            playing: c.playing,
+                            enabled: true,
+                            settings: c.danmakuSettings,
+                            rate: _rate,
+                            landscape: true,
+                          ),
+                        ),
+                      if (_statisticsVisible)
+                        Positioned.fill(
+                          child: LayoutBuilder(
+                            builder: (context, pictureConstraints) =>
+                                PlayerStatisticsOverlay(
+                                  player: c.player,
+                                  position: _position,
+                                  duration: c.duration,
+                                  playbackRate: _rate,
+                                  currentIndex: c.currentIndex,
+                                  episodeLabel: '第${c.currentIndex + 1}集',
+                                  active: widget.routeVisible,
+                                  loadSample: c.loadSample,
+                                  displaySize: pictureConstraints.biggest,
+                                  onClose: () => setState(
+                                    () => _statisticsVisible = false,
+                                  ),
+                                ),
+                          ),
+                        ),
+                    ],
                   ),
                 );
-                final transport = SizedBox(
+                final picture = _windowsHongguo
+                    ? Center(child: pictureContent)
+                    : Center(
+                        child: AspectRatio(
+                          aspectRatio: 16 / 9,
+                          child: pictureContent,
+                        ),
+                      );
+                final legacyTransport = SizedBox(
                   height: 112,
                   child: AnimatedOpacity(
                     opacity: _visible || !c.playing ? 1 : 0,
@@ -832,6 +1184,9 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                     ),
                   ),
                 );
+                final transport = _windowsHongguo
+                    ? _hongguoTransport(full, canDock)
+                    : legacyTransport;
                 return Row(
                   children: [
                     Expanded(
@@ -841,53 +1196,7 @@ class _DesktopVideoChromeState extends State<DesktopVideoChrome> {
                         child: Column(
                           children: [
                             if (!full)
-                              SizedBox(
-                                height: 48,
-                                child: Row(
-                                  children: [
-                                    // 返回只留壳层顶栏一处：这里再放一枚
-                                    // 与它重复（同一 Navigator 的 maybePop），
-                                    // 只白占视频上方的高度。
-                                    const SizedBox(width: 16),
-                                    Expanded(
-                                      child: docked
-                                          ? const SizedBox.shrink()
-                                          : Text(
-                                              c.title,
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                            ),
-                                    ),
-                                    // 收起按钮在面板头部里（见 _catalog），
-                                    // 标题行只在收起态留一枚展开按钮，保证
-                                    // 收起后还能从原位置把面板叫回来。
-                                    if (canDock && !docked)
-                                      IconButton(
-                                        tooltip: '展开面板',
-                                        onPressed: () {
-                                          setState(
-                                            () => _dockCollapsed = false,
-                                          );
-                                          // 面板重挂载后滚动位置会丢，
-                                          // 展开时重新定位到当前集。
-                                          _scrollCatalogTo(
-                                            c.currentIndex,
-                                            animate: false,
-                                          );
-                                        },
-                                        icon: const Icon(
-                                          Icons.view_sidebar_outlined,
-                                        ),
-                                      ),
-                                    if (!canDock)
-                                      IconButton(
-                                        tooltip: '选集与作品信息',
-                                        onPressed: _showCatalog,
-                                        icon: const Icon(Icons.view_list),
-                                      ),
-                                  ],
-                                ),
-                              ),
+                              _titleBar(docked: docked, canDock: canDock),
                             Expanded(
                               child: full
                                   ? Stack(
