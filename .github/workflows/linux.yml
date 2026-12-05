@@ -2,7 +2,7 @@ name: Linux Arch draft build
 on:
   workflow_dispatch:
   pull_request:
-    paths: &linux_paths
+    paths:
       - 'lib/**'
       - 'test/**'
       - 'prebuilt/core/**'
@@ -15,9 +15,12 @@ on:
       - 'packaging/arch/**'
       - 'LINUX.md'
       - '.github/workflows/linux.yml'
+      - '.github/workflows/release.yml'
   push:
     branches: [master]
-    paths: *linux_paths
+    # Preview needs a Linux run for every candidate master commit. Version tags
+    # supply the matching artifacts for a manually dispatched formal release.
+    tags: ['v*']
 permissions:
   contents: read
 concurrency:

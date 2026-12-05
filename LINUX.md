@@ -70,7 +70,13 @@ keys. Do not assume older binaries can read newer data; use a separate synthetic
 profile first, and restore a matching backup only through the documented app
 recovery path. Never delete data/keyring to bypass startup errors.
 
-CI uploads one experimental artifact and never publishes a Release. Local
-packaging tests, an isolated installation/Xvfb startup, CI execution and physical
+CI uploads one experimental artifact. The Release workflow includes its Arch
+package and bundle in the rolling preview after all three platform builds for
+the same master commit succeed. For a formal release, push an existing-version
+`v<major>.<minor>.<patch>` tag, wait for its three platform builds, then manually
+dispatch the Release workflow with that tag. Both paths include renamed Linux
+assets, SHA256SUMS and VALIDATION.md; the latter lists system runtime dependencies
+and experimental limitations. The bundle is not a self-contained installer.
+Local packaging tests, an isolated installation/Xvfb startup, CI execution and physical
 Wayland/X11/audio/keyring/schema acceptance are separate evidence. Real hardware,
 upgrade/downgrade schemas and licensing remain release gates; see DEVELOPMENT.md.

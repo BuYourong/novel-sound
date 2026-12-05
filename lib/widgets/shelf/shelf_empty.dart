@@ -122,6 +122,27 @@ class ShelfCollectionEmptyState extends StatelessWidget {
   );
 }
 
+class ShelfCachedEmptyState extends StatelessWidget {
+  const ShelfCachedEmptyState({super.key, this.onBrowse});
+  final VoidCallback? onBrowse;
+
+  @override
+  Widget build(BuildContext context) => _archiveNotice(
+    context,
+    icon: LucideIcons.book_open,
+    title: '暂无已缓存内容',
+    message: '去书城发现故事，缓存后可离线阅读或收听',
+    actions: [
+      GlassPillButton(
+        key: const Key('cached-browse-button'),
+        icon: LucideIcons.compass,
+        label: '去书城找书',
+        onPressed: onBrowse,
+      ),
+    ],
+  );
+}
+
 /// 官方通用空态文案（RecyclerBookLayoutV2）：空历史 / 筛选无结果。
 class ShelfEmptyHint extends StatelessWidget {
   final String text;

@@ -5,6 +5,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../models/search_discovery.dart';
 import 'home_design.dart';
+import 'home_theme_button.dart';
 
 /// 官方书城顶栏（`res/layout/alx.xml` 的 `fua` 搜索行）。
 ///
@@ -150,8 +151,10 @@ class _HomeHeroState extends State<HomeHero> {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
+              const HomeThemeButton(),
               if (widget.onCategory != null) ...[
-                const SizedBox(width: 16),
+                const SizedBox(width: 8),
                 _categoryPill(palette),
               ],
             ],

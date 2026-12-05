@@ -1,4 +1,5 @@
 import 'package:screen_retriever/screen_retriever.dart';
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ffi' hide Size;
@@ -66,7 +67,11 @@ bool playbackAppIsActive(AppLifecycleState? state) =>
     !(isLinuxDesktop && DesktopSystemSession.instance.blocked) &&
     (state == null ||
         state == AppLifecycleState.resumed ||
-        (isMediaDesktop && state == AppLifecycleState.inactive));
+        (isMediaDesktop &&
+            (state == AppLifecycleState.inactive ||
+                (DesktopPlatform.bossKeyKeepsPlayback &&
+                    (state == AppLifecycleState.hidden ||
+                        state == AppLifecycleState.paused)))));
 
 /// 桌面窗口只是失焦时，是否仍算「在前台」。
 ///
@@ -119,6 +124,10 @@ class DesktopSystemSession extends ChangeNotifier {
 class DesktopPlatform with WindowListener {
   DesktopPlatform._();
   static final instance = DesktopPlatform._();
+
+  /// Set by the boss key before hiding, cleared after restoring. Explicit
+  /// "continue playback" applies even when ordinary background audio is off.
+  static bool bossKeyKeepsPlayback = false;
   static final navigatorKey = GlobalKey<NavigatorState>();
   static final readerBrightness = ValueNotifier<double>(1);
   static final fullscreen = ValueNotifier<bool>(false);
@@ -651,6 +660,18 @@ class DesktopPlatform with WindowListener {
         );
         await File(file.path).copy(target.path);
         return {'path': target.path, 'name': file.name};
+      case 'pickImage':
+        final file = await openFile(
+          acceptedTypeGroups: [
+            _openTypeGroup(
+              label: '阅读背景图片',
+              extensions: ['jpg', 'jpeg', 'png', 'webp', 'gif', 'bmp'],
+              iosTypes: ['public.image'],
+            ),
+          ],
+        );
+        if (file == null) return null;
+        return {'path': file.path, 'name': file.name};
     }
     if (isLinuxDesktop) {
       throw PlatformException(code: 'unsupported_platform', message: method);

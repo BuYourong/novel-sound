@@ -1991,6 +1991,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     await DramaDownloadSheet.show(
       context,
       seriesId: widget.bookId,
+      kind: widget.kind,
       title: _seriesTitle,
       cover: widget.cover,
       episodes: widget.eps,
@@ -2010,7 +2011,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     try {
       final cached = await store.episode(episode.itemId);
       if (cached == null) return null;
-      if (!File(cached.filePath).existsSync()) return null;
+      final stat = File(cached.filePath).statSync();
+      if (stat.type != FileSystemEntityType.file || stat.size != cached.bytes) {
+        return null;
+      }
       return cached.toSource();
     } catch (_) {
       return null;
