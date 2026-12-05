@@ -56,7 +56,7 @@
 
 请在独立分支修改 App 壳，并通过 PR 提交，提交信息跟现有历史保持一致（如 `feat(search): persist the rating threshold (#90)`）。App 本体以 GPL-3.0 开源；核心源码不公开，以 `prebuilt/core/` 中的预编译二进制随仓分发。贡献者今后只修改壳和本仓公开的原生适配，本地构建直接使用仓内成品，不需要 Rust 工具链或私仓权限。
 
-先运行 `flutter pub get --enforce-lockfile` 和 `node scripts/check_so_freshness.cjs`，再执行 `flutter analyze --no-pub`、`flutter test --no-pub` 以及改动涉及的平台检查。核心版本、SHA256 和来源见 [prebuilt/core/README.md](prebuilt/core/README.md)。维护者更新核心时须把六库、原始清单和版本来源在同一个 PR 中同步更新，不能为了消除校验失败而手改清单或 App 版本号。
+先运行 `flutter pub get --enforce-lockfile`，再执行 `flutter analyze --no-pub`、`flutter test --no-pub` 以及改动涉及的平台检查。核心成品直接存放在 [prebuilt/core/](prebuilt/core/)，构建按当前 App 版本选择文件，不依赖校验清单。维护者更新核心时须在同一个 PR 中同步六库与对应的 FRB 绑定，保持与 App 版本及接口契约一致。
 
 保留 `lib/src/rust/` 的 FRB 生成 Dart 绑定，不手改生成代码，不修改 `test/fixtures/` 的期望值去凑测试通过。镜像环境（`PUB_HOSTED_URL` 非 pub.dev）可能改写 `pubspec.lock` 的 URL，提交前核对差异，不覆盖与本次工作无关的改动。
 

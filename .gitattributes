@@ -43,6 +43,3 @@ windows/flutter/generated_* text eol=lf
 *.so binary
 *.dll binary
 *.dylib binary
-# Keep the private Release manifests byte-identical to the published assets.
-prebuilt/core/manifest.json -text
-prebuilt/core/SHA256SUMS -text

@@ -106,7 +106,7 @@ novel-sound/
 └── pubspec.yaml                     # Flutter 版本、依赖与资源声明
 ```
 
-> **仓内核心成品**：六个平台核心库和原始 SHA256/manifest 随仓分发，见 [prebuilt/core](prebuilt/core/README.md)。Android Gradle 校验后复制两个 ABI；桌面打包校验后安装为既有运行时库名。`libshortplay_crypto.so` 仍由公开 `native/` 的 C 源码在 Android 构建时生成。
+> **仓内核心成品**：六个平台核心库直接随仓分发，见 [prebuilt/core](prebuilt/core/)。Android Gradle 直接复制两个 ABI；桌面打包安装为既有运行时库名。`libshortplay_crypto.so` 仍由公开 `native/` 的 C 源码在 Android 构建时生成。
 
 ## 注释与公开依据
 
@@ -184,15 +184,15 @@ Linux/macOS 对应 `bash scripts/format_all.sh --since origin/master`，加 `--c
 > `Building with plugins requires symlink support`。只跑 `dart pub get` 或 `flutter analyze` 不受影响；
 > 不打算本地跑测试时，用 GitHub Actions 的 CI 即可。桌面端构建与验证见 [WINDOWS.md](WINDOWS.md)。
 
-### 1. 校验预编译核心
+### 1. 使用预编译核心
 
 `prebuilt/core/` 是公开仓唯一的核心构建输入，包含 Android 两个 ABI、Windows x64、Linux x86_64、macOS 两个架构的成品。
 
 ```bash
-node scripts/check_so_freshness.cjs
+node scripts/prepare_core.cjs
 ```
 
-该入口核对六库 SHA256、大小、App 版本和 FRB 版本，不依赖 mtime。核心来自私仓 Release，但公开构建不会下载私仓内容；fork 同样直接使用仓内文件。Android Gradle 和桌面打包步骤会分别校验并放到平台运行位置。当前批次不含 iOS 核心，见 [IOS.md](IOS.md)。
+该入口按 App 版本列出六库路径，不读取清单或拦截哈希。核心来自私仓 Release，但公开构建不会下载私仓内容；fork 同样直接使用仓内文件。Android Gradle 和桌面打包步骤会直接把对应成品放到平台运行位置。当前批次不含 iOS 核心，见 [IOS.md](IOS.md)。
 
 `lib/src/rust/` 的生成绑定由核心维护者随接口契约更新，壳贡献者不手改、不重新生成。核心源码、Rust 测试与核心编译留在私仓。
 
@@ -209,7 +209,7 @@ JNI 接口与 ExoPlayer。Gradle 通过 CMake 自动编译 `libshortplay_crypto.
 
 升级旧工作区时，请把 `android/app/src/main/jniLibs/arm64-v8a/libshortplay_crypto.so`
 备份到 `jniLibs` 之外，避免它与自动生成的库重复。Gradle 会检查旧输入与原生库是否就绪。
-核心库从 `prebuilt/core/` 校验复制；C 库由下一步 APK 构建自动生成。
+核心库从 `prebuilt/core/` 直接复制；C 库由下一步 APK 构建自动生成。
 
 实现范围、支持的 MP4 格式、主机回归和设备验证边界见 [C 库说明](native/README.md)。
 
@@ -258,7 +258,7 @@ flutter_rust_bridge `2.13.0`、JDK 17、NDK `28.2.13676358` 和 CMake `3.22.1`�
 (转码器是先打补丁再交叉编译 ffmpeg,源码树单独缓存,细节见该目录 `README.md`)。CI 设置 `FQAPP_USE_MAVEN_MIRRORS=false`
 使用官方 Maven 源；本地构建默认仍使用国内镜像。
 
-每次构建运行成品完整性校验、真实 Dart→FRB→核心集成、Web 与诊断脚本测试、Flutter 静态分析与完整单元/组件测试，
+每次构建运行真实 Dart→FRB→核心集成、Web 与诊断脚本测试、Flutter 静态分析与完整单元/组件测试，
 并验证 Android JVM 测试和最终 APK。
 
 产品构建不依赖任何私有检出或 Rust 工具链；Rust 测试由私仓执行，公开 CI 保留壳侧测试与平台包检查。
@@ -694,10 +694,10 @@ await rust.init(
 因此核心始终采用「共享库 + 进程内加载」的形态：`libfqapi_core.so`
 随 APK 打包，Flutter 通过 flutter_rust_bridge 的 FFI 调用。
 
-安装 NDK（例如 `sdkmanager "ndk;28.2.13676358"`，用于公开的 C/bytevc2 构建）后，先校验仓内核心：
+安装 NDK（例如 `sdkmanager "ndk;28.2.13676358"`，用于公开的 C/bytevc2 构建）后，可查看仓内核心路径：
 
 ```powershell
-node scripts/check_so_freshness.cjs
+node scripts/prepare_core.cjs
 ```
 
 Rust 核心会使用配置文件推导运行目录，过滤器和 `src/` 均按绝对路径加载；
@@ -1446,11 +1446,23 @@ APK 缺 `io.flutter.plugins.GeneratedPluginRegistrant`,启动即类缺失后 SIG
 
 ## 已知问题与调试
 
+### 评论回复持续加载或为空的诊断（#560）
+
+复现后从「设置 → 服务 → 日志 → 日志操作 → 导出应用 + 核心」取日志，并附安装包文件名、关于页版本/构建号及操作录屏。`comment-replies` 按 `request` 序号配对请求与结果：`params` 包含评论/书籍/章节 ID、命名空间和段落上下文；结果记录 HTTP/业务码、上游列表 `raw` 条数、`parsed` 条数、`total` 及耗时。日志不记录回复正文、用户资料或响应体。
+
+- `event=request` 表示进入 API 查询，`event=received` 表示传输层已返回、即将解析，`event=response` 表示解析完成。没有 `received` 时结合核心日志查排队、实际发送和超时；有 `received` 而无 `response/error` 时查解析阶段，不能据此认定上游没有回复。
+- `raw=0` 与 `raw=missing` 分别表示空列表和缺少已识别列表字段；`raw>0` 而 `parsed=0` 指向响应结构或内容过滤，需要继续取证。
+- 阅读器另有 `reader-replies`：`load` 区分自动预览/手动展开，`dispatch` 表示已通过预览队列并开始调用 loader，`tap_pending` 表示点击时仍有加载未结束（不会另发请求）；`result` 记录界面收到的条数及是否仍挂载，`toggle` 记录已缓存回复的展开/收起。API 有数据而界面仍空时，对照同一评论 ID 的这些事件和录屏继续排查。
+
+「加载中」表示 loader 尚未结束，成功空列表会变为「暂无回复」，异常会清掉加载态。既有段评回退按组/命名空间串行尝试，每次请求预算 20 秒，没有总操作 deadline；18 秒录屏不足以区分慢请求与不返回。取证应保留点击到最终状态变化期间的应用和核心日志，本次不据此推定根因或更改超时行为。
+
+书评与阅读器段评/章末评论共用 API 诊断；听书页当前展示整本书评，没有单独的章评回复链路。诊断日志本身不代表已定位或修复 #560，仍需报告人在新预览版复现或确认恢复。
+
 ### 1. 原生库与设备验证
 
-- 预编译核心随 APK 打包并在进程内加载。先运行 `node scripts/check_so_freshness.cjs` 校验仓内六库与版本，Android Gradle 自动校验并复制核心。
+- 预编译核心随 APK 打包并在进程内加载。Android Gradle 按当前 App 版本直接复制仓内成品，不需要额外校验清单。
 - 加密播放使用 `native/` 中的 C 源码，Gradle/CMake 自动生成 `libshortplay_crypto.so`。
-- 校验成品后构建 arm64 APK，默认用 MuMu 验证 `/health`、搜索、阅读和加密视频播放；硬件相关行为仍需另行真机验证。Android 的纯 JVM 测试不会加载这两份库。
+- 直接构建 arm64 APK，默认用 MuMu 验证 `/health`、搜索、阅读和加密视频播放；硬件相关行为仍需另行真机验证。Android 的纯 JVM 测试不会加载这两份库。
 
 ### 2. 调试技巧
 

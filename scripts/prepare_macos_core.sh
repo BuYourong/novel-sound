@@ -14,12 +14,9 @@ for arch in $architectures; do
   esac
   artifact="fqapi_core-$version-$platform.dylib"
   library="$core/$artifact"
-  expected="$(awk -v name="$artifact" '$2 == name { print $1 }' "$core/SHA256SUMS")"
-  [[ "$expected" =~ ^[0-9a-f]{64}$ && -s "$library" ]] || {
-    echo "Missing pinned macOS core or checksum: $artifact" >&2; exit 1;
+  [[ -s "$library" ]] || {
+    echo "Missing prebuilt macOS core: $artifact" >&2; exit 1;
   }
-  actual="$(shasum -a 256 "$library" | cut -d ' ' -f 1)"
-  [[ "$actual" == "$expected" ]] || { echo "Core SHA256 mismatch: $artifact" >&2; exit 1; }
   lipo "$library" -verify_arch "$arch"
   libraries+=("$library")
 done

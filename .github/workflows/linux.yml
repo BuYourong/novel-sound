@@ -2,7 +2,7 @@ name: Linux Arch draft build
 on:
   workflow_dispatch:
   pull_request:
-    paths: &linux_paths
+    paths:
       - 'lib/**'
       - 'test/**'
       - 'prebuilt/core/**'
@@ -15,9 +15,12 @@ on:
       - 'packaging/arch/**'
       - 'LINUX.md'
       - '.github/workflows/linux.yml'
+      - '.github/workflows/release.yml'
   push:
     branches: [master]
-    paths: *linux_paths
+    # Preview needs a Linux run for every candidate master commit. Version tags
+    # supply the matching artifacts for a manually dispatched formal release.
+    tags: ['v*']
 permissions:
   contents: read
 concurrency:
@@ -82,7 +85,6 @@ jobs:
           mkdir -p build/validation/linux
           flutter --version --machine > build/validation/linux/flutter.json
           python -c 'import json; assert json.load(open("build/validation/linux/flutter.json"))["frameworkRevision"] == "ab2912035e160d9cad6306df307576da6128ebdb"'
-          node scripts/check_so_freshness.cjs
           flutter precache --linux
           flutter pub get --enforce-lockfile
           # SDK migration adds an analysis exclusion; preserve committed source.

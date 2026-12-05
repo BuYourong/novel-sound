@@ -17,8 +17,8 @@ import 'package:fqapp/src/rust/frb_generated.dart';
 
 /// Real Dart -> flutter_rust_bridge -> precompiled core integration with a
 /// loopback mock upstream. Fixtures use a temporary runtime and device pool.
-/// Run through scripts/run_rust_host_tests.ps1 (or .sh) to verify the complete
-/// checked-in release first. A missing host library fails these checks.
+/// Run through scripts/run_rust_host_tests.ps1 (or .sh) to select the checked-in
+/// host library. A missing host library fails these checks.
 String hostLibraryPath() {
   final override = Platform.environment['FQAPP_RUST_HOST_LIB'];
   if (override != null && override.isNotEmpty) return override;
@@ -29,14 +29,16 @@ String hostLibraryPath() {
     ffi.Abi.macosX64 => 'macos-x86_64',
     final abi => throw UnsupportedError('No checked-in host core for $abi'),
   };
-  final manifest =
-      jsonDecode(File('prebuilt/core/manifest.json').readAsStringSync())
-          as Map<String, dynamic>;
-  final artifacts = manifest['artifacts'] as List<dynamic>;
-  final artifact = artifacts.cast<Map<String, dynamic>>().singleWhere(
-    (item) => item['platform'] == platform,
-  );
-  return 'prebuilt/core/${artifact['file']}';
+  final version = RegExp(
+    r'^version:\s*(\S+)\s*$',
+    multiLine: true,
+  ).firstMatch(File('pubspec.yaml').readAsStringSync())!.group(1)!;
+  final extension = Platform.isWindows
+      ? 'dll'
+      : Platform.isMacOS
+      ? 'dylib'
+      : 'so';
+  return 'prebuilt/core/fqapi_core-$version-$platform.$extension';
 }
 
 /// Five pooled devices: enough that no endpoint triggers registration, so the

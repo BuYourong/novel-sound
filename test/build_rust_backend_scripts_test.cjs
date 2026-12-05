@@ -29,18 +29,13 @@ test('source-core build entry points are retired on every platform', () => {
       `${name} must remain retired`,
     );
   }
-  assert.ok(fs.existsSync(path.join(scriptsDir, 'check_so_freshness.cjs')));
+  assert.ok(fs.existsSync(path.join(scriptsDir, 'prepare_core.cjs')));
 });
 
-test('the release, App dependency and generated Dart bridge pin the same FRB version', () => {
-  const manifest = JSON.parse(
-    fs.readFileSync(path.join(appDir, 'prebuilt/core/manifest.json'), 'utf8'),
-  );
+test('the App dependency and generated Dart bridge pin the same FRB version', () => {
   const pubspec = fs.readFileSync(path.join(appDir, 'pubspec.yaml'), 'utf8');
   const dependency = /^\s+flutter_rust_bridge:\s*([0-9.]+)\s*$/m.exec(pubspec);
   assert.ok(dependency, 'pubspec must pin the exact FRB runtime version');
-  assert.equal(manifest.frb_version, dependency[1]);
-  assert.equal(manifest.app_version, /^version:\s*(\S+)/m.exec(pubspec)[1]);
   const generated = fs.readFileSync(
     path.join(appDir, 'lib/src/rust/frb_generated.dart'),
     'utf8',
@@ -51,10 +46,10 @@ test('the release, App dependency and generated Dart bridge pin the same FRB ver
 });
 
 test('Android staging retains both ABIs and the 16 KiB alignment gate', () => {
-  const guard = readScript('check_so_freshness.cjs');
+  const guard = readScript('prepare_core.cjs');
   for (const token of [
-    'aarch64-linux-android',
-    'armv7-linux-androideabi',
+    'android-arm64',
+    'android-armv7',
     'libfqapi_core.so',
     'jniLibs',
     'arm64-v8a',
@@ -68,7 +63,7 @@ test('Android staging retains both ABIs and the 16 KiB alignment gate', () => {
   assert.ok(workflow.includes("NDK_VERSION: '28.2.13676358'"));
   assert.ok(workflow.includes('node scripts/check_native_alignment.cjs "$so"'));
   assert.ok(
-    workflow.indexOf('check_so_freshness.cjs --stage-android') <
+    workflow.indexOf('prepare_core.cjs --stage-android') <
       workflow.indexOf('node scripts/check_native_alignment.cjs "$so"'),
   );
 });
@@ -78,9 +73,7 @@ test('the APK workflow stages and verifies both ABIs', () => {
     path.join(appDir, '.github/workflows/android-apk.yml'),
     'utf8',
   );
-  assert.ok(
-    workflow.includes('node scripts/check_so_freshness.cjs --stage-android'),
-  );
+  assert.ok(workflow.includes('node scripts/prepare_core.cjs --stage-android'));
   assert.ok(workflow.includes('for abi in arm64-v8a armeabi-v7a; do'));
   assert.ok(workflow.includes('--split-per-abi'));
   assert.ok(workflow.includes('app-$abi-release.apk'));
@@ -103,8 +96,10 @@ test('public platform workflows consume checked-in binaries without private acce
       `${name}: prebuilt changes must trigger CI`,
     );
     assert.ok(
-      workflow.includes('node scripts/check_so_freshness.cjs'),
-      `${name}: verify the complete release`,
+      !/prebuilt\/core\/(?:manifest\.json|SHA256SUMS)|Verify all checked-in core release artifacts/.test(
+        workflow,
+      ),
+      `${name}: no core sidecar verification`,
     );
     assert.ok(
       !/dtolnay\/|Swatinem\/|cargo (?:build|test|fetch|install|clippy)|rustc --|scripts\/build_rust_backend|flutter_rust_bridge_codegen/.test(
@@ -163,7 +158,7 @@ test('PowerShell host verification checks native failures before loading the rel
   const source = readScript('run_rust_host_tests.ps1');
   assert.match(
     source,
-    /check_so_freshness\.cjs'[\s\S]*?--host-library[\s\S]*?\$LASTEXITCODE -ne 0/,
+    /prepare_core\.cjs'[\s\S]*?--host-library[\s\S]*?\$LASTEXITCODE -ne 0/,
   );
   assert.ok(source.includes('$env:FQAPP_RUST_HOST_LIB = $Library'));
   assert.match(
@@ -173,12 +168,11 @@ test('PowerShell host verification checks native failures before loading the rel
   assert.ok(!/cargo|SkipBuild|SkipCodegen/.test(source));
 });
 
-test('stale or missing release bytes are rejected before Android packaging', () => {
-  const guard = readScript('check_so_freshness.cjs');
-  assert.ok(guard.includes('SHA256SUMS'));
-  assert.ok(guard.includes('validateManifest'));
-  assert.ok(guard.includes('fs.statSync(file).size !== artifact.bytes'));
-  assert.ok(guard.includes('actualSha256: sha256File(file)'));
+test('Android preparation directly copies checked-in libraries without a manifest gate', () => {
+  const guard = readScript('prepare_core.cjs');
+  assert.ok(guard.includes('fs.copyFileSync('));
+  assert.ok(guard.includes('pubspec.yaml'));
+  assert.ok(!/SHA256SUMS|manifest\.json|sha256|createHash/.test(guard));
   assert.ok(!/git log|mtimeMs|allowMissing|sinceRef/.test(guard));
 });
 
@@ -353,10 +347,10 @@ test('the size budget gate runs in the Dart gate, not the Windows build', () => 
   );
 });
 
-test('the shell host entry point verifies release bytes before all real FFI checks', () => {
+test('the shell host entry point resolves the library before all real FFI checks', () => {
   const source = readScript('run_rust_host_tests.sh');
   assert.ok(source.includes('set -euo pipefail'));
-  assert.ok(source.includes('check_so_freshness.cjs" --host-library'));
+  assert.ok(source.includes('prepare_core.cjs" --host-library'));
   assert.ok(source.includes('export FQAPP_RUST_HOST_LIB'));
   assert.ok(
     source.includes(
@@ -374,7 +368,8 @@ test('all ten existing host FFI cases fail rather than skip a missing release', 
   );
   assert.equal((source.match(/^\s*test\(/gm) || []).length, 10);
   assert.ok(!/skipReason|skip:|rust\/target/.test(source));
-  assert.ok(source.includes("File('prebuilt/core/manifest.json')"));
+  assert.ok(source.includes("File('pubspec.yaml')"));
+  assert.ok(!source.includes('prebuilt/core/manifest.json'));
   assert.ok(
     source.includes("reason: 'Missing checked-in host core: $libraryPath'"),
   );

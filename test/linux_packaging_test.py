@@ -28,7 +28,7 @@ class ReleaseInputsTest(unittest.TestCase):
         shutil.copy(source / "scripts/build_linux_package.sh", self.root / "scripts")
         (self.root / ".gitignore").write_text("/build/\n*.private\n")
         (self.root / "prebuilt/core").mkdir(parents=True)
-        (self.root / "prebuilt/core/manifest.json").write_text('{"schema": 1}\n')
+        (self.root / "prebuilt/core/fqapi_core-fixture-linux-x86_64.so").write_bytes(b"fixture")
         (self.root / "native").mkdir()
         (self.root / "native/probe.c").write_text("int c_value;\n")
         (self.root / "native/probe.cc").write_text("int cpp_value;\n")

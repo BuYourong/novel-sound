@@ -7,28 +7,28 @@
 | 脚本 | 用途 | 依赖与输出 |
 | --- | --- | --- |
 | [format_all.ps1](format_all.ps1) / [.sh](format_all.sh) | 格式化 Dart 和 `scripts/` 中的 JavaScript；支持只检查与按改动范围执行 | Git、Node.js 22+、Dart、锁定的 Prettier；安装与范围见下文 |
-| [run_rust_host_tests.ps1](run_rust_host_tests.ps1) / [.sh](run_rust_host_tests.sh) | 校验仓内宿主核心，运行真实 Dart → FRB → 预编译核心集成测试 | Node.js、Flutter；使用本地 Mock 上游和临时运行目录 |
+| [run_rust_host_tests.ps1](run_rust_host_tests.ps1) / [.sh](run_rust_host_tests.sh) | 选择仓内宿主核心，运行真实 Dart → FRB → 预编译核心集成测试 | Node.js、Flutter；使用本地 Mock 上游和临时运行目录 |
 | [verify_android_apk.py](verify_android_apk.py) | 检查 APK 签名、库、版本、资源及 16 KiB 对齐 | Python 3、Android Build-Tools；报告目录由参数指定 |
 | [check_native_alignment.cjs](check_native_alignment.cjs) | 检查一个或多个 ELF 库（ARM64/ARM）的 LOAD 段对齐 | Node.js；只读取指定 `.so` |
 | [check_line_budget.sh](check_line_budget.sh) | 仅供参考的源码行数报告，无固定上限，不判断通过/失败 | Bash、Python 3、Git；只读已跟踪源码，列出最大的 20 个文件；无预算更新操作，CI 不因此阻塞 |
-| [check_so_freshness.cjs](check_so_freshness.cjs) | 严格核对六平台成品 SHA256、大小、App 与 FRB 版本；`--stage-android` 还可复制 Android 成品 | Node.js；读取 `prebuilt/core/` 原始清单，已接入 CI |
+| [prepare_core.cjs](prepare_core.cjs) | 按 App 版本列出六平台成品路径；`--stage-android` 复制 Android 成品，`--host-library` 选择宿主库 | Node.js；直接使用 `prebuilt/core/` 中的库，不需要清单 |
 | [verify_audio_cenc.cjs](verify_audio_cenc.cjs) | 检查播放响应和加密 AAC 样本 | Node.js；会按响应中的地址有限下载 HTTPS 音频，属于在线诊断 |
 | [generate_app_icons.py](generate_app_icons.py) | 从品牌源图生成 Android 图标、Windows 图标及应用 Logo | Python 3、Pillow ≥ 9.1；修改已提交图片，普通构建直接使用现有图片 |
 | [make_test_media.py](make_test_media.py) | 用 ffmpeg 内置信号源合成播放夹具（MP4 + HLS + 密钥素材） | Python 3、ffmpeg/ffprobe；缺工具时 `--check` 退出码 2，输出到 `build/test-media/`；参数错误先于工具链检查报告，回归见 `test/make_test_media_test.cjs` |
 
-## 成品校验与宿主集成
+## 成品准备与宿主集成
 
 无需 Rust 工具链或私仓访问权限。公开仓构建直接使用 `prebuilt/core/`：
 
 ```powershell
 flutter pub get --enforce-lockfile
-node scripts/check_so_freshness.cjs
+node scripts/prepare_core.cjs
 .\scripts\run_rust_host_tests.ps1
 ```
 
-Linux/macOS 对应 `bash scripts/run_rust_host_tests.sh`。脚本名称保留现有调用入口，但不再编译 Rust；缺少成品或校验不匹配会失败，不再跳过真实 FFI 测试。Android Gradle 自动复制核心到 `jniLibs`，也可用 `node scripts/check_so_freshness.cjs --stage-android` 预备。桌面 CMake/Xcode 在打包时嵌入成品。
+Linux/macOS 对应 `bash scripts/run_rust_host_tests.sh`。脚本名称保留现有调用入口，但不再编译 Rust；缺少宿主成品会导致加载失败，不再跳过真实 FFI 测试。Android Gradle 自动复制核心到 `jniLibs`，也可用 `node scripts/prepare_core.cjs --stage-android` 预备。桌面 CMake/Xcode 在打包时嵌入成品。
 
-FRB 生成的 `lib/src/rust/` 属于壳，仍随仓保留，不手改。接口变更由核心维护者同步绑定与成品，完整来源见 [prebuilt/core/README.md](../prebuilt/core/README.md)。
+FRB 生成的 `lib/src/rust/` 属于壳，仍随仓保留，不手改。接口变更由核心维护者同步绑定与成品，成品直接存放在 [prebuilt/core/](../prebuilt/core/)。
 
 ## 统一代码格式
 
@@ -93,7 +93,7 @@ flutter test --no-pub --concurrency=2
 node --test test/web_assets_test.cjs test/verify_audio_cenc_test.cjs test/build_rust_backend_scripts_test.cjs
 ```
 
-`flutter test` 使用仓内宿主成品运行 FRB 集成；库缺失会失败。`run_rust_host_tests.*` 会先校验成品再执行这组测试。C/JNI 主机回归和编译器要求见 [native/README.md](../native/README.md)。Android JVM 测试须在 `android/` 目录中执行：Windows 使用 `.\gradlew.bat :app:testDebugUnitTest`，Linux/macOS 使用 `./gradlew :app:testDebugUnitTest`。
+`flutter test` 使用仓内宿主成品运行 FRB 集成；库缺失会失败。`run_rust_host_tests.*` 会先选择宿主成品再执行这组测试。C/JNI 主机回归和编译器要求见 [native/README.md](../native/README.md)。Android JVM 测试须在 `android/` 目录中执行：Windows 使用 `.\gradlew.bat :app:testDebugUnitTest`，Linux/macOS 使用 `./gradlew :app:testDebugUnitTest`。
 
 ## APK、诊断与资源
 
@@ -144,7 +144,7 @@ dart scripts/convert_fanqie_capture.dart <解包目录> <新输出文件.json> [
 flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
 python scripts/verify_android_apk.py --help
 node scripts/check_native_alignment.cjs android/app/src/main/jniLibs/arm64-v8a/libfqapi_core.so android/app/src/main/jniLibs/armeabi-v7a/libfqapi_core.so
-node scripts/check_so_freshness.cjs
+node scripts/prepare_core.cjs
 node scripts/verify_audio_cenc.cjs build/diagnostics/play-response.json
 python scripts/generate_app_icons.py
 ```

@@ -10,7 +10,7 @@
 Intel 和 Apple Silicon runner，产物为 `fqapp-macos-x64.zip` 和
 `fqapp-macos-arm64.zip`，附 SHA-256 校验文件。
 
-每次构建都会校验并嵌入 `prebuilt/core/` 中对应架构的核心成品；检查所有 Mach-O 文件
+每次构建都会按架构嵌入 `prebuilt/core/` 中对应架构的核心成品；检查所有 Mach-O 文件
 的架构、动态库路径、图标及媒体解密入口，验证代码签名，并启动打包后的应用检查首帧。不会引用构建机器的
 Homebrew 动态库。macOS 播放库由固定版本的 media_kit macOS 插件提供。
 
@@ -24,7 +24,6 @@ CocoaPods。`connectivity_plus 7.3.1` 引用了 macOS 26 SDK 的 API，
 并确认 `xcode-select -p` 指向完整 Xcode。
 
 ```bash
-node scripts/check_so_freshness.cjs
 bash scripts/build_macos.sh x64
 # 或
 bash scripts/build_macos.sh arm64
@@ -34,7 +33,7 @@ bash scripts/build_macos.sh universal
 
 产物在 `dist/`。脚本先编译通用应用，再为单架构产物裁剪所有原生二进制，
 保留应用所需的框架与 Rust 核心。重复打包前需移走或删除同名的 `dist/*.app`。
-直接 `flutter run -d macos` 也会通过 Xcode 构建阶段校验并嵌入对应架构的预编译核心，不需要 Rust 工具链或私仓权限。
+直接 `flutter run -d macos` 也会通过 Xcode 构建阶段按架构嵌入对应架构的预编译核心，不需要 Rust 工具链或私仓权限。
 
 当前产物使用本机 ad-hoc 签名，未使用 Developer ID，也未做 Apple 公证。
 下载后 macOS 可能要求在系统设置中明确允许打开；正式公开分发应另行配置

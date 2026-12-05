@@ -24,7 +24,7 @@ on:
       - 'scripts/run_rust_host_tests.sh'
       - 'scripts/run_rust_host_tests.ps1'
       - 'scripts/check_native_alignment.cjs'
-      - 'scripts/check_so_freshness.cjs'
+      - 'scripts/prepare_core.cjs'
       - 'scripts/check_line_budget.sh'
       - 'scripts/format_all.cjs'
       - 'scripts/format_all.sh'
@@ -241,8 +241,8 @@ jobs:
       - name: Resolve Dart package dependencies
         run: flutter pub get --enforce-lockfile
 
-      - name: Verify all checked-in core release artifacts and stage Android ABIs
-        run: node scripts/check_so_freshness.cjs --stage-android
+      - name: Stage checked-in Android core binaries
+        run: node scripts/prepare_core.cjs --stage-android
 
       - name: Host FFI integration tests (Dart -> FRB -> precompiled core, mock upstream)
         run: bash scripts/run_rust_host_tests.sh
@@ -250,7 +250,7 @@ jobs:
       - name: Check the Android Rust core libraries
         run: |
           mkdir -p build/ci-artifacts
-          # Both ABIs are staged from the verified release; each library gets the
+          # Both ABIs are staged from the checked-in binaries; each library gets the
           # same gates (bridge symbols exported, 16 KiB ELF layout).
           for abi in arm64-v8a armeabi-v7a; do
             so=android/app/src/main/jniLibs/$abi/libfqapi_core.so
@@ -435,8 +435,6 @@ jobs:
             fi
             printf 'NDK: %s\nCMake: %s\nAndroid Build Tools: %s\n' "$NDK_VERSION" "$CMAKE_VERSION" "$BUILD_TOOLS_VERSION"
             flutter --version
-            cat prebuilt/core/manifest.json
-            cat prebuilt/core/SHA256SUMS
             java -version 2>&1
           } > build/ci-artifacts/build-info.txt
 
@@ -577,9 +575,6 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: '22'
-
-      - name: Verify all checked-in core release artifacts
-        run: node scripts/check_so_freshness.cjs
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:

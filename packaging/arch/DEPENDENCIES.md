@@ -32,7 +32,7 @@ profile rewrites, keyring changes or data deletion are included.
 Licenses carried: root GPL text, generated Flutter asset NOTICES.Z,
 Flutter engine notices from the exact SDK, bundled fonts' OFL and asset notices.
 The shell archive carries tracked third_party and native notices, the Dart
-lockfile, and the versioned prebuilt core with its SHA256 manifest; the core's
+lockfile, and the versioned prebuilt core libraries; the core's
 source is not included. `license-inventory.txt` lists available notices. System mpv,
 FFmpeg, GTK and speech packages retain Arch's corresponding source/notices.
 The simple book SVG is covered by the repository license. Existing third-party
