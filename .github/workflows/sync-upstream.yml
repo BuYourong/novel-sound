@@ -20,6 +20,11 @@ jobs:
       - name: Fetch Upstream
         run: git fetch upstream
 
+      - name: Configure Git Identity
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
       - name: Merge Upstream into Fork
         run: |
           git checkout master  # 关键：你的默认分支是 master
