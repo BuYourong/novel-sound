@@ -7,6 +7,8 @@ on:
 jobs:
   sync:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # 显式授予写入仓库内容的权限
     steps:
       - name: Checkout Fork
         uses: actions/checkout@v4
@@ -20,6 +22,7 @@ jobs:
       - name: Fetch Upstream
         run: git fetch upstream
 
+      # 配置 Git 提交身份
       - name: Configure Git Identity
         run: |
           git config --global user.name "github-actions[bot]"
