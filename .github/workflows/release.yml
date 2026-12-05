@@ -157,6 +157,7 @@ jobs:
               exit 1
               ;;
           esac
+          echo "android_upgrade_note=$android_upgrade_note" >> "$GITHUB_ENV"
 
           # Both APKs must carry the expected package identity and certificate
           # and the pubspec versionName (from CI's own verification logs).
