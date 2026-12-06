@@ -213,6 +213,56 @@ void main() {
       },
     );
 
+    test('shelf-only account sync never writes reading history', () async {
+      final service = FanqieLibraryImportService();
+      final sources = [
+        _source('shelf_list', {
+          'book_shelf_info_all': [
+            {'book_id': '1', 'book_type': 0, 'book_name': 'Shelved 1'},
+          ],
+        }),
+      ];
+
+      final count = await service.mergeShelfSources(sources);
+      expect(count, 1);
+      expect(ShelfStore.instance.records().map((r) => r.item.id), ['1']);
+      expect(LibraryStore.instance.historySnapshot(), isEmpty);
+    });
+
+    test(
+      'shelf-only account sync enriches missing metadata before merge',
+      () async {
+        final service = FanqieLibraryImportService();
+        final sources = [
+          _source('shelf_list', {
+            'book_shelf_info_all': [
+              {'book_id': '1', 'book_type': 0},
+            ],
+          }),
+        ];
+        final detailPayload = <String, dynamic>{
+          'code': 0,
+          'data': {
+            'book_id': '1',
+            'book_name': 'Shelved 1',
+            'author': 'Author 1',
+            'thumb_url': 'https://example.com/1.jpg',
+          },
+        };
+
+        final count = await service.mergeShelfSources(
+          sources,
+          detailLoader: (id) async => detailPayload,
+        );
+        expect(count, 1);
+        final book = ShelfStore.instance.records().single.item;
+        expect(book.title, 'Shelved 1');
+        expect(book.author, 'Author 1');
+        expect(book.cover, 'https://example.com/1.jpg');
+        expect(LibraryStore.instance.historySnapshot(), isEmpty);
+      },
+    );
+
     test(
       'merging a history-only preview writes zero entries to ShelfStore',
       () async {

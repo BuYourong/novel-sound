@@ -18,6 +18,7 @@ class BookComment {
     this.imageUrls = const [],
     this.score = 0,
     this.diggCount = 0,
+    this.userDigg = false,
     this.replyCount = 0,
     this.readSeconds = 0,
     this.createdAt,
@@ -38,6 +39,9 @@ class BookComment {
   /// Upstream rating on a 0-10 scale.
   final int score;
   final int diggCount;
+
+  /// 当前账号是否已点赞；游客或旧响应缺字段时为 false。
+  final bool userDigg;
   final int replyCount;
 
   /// How long the reviewer had read the book, in seconds.
@@ -119,6 +123,7 @@ class BookComment {
       imageUrls: imageUrls,
       score: _int(raw['score']),
       diggCount: _int(raw['digg_count']),
+      userDigg: raw['user_digg'] == true,
       replyCount: _int(raw['reply_count']),
       readSeconds: _int(raw['read_duration']),
       createdAt: _timestamp(raw['create_timestamp']),
@@ -267,6 +272,10 @@ BookComment? _paragraphComment(dynamic comment, dynamic stat) {
     text: text,
     imageUrls: imageUrls,
     diggCount: _int(statMap['digg_count']),
+    userDigg:
+        comment['user_action']?['user_digg'] == true ||
+        commonMap['user_action']?['user_digg'] == true ||
+        statMap['user_digg'] == true,
     replyCount: _replyCountOf(statMap, comment, commonMap),
     readSeconds: _int(statMap['read_duration']),
     createdAt: _timestamp(commonMap['create_timestamp']),

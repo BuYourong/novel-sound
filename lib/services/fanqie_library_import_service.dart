@@ -151,6 +151,70 @@ class FanqieLibraryImportService {
     );
   }
 
+  /// 账号自动同步只接受明确的书架来源，不把阅读历史或推荐当成书架。
+  /// 与手动导入共用同一套解析和合并规则，但不写阅读历史、不拉目录。
+  Future<int> mergeShelfSources(
+    List<Map<String, dynamic>> sources, {
+    Future<Map<String, dynamic>> Function(String bookId)? detailLoader,
+  }) async {
+    final parser = FanqieLibraryImport();
+    for (final source in sources) {
+      parser.addSource(source);
+    }
+    if (parser.shelfIds.isEmpty) return 0;
+    final loadDetail = detailLoader ?? ApiClient.instance.fanqieBookMetadata;
+    final missing = [
+      for (final record in parser.shelfRecords)
+        if ((record['title'] as String).isEmpty) record['id'] as String,
+    ];
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= missing.length) return;
+        try {
+          final payload = await loadDetail(missing[index]);
+          final data = payload['data'];
+          if (data is Map) {
+            parser.addSource({
+              'resource': 'book_detail',
+              'status': 'received',
+              'payload': {'code': 0, 'data': data},
+            });
+          }
+        } catch (_) {
+          // 单本详情失败只保留已有 ID，不阻断其余书架同步。
+        }
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < 4 && i < missing.length; i++) worker(),
+    ]);
+    if (!ShelfStore.instance.isReady) {
+      throw StateError('书架尚未初始化');
+    }
+    return ShelfStore.instance.mergeFanqie([
+      for (final record in parser.shelfRecords)
+        ShelfRecord(
+          item: MediaItem(
+            id: record['id'] as String,
+            title: (record['title'] as String).isEmpty
+                ? '未知作品'
+                : record['title'] as String,
+            cover: record['cover'] as String,
+            author: record['author'] as String,
+            ep: record['ep'] as String? ?? '',
+            kind: 'book',
+            badge: '',
+          ),
+          addedAt: DateTime.fromMillisecondsSinceEpoch(
+            record['time'] as int? ?? 0,
+          ),
+        ),
+    ]);
+  }
+
   Future<({int shelf, int history})> merge(FanqieImportPreview preview) async {
     final shelfRecords = preview.shelfRecords;
     if (shelfRecords.isNotEmpty && !ShelfStore.instance.isReady) {

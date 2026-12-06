@@ -20,9 +20,12 @@ import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/connectivity_status.dart';
 import 'package:fqapp/services/drama_feature_preferences.dart';
+import 'package:fqapp/services/fanqie_account_sync_coordinator.dart';
+import 'package:fqapp/services/fanqie_progress_sync_service.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/reader_underline_store.dart';
 import 'package:fqapp/services/secure_key_provider.dart';
+import 'package:fqapp/services/shell_visibility.dart';
 import 'package:fqapp/services/shelf_store.dart';
 import 'package:fqapp/services/shelf_view_store.dart';
 import 'package:fqapp/widgets/home/home_reading_row.dart';
@@ -60,6 +63,7 @@ void main() {
     // explicitly in the four-mode test.
     setSingleChapterPrefs({'shelfLayout': 'list'});
     ShelfViewStore.instance.resetForTest();
+    resetShellVisibility();
     directory = await Directory.systemTemp.createTemp('fqapp-shelf-test-');
     Hive.init(directory.path);
     await LibraryStore.instance.init();
@@ -70,6 +74,7 @@ void main() {
   });
 
   tearDown(() async {
+    resetShellVisibility();
     // A page that is still mounted keeps listeners on the boxes, which can stop
     // Hive.close() from ever settling. The widget tests unmount first (they
     // register their own addTearDown); this bound is the backstop so a run can
@@ -781,6 +786,49 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
+    testWidgets('进入书架限频同步云进度，下拉刷新强制同步书架', (tester) async {
+      final sync = _RecordingAccountSync();
+      final index = ValueNotifier<int?>(0);
+      addTearDown(index.dispose);
+      addTearDown(() {
+        sync.dispose();
+        return tester.pumpWidget(const SizedBox.shrink());
+      });
+      Widget host() => MaterialApp(
+        home: ValueListenableBuilder<int?>(
+          valueListenable: index,
+          builder: (context, value, child) => LazyIndexedStack(
+            index: value ?? 0,
+            children: [
+              LibraryPage(
+                shellIndex: 0,
+                accountSync: sync,
+                cacheStore: MemoryChapterCache(),
+                connectivity: () async => (online: false, metered: false),
+              ),
+              const SizedBox.expand(child: Text('其他 tab')),
+            ],
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(host());
+      await tester.pumpAndSettle();
+      expect(sync.pullCalls, 1);
+      expect(sync.forceShelfValues.single, isFalse);
+
+      index.value = 1;
+      await tester.pumpAndSettle();
+      index.value = 0;
+      await tester.pumpAndSettle();
+      expect(sync.pullCalls, 1, reason: '60 秒内重复进入不重复请求');
+
+      await tester.drag(find.byType(RefreshIndicator), const Offset(0, 420));
+      await tester.pumpAndSettle();
+      expect(sync.pullCalls, 2);
+      expect(sync.forceShelfValues.last, isTrue);
+    });
+
     testWidgets('空书架显示官方文案，去书城找书回调首页', (tester) async {
       var browsed = false;
       await tester.pumpWidget(_app(onBrowse: () => browsed = true));
@@ -1324,6 +1372,18 @@ Widget _app({
     connectivity: connectivity,
   ),
 );
+
+class _RecordingAccountSync extends FanqieAccountSyncCoordinator {
+  int pullCalls = 0;
+  final List<bool> forceShelfValues = [];
+
+  @override
+  Future<FanqiePullResult?> pullProgress({bool forceShelf = false}) async {
+    pullCalls++;
+    forceShelfValues.add(forceShelf);
+    return null;
+  }
+}
 
 MediaItem _item(
   String id, {

@@ -351,8 +351,17 @@ void main() {
     expect(find.text('导入番茄书架'), findsOneWidget);
     expect(find.text('从番茄账号读取'), findsOneWidget);
     expect(find.text('从历史文件导入'), findsOneWidget);
-    expect(find.byType(SettingsGroupCard), findsOneWidget);
-    expect(find.byType(SettingsRow), findsNWidgets(2));
+    final sourceCard = find.ancestor(
+      of: find.text('从番茄账号读取'),
+      matching: find.byType(SettingsGroupCard),
+    );
+    expect(sourceCard, findsOneWidget);
+    expect(
+      find.descendant(of: sourceCard, matching: find.byType(SettingsRow)),
+      findsNWidgets(2),
+    );
+    expect(find.text('账号云进度与段评点赞'), findsOneWidget);
+    expect(find.text('登录番茄账号'), findsOneWidget);
     expect(find.byType(GlassTextButton), findsNothing);
     expect(find.byTooltip('登录管理'), findsOneWidget);
 

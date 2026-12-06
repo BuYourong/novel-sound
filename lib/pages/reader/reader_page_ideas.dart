@@ -190,6 +190,14 @@ extension _ReaderPageIdeas on _ReaderPageState {
             // 回复按需展开（issue #95）。与段评正文同一套「注入即离线」
             // 约定：调用方自己提供数据时不接网络，也就不给可点的回复入口。
             replyLoader: replyLoader,
+            diggLoader: FanqieAccountSyncCoordinator.instance.canWrite
+                ? (comment, liked) => FanqieAccountSyncCoordinator.instance
+                      .diggParagraphComment(
+                        bookId: widget.bookId,
+                        commentId: comment.id,
+                        liked: liked,
+                      )
+                : null,
             authorId: widget.bookDetail?.author.id ?? '',
             loadAuthorId: replyLoader == null
                 ? null
@@ -232,6 +240,17 @@ extension _ReaderPageIdeas on _ReaderPageState {
     String? cursor,
   ) async {
     final version = chapter.version.isNotEmpty ? chapter.version : ideaVersion;
+    final accountPayload = await FanqieAccountSyncCoordinator.instance
+        .loadParagraphComments(
+          bookId: widget.bookId,
+          groupId: chapter.itemId,
+          itemVersion: version,
+          paraIndex: paragraph.paraIndex,
+          cursor: cursor,
+        );
+    if (accountPayload != null) {
+      return parseParagraphComments(accountPayload);
+    }
     return ApiClient.instance.paragraphComments(
       widget.bookId,
       chapter.itemId,

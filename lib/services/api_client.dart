@@ -144,6 +144,112 @@ class ApiClient {
     return _decodeAsync(response);
   }
 
+  /// 定制核心的账号能力。旧核心返回 404 时由调用方降级为不支持。
+  Future<Map<String, dynamic>> fanqieAccountCapabilities() async {
+    final response = await _get(
+      _url('/api/v1/account/fanqie/capabilities', const {}),
+    );
+    return _decodeAsync(response);
+  }
+
+  /// 上报当前章节与总进度；Cookie 仅放在 POST body。
+  Future<void> fanqieReportProgress({
+    required String cookie,
+    required Map<String, dynamic> report,
+  }) async {
+    final response = await _accountWrite(
+      '/api/v1/account/fanqie/progress',
+      cookie: cookie,
+      body: {'report': report},
+    );
+    _checkAccountWrite(response);
+  }
+
+  /// 已登录的段评列表：Cookie 只在 POST body 中传给核心，再由核心放入
+  /// 上游请求头，用于返回当前账号的 `user_action.user_digg`。
+  Future<Map<String, dynamic>> fanqieAccountParagraphComments({
+    required String cookie,
+    required String bookId,
+    required String groupId,
+    required String itemVersion,
+    required int paraIndex,
+    String? cursor,
+  }) async {
+    final response = await _accountWrite(
+      '/api/v1/account/fanqie/paragraph-comments',
+      cookie: cookie,
+      body: {
+        'book_id': bookId,
+        'group_id': groupId,
+        'group_type': 15,
+        'comment_source': 2,
+        'comment_type': 1,
+        'server_channel': 38,
+        'item_version': itemVersion,
+        'para_index': paraIndex,
+        'count': 20,
+        if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
+      },
+    );
+    return _decodeAsync(response);
+  }
+
+  /// 段评点赞/取消。target_type=1、service_id=1 已通过真实账号验证。
+  Future<void> fanqieDiggParagraphComment({
+    required String cookie,
+    required String bookId,
+    required String commentId,
+    required bool liked,
+  }) async {
+    final response = await _accountWrite(
+      '/api/v1/account/fanqie/digg',
+      cookie: cookie,
+      body: {'book_id': bookId, 'comment_id': commentId, 'liked': liked},
+    );
+    _checkAccountWrite(response);
+  }
+
+  Future<http.Response> _accountWrite(
+    String path, {
+    required String cookie,
+    required Map<String, dynamic> body,
+  }) => _get(
+    '$_base$path',
+    method: 'POST',
+    body: Uint8List.fromList(
+      utf8.encode(jsonEncode({'cookie': cookie, ...body})),
+    ),
+  );
+
+  void _checkAccountWrite(http.Response response) {
+    final payload = _decodeEnvelope(response.statusCode, response.bodyBytes);
+    if (payload['success'] == false) {
+      throw ApiException('${payload['error'] ?? '账号写入失败'}');
+    }
+    final upstream = payload['payload'];
+    final upstreamStatus = payload['upstream_status'];
+    if (upstreamStatus == 401 || upstreamStatus == 403) {
+      throw ApiException(
+        '登录已失效，请重新登录',
+        upstreamCode: upstreamStatus is int ? upstreamStatus : null,
+      );
+    }
+    if (upstreamStatus is int && upstreamStatus != 200) {
+      throw ApiException('账号服务暂时不可用', statusCode: upstreamStatus);
+    }
+    if (upstream is Map && upstream['code'] != 0) {
+      final code = upstream['code'];
+      final numeric = code is int ? code : int.tryParse('$code');
+      if (numeric == 401 || numeric == 403) {
+        throw ApiException('登录已失效，请重新登录', upstreamCode: numeric);
+      }
+      throw ApiException(
+        '${upstream['message'] ?? '账号写入失败'}',
+        upstreamCode: numeric,
+      );
+    }
+  }
+
   /// Per-instance gate: coalescing must not reach across test instances, and
   /// a restarted backend service gets a fresh flight table.
   final RequestGate _gate = RequestGate();

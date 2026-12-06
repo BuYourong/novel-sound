@@ -26,6 +26,7 @@ import '../services/shell_visibility.dart';
 import '../services/classic_shelf_layout.dart';
 import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
+import '../services/fanqie_account_sync_coordinator.dart';
 import '../services/imported_book_store.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
@@ -135,6 +136,9 @@ class LibraryPage extends StatefulWidget {
   /// [Duration.zero]，让每次可见 / 回前台都真正重查。
   final Duration updateCheckInterval;
 
+  /// 番茄账号同步入口；测试可注入记录探针，缺省使用应用级协调器。
+  final FanqieAccountSyncCoordinator? accountSync;
+
   /// 本页在壳层里的下标，用来判断 [shellVisibleTab] 是否指向自己。
   ///
   /// 独立页面/测试把它设成宿主的下标即可；默认按主壳层的顺序取 2。
@@ -151,6 +155,7 @@ class LibraryPage extends StatefulWidget {
     this.directoryLoader,
     this.chapterCountLoader,
     this.updateCheckInterval = const Duration(minutes: 10),
+    this.accountSync,
     this.shellIndex = 2,
   });
 
@@ -349,6 +354,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   bool _visible = false;
   final Map<String, int> _latestChapterCounts = {};
   final _updateChecks = UpdateCheckGate();
+  final _accountSyncChecks = UpdateCheckGate();
+
+  FanqieAccountSyncCoordinator get _accountSync =>
+      widget.accountSync ?? FanqieAccountSyncCoordinator.instance;
 
   /// 离线缓存扫描结果（源限定键，如 `book:123`）。扫描完成前「已缓存」
   /// 来源筛选不匹配任何行，页面显示「正在检查离线缓存…」；扫描失败时
@@ -426,6 +435,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     if (visible) {
       _load();
       unawaited(_refreshUpdates());
+      unawaited(_refreshAccountSync());
       if (!_cacheScanComplete) unawaited(_scanCache());
     }
   }
@@ -512,6 +522,23 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     force: force,
   );
 
+  /// 可见性恢复时限频检查云进度；手动刷新强制绕过本页的 60 秒间隔。
+  /// 协调器内部仍会合并进行中的请求，未登录或旧核心会直接跳过。
+  Future<void> _refreshAccountSync({bool force = false}) =>
+      _accountSyncChecks.run(
+        () => _accountSync.pullProgress(forceShelf: force),
+        interval: const Duration(seconds: 60),
+        force: force,
+      );
+
+  Future<void> _refreshShelfContent({bool force = false}) async {
+    await Future.wait([
+      _refreshUpdates(force: force),
+      _refreshAccountSync(force: force),
+    ]);
+    if (mounted && _visible) _load();
+  }
+
   Future<void> _checkUpdates() async {
     final cache = widget.cacheStore ?? ChapterCacheStore.instance;
     // 更新检测只处理番茄小说：书旗走只读会话、本地导入没有上游目录。
@@ -574,6 +601,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (_visible && state == AppLifecycleState.resumed) {
       unawaited(_refreshUpdates());
+      unawaited(_refreshAccountSync());
     }
   }
 
@@ -711,7 +739,7 @@ class _LibraryPageState extends State<LibraryPage>
                   ? _cachedView()
                   : RefreshIndicator(
                       onRefresh: () async {
-                        await _refreshUpdates(force: true);
+                        await _refreshShelfContent(force: true);
                         await MultiDeviceSyncService.instance.sync();
                       },
                       child: _content(context),

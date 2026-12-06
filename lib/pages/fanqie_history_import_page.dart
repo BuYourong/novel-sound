@@ -22,6 +22,7 @@ import '../services/fanqie_history_import_service.dart';
 import '../services/fanqie_library_capture_service.dart';
 import '../services/app_theme_style.dart';
 import '../services/fanqie_library_import_service.dart';
+import '../services/fanqie_account_sync_coordinator.dart';
 import '../services/linux_platform.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
 import '../widgets/data_transfer_widgets.dart';
@@ -47,6 +48,7 @@ class FanqieHistoryImportPage extends StatefulWidget {
 
 class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   final _service = FanqieHistoryImportService();
+  final _accountSync = FanqieAccountSyncCoordinator.instance;
   late final _collector = widget.collector ?? FanqieLibraryCaptureService();
   FanqieLibraryCapture? _capture;
   final _libraryImporter = FanqieLibraryImportService();
@@ -73,6 +75,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   @override
   void initState() {
     super.initState();
+    _accountSync.addListener(_onAccountChanged);
     if (isLinuxDesktop) {
       _loadingLatest = false;
     } else {
@@ -80,8 +83,13 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
     }
   }
 
+  void _onAccountChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
+    _accountSync.removeListener(_onAccountChanged);
     _cancelRead();
     _anchor.dispose();
     _scroll.dispose();
@@ -304,8 +312,29 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   }
 
   Future<void> _logout() => _run(() async {
-    await _service.clearSession();
+    await _accountSync.logout();
     if (mounted) setState(() => _message = '已退出本应用中的番茄网页登录，已采集的数据仍保留');
+  });
+
+  Future<void> _loginAndSync() => _run(() async {
+    final error = await _accountSync.login();
+    if (!mounted || error != null) return;
+    setState(() => _message = '登录成功，已检查云端书架与阅读进度；之后的新进度会自动上报');
+  });
+
+  Future<void> _pullCloudProgress() => _run(() async {
+    final result = await _accountSync.pullProgress(forceShelf: true);
+    if (!mounted || result == null) return;
+    final shelfError = _accountSync.shelfError;
+    final shelfResult = result.shelfChanged == null
+        ? (shelfError ?? '书架未刷新')
+        : '书架已合并 ${result.shelfChanged} 本（不删除本机已有书籍）';
+    setState(() {
+      _error = shelfError != null;
+      _message =
+          '$shelfResult；云端进度共 ${result.total} 本，'
+          '已合并 ${result.merged} 本较新的记录';
+    });
   });
 
   @override
@@ -525,14 +554,74 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
           child: SettingsMessage(message: message, error: _error),
         ),
       ],
+      if (_accountSync.supported) ...[
+        const SizedBox(height: 24),
+        KeyedSubtree(
+          key: const ValueKey('fanqie-cloud-sync-section'),
+          child: const SettingsSection(
+            title: '账号云进度与段评点赞',
+            code: 'ACCOUNT / CLOUD SYNC',
+          ),
+        ),
+        const SizedBox(height: 14),
+        SettingsCard(
+          archiveDividers: false,
+          children: [
+            if (_accountSync.availability == FanqieSyncAvailability.unsupported)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text('当前核心未提供账号写入能力。阅读、导入和本机多端同步不受影响；请使用配套定制核心。'),
+              ),
+            SettingsActionRow(
+              key: const ValueKey('fanqie-cloud-login'),
+              icon: CupertinoIcons.person_circle,
+              classicIcon: LucideIcons.user_round,
+              title: _accountSync.session.isLoggedIn ? '重新登录番茄账号' : '登录番茄账号',
+              subtitle: _accountSync.session.isLoggedIn
+                  ? '已保存登录态；重新登录可刷新会话'
+                  : '登录后补充云端书架、合并较新的章节进度，并启用段评点赞',
+              enabled: enabled && !_accountSync.busy,
+              onPressed: _loginAndSync,
+            ),
+            if (_accountSync.session.isLoggedIn && _accountSync.canWrite)
+              SettingsActionRow(
+                key: const ValueKey('fanqie-cloud-pull'),
+                icon: CupertinoIcons.cloud_download,
+                classicIcon: LucideIcons.cloud_download,
+                title: '立即检查云端进度',
+                subtitle: '补充云端书架并合并较新的章节位置；不删除本机书籍、不上传旧历史',
+                enabled: enabled,
+                onPressed: _pullCloudProgress,
+              ),
+            if (_accountSync.session.isLoggedIn)
+              SettingsActionRow(
+                key: const ValueKey('fanqie-cloud-logout'),
+                icon: CupertinoIcons.square_arrow_right,
+                classicIcon: LucideIcons.log_out,
+                title: '退出账号并清除本机会话',
+                enabled: enabled,
+                onPressed: _logout,
+              ),
+            if (_accountSync.lastError != null ||
+                _accountSync.shelfError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Text(
+                  _accountSync.lastError ?? _accountSync.shelfError!,
+                  style: TextStyle(color: scheme.error, fontSize: 13),
+                ),
+              ),
+          ],
+        ),
+      ],
       const SizedBox(height: 24),
       KeyedSubtree(
         key: _anchor.keyFor('footer'),
         child: Text(
           isLinuxDesktop
               ? 'Linux 仅支持历史 JSON 文件导入，不支持账号读取或最近采集。选择文件后先预览，确认后才合并到本机。'
-              : '只读取番茄数据，不向账号写入。网页登录状态保存在本应用中，可在右上角退出；'
-                    '导出文件不含登录凭证。',
+              : '登录后可补充云端书架、合并较新的阅读进度，并上报番茄来源书籍新产生的阅读进度和段评点赞。'
+                    '网页登录状态仅保存在本应用中，退出账号会清除本机会话；导出文件不含登录凭证。',
           style: subtle,
         ),
       ),

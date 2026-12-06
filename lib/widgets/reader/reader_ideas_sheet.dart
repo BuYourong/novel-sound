@@ -37,6 +37,9 @@ class ReaderIdeasSheet extends StatefulWidget {
   /// Replies are read-only here for the same reason as the detail page: the
   /// backend exposes counts but no reaction writes (issue #95).
   final Future<CommentReplyPage> Function(BookComment comment)? replyLoader;
+
+  /// 账号点赞写入器；为 null 时保持只读计数，不显示可点击的假爱心。
+  final Future<void> Function(BookComment comment, bool liked)? diggLoader;
   final String authorId;
   final Future<String> Function()? loadAuthorId;
 
@@ -56,6 +59,7 @@ class ReaderIdeasSheet extends StatefulWidget {
     required this.preset,
     this.initialParaIndex,
     this.replyLoader,
+    this.diggLoader,
     this.authorId = '',
     this.loadAuthorId,
     this.quoteOf,
@@ -357,6 +361,7 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
             mutedColor: _mutedColor,
             mentionColor: widget.preset.paraCommentMentionColor,
             replyLoader: widget.replyLoader,
+            diggLoader: widget.diggLoader,
           );
         },
       ),
@@ -407,6 +412,7 @@ class _CommentRow extends StatefulWidget {
   final Color mutedColor;
   final Color mentionColor;
   final Future<CommentReplyPage> Function(BookComment comment)? replyLoader;
+  final Future<void> Function(BookComment comment, bool liked)? diggLoader;
   final bool byBookAuthor;
 
   const _CommentRow({
@@ -417,6 +423,7 @@ class _CommentRow extends StatefulWidget {
     required this.mutedColor,
     required this.mentionColor,
     this.replyLoader,
+    this.diggLoader,
   });
 
   @override
@@ -441,6 +448,11 @@ class _CommentRowState extends State<_CommentRow> {
   bool _loading = false;
   bool _failed = false;
 
+  late bool _liked = comment.userDigg;
+  late int _diggCount = comment.diggCount;
+  bool _diggPending = false;
+  String? _diggError;
+
   /// 上游明确回了「没有回复」（code=0 但 reply_list 为空）。这跟请求失败不是
   /// 一回事：段评的 reply_count 常常大于 0，实际上游早把这批回复清掉了。
   bool _empty = false;
@@ -462,6 +474,33 @@ class _CommentRowState extends State<_CommentRow> {
       _empty = false;
       _loading = false;
       _collapsed = false;
+    }
+  }
+
+  Future<void> _toggleDigg() async {
+    final loader = widget.diggLoader;
+    if (loader == null || _diggPending || comment.id.isEmpty) return;
+    final previousLiked = _liked;
+    final previousCount = _diggCount;
+    final nextLiked = !previousLiked;
+    setState(() {
+      _liked = nextLiked;
+      _diggCount = (previousCount + (nextLiked ? 1 : -1)).clamp(0, 1 << 31);
+      _diggPending = true;
+      _diggError = null;
+    });
+    try {
+      await loader(comment, nextLiked);
+      if (!mounted) return;
+      setState(() => _diggPending = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _liked = previousLiked;
+        _diggCount = previousCount;
+        _diggPending = false;
+        _diggError = '点赞失败，请稍后重试';
+      });
     }
   }
 
@@ -768,25 +807,34 @@ class _CommentRowState extends State<_CommentRow> {
                       ),
                     ),
                     const SizedBox(width: 8),
-                    // The backend exposes counts but no reaction writes. Keep
-                    // this a read-only indicator, without a fake tap handler.
-                    // 不喜欢不做装饰画：「不喜欢」是官方更多菜单里的可执行项
-                    // （`IParaCommentExposeDislikeReason`），画在这里只能是个死控件。
+                    // 未登录、离线数据或核心不支持时仍为只读计数，不挂假点击。
+                    // 不喜欢不做装饰画：它属于官方更多菜单，当前没有写接口。
                     Semantics(
-                      label: '${comment.diggCount}人点赞',
+                      label: '$_diggCount人点赞',
                       excludeSemantics: true,
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(LucideIcons.heart, size: 20, color: mutedColor),
-                          const SizedBox(width: 5),
-                          Text(
-                            comment.diggCount > 0
-                                ? formatCount(comment.diggCount)
-                                : '点赞',
-                            style: metaStyle,
-                          ),
-                        ],
+                      child: GestureDetector(
+                        key: ValueKey('reader_ideas_digg_${comment.id}'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: widget.diggLoader == null ? null : _toggleDigg,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              LucideIcons.heart,
+                              size: 20,
+                              color: _liked ? widget.mentionColor : mutedColor,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              _diggCount > 0 ? formatCount(_diggCount) : '点赞',
+                              style: metaStyle.copyWith(
+                                color: _liked
+                                    ? widget.mentionColor
+                                    : mutedColor,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
@@ -811,6 +859,13 @@ class _CommentRowState extends State<_CommentRow> {
                     ),
                   ],
                 ),
+                if (_diggError != null) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    _diggError!,
+                    style: metaStyle.copyWith(color: widget.mentionColor),
+                  ),
+                ],
                 if (_hasReplies) ...[
                   const SizedBox(height: 4),
                   _replyCounter(metaStyle),

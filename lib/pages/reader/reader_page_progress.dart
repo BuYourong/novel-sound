@@ -367,7 +367,10 @@ extension _ReaderPageProgress on _ReaderPageState {
     }
   }
 
-  Future<void> _persistProgress({bool createHistory = false}) async {
+  Future<void> _persistProgress({
+    bool createHistory = false,
+    bool forceCloud = false,
+  }) async {
     if (!_progressReady || _progressPreviewActive || _settingsPreviewActive) {
       return;
     }
@@ -408,6 +411,15 @@ extension _ReaderPageProgress on _ReaderPageState {
       'time': DateTime.now().millisecondsSinceEpoch,
     };
     await _history.save(entry, createHistory: createHistory);
+    // 仅在线番茄账号会真正上报；本地书、书旗、未登录和旧核心在此直接跳过。
+    // 不 await 网络，避免阅读退出或翻页被云端请求阻塞。
+    final accountSync = FanqieAccountSyncCoordinator.instance;
+    if (forceCloud) {
+      await accountSync.reportProgress(entry);
+      unawaited(accountSync.flushPendingProgress());
+    } else {
+      unawaited(accountSync.reportProgress(entry));
+    }
   }
 
   double _chapterProgress({double? position, double? maxScroll, int? index}) {

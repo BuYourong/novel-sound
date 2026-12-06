@@ -9,6 +9,7 @@ import '../models/shuqi_book.dart';
 import 'encrypted_hive.dart';
 import 'reader_bookmark_store.dart';
 import 'reader_underline_store.dart';
+import 'fanqie_progress_sync_service.dart';
 import 'startup_failure.dart';
 
 part 'history_trim.dart';
@@ -107,7 +108,7 @@ class _ReadingDataGeneration {
   int readTime = 0;
 }
 
-class LibraryStore implements ReaderStore {
+class LibraryStore implements ReaderStore, FanqieProgressHistory {
   LibraryStore._();
   static final LibraryStore instance = LibraryStore._();
 
@@ -568,6 +569,11 @@ class LibraryStore implements ReaderStore {
       return changed;
     });
   }
+
+  /// 云进度与一次性番茄导入共用“较新位置优先”的合并规则。
+  @override
+  Future<void> mergeCloudProgress(List<Map<String, dynamic>> records) =>
+      mergeFanqie(records);
 
   @override
   Future<Map<String, dynamic>?> historyEntry(String id) async {

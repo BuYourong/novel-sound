@@ -58,6 +58,7 @@ import '../widgets/reader/reader_narration_visibility.dart';
 import '../widgets/reader/reader_sync_pill.dart';
 import '../services/eink_refresh.dart';
 import '../services/fair_memory.dart';
+import '../services/fanqie_account_sync_coordinator.dart';
 import '../services/haptic_preferences.dart';
 import '../services/volume_key.dart';
 import '../services/reader_bookmark_store.dart';
@@ -562,7 +563,7 @@ class _ReaderPageState extends State<ReaderPage>
     _saveTimer?.cancel();
     _settleReadTime();
     _sessionActive = false;
-    unawaited(_persistProgress());
+    unawaited(_persistProgress(forceCloud: true));
     EinkRefreshService.instance.flashRequest.removeListener(
       _onEinkFlashRequest,
     );
@@ -595,7 +596,7 @@ class _ReaderPageState extends State<ReaderPage>
       _settleReadTime();
       _sessionActive = false;
       _appActive = false;
-      unawaited(_persistProgress());
+      unawaited(_persistProgress(forceCloud: true));
     } else if (resumed && !_appActive) {
       _appActive = true;
       _syncSystemBars();

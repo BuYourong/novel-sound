@@ -158,7 +158,7 @@ mixin _LibraryClassicViews on _LibraryClassicChrome {
           ),
         Expanded(
           child: RefreshIndicator(
-            onRefresh: () => _refreshUpdates(force: true),
+            onRefresh: () => _refreshShelfContent(force: true),
             child: _classicContent(context, tab),
           ),
         ),

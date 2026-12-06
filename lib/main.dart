@@ -64,6 +64,7 @@ import 'services/drama_channel_preferences.dart';
 import 'services/drama_download_store.dart';
 import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
+import 'services/fanqie_account_sync_coordinator.dart';
 import 'services/connectivity_status.dart';
 import 'services/home_feed_cache.dart';
 import 'services/haptic_preferences.dart';
@@ -878,7 +879,8 @@ class RootShell extends StatefulWidget {
   State<RootShell> createState() => _RootShellState();
 }
 
-class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
+class _RootShellState extends State<RootShell>
+    with TickerProviderStateMixin, WidgetsBindingObserver {
   int _index = 0;
   bool _legacyNoticeScheduled = false;
 
@@ -1071,7 +1073,17 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
     DramaFeaturePreferences.instance.enabled.addListener(
       _onDramaFeatureChanged,
     );
+    WidgetsBinding.instance.addObserver(this);
     _startBackend();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    final sync = FanqieAccountSyncCoordinator.instance;
+    if (!sync.canWrite) return;
+    unawaited(sync.retryPending());
+    unawaited(sync.pullProgress());
   }
 
   void _onDramaChromeChanged() {
@@ -1130,6 +1142,8 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
       await (widget.backendStarter ?? BackendService.instance.start)();
       // 成功路径不再有整屏闸门，界面不需要为此重建；只有失败才要换屏。
       if (mounted) _scheduleLegacyUiNotice();
+      // 账号能力查询与云进度均为可选网络行为，失败不影响阅读和后端使用。
+      unawaited(FanqieAccountSyncCoordinator.instance.initialize());
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -1189,6 +1203,7 @@ class _RootShellState extends State<RootShell> with TickerProviderStateMixin {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     dramaLightPageNotifier.removeListener(_onDramaChromeChanged);
     einkModeNotifier.removeListener(_onEinkModeChanged);
     DramaFeaturePreferences.instance.enabled.removeListener(
