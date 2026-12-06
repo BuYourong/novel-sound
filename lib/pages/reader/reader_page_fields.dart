@@ -192,6 +192,8 @@ mixin _ReaderPageFields on State<ReaderPage> {
   int _brightnessGeneration = 0;
   int _fontGeneration = 0;
   String? _fontFamily;
+  final _readingBackgroundKey = GlobalKey();
+  Size _readingBackgroundSize = Size.zero;
   final _viewportKey = GlobalKey();
   final _bottomControlsKey = GlobalKey();
   final _classicControlsKey = GlobalKey();
