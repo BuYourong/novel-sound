@@ -46,6 +46,7 @@ import 'services/app_theme_style.dart';
 import 'services/appearance_prewarm.dart';
 import 'services/app_style_tokens.dart';
 import 'services/api_client.dart';
+import 'services/app_identity.dart';
 import 'services/ai_reading/ai_controller.dart';
 import 'services/sync/multi_device_sync_service.dart';
 import 'services/audio_download_store.dart';
@@ -416,6 +417,19 @@ class _FqAppState extends State<FqApp> {
       : GlobalKey<NavigatorState>();
   final _localDataReady = Completer<void>();
   bool _lastMaterialEink = einkModeNotifier.value;
+  String _applicationLabel = defaultApplicationLabel;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadApplicationLabel();
+  }
+
+  Future<void> _loadApplicationLabel() async {
+    final label = await loadApplicationLabel();
+    if (!mounted || label == _applicationLabel) return;
+    setState(() => _applicationLabel = label);
+  }
 
   Future<void> _initializeData() async {
     await (widget.initializer ?? _initializeLocalData)();
@@ -521,7 +535,7 @@ class _FqAppState extends State<FqApp> {
                           ),
                         );
                       },
-                      title: '什锦铺',
+                      title: _applicationLabel,
                       debugShowCheckedModeBanner: false,
                       // OLED 纯黑只在深色下生效（浅色时 createTheme 直接忽略）。
                       theme: _theme(

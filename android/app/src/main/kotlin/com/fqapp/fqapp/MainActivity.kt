@@ -60,6 +60,8 @@ class MainActivity : FlutterActivity() {
         flutterEngine.plugins.add(CloudLoginPlugin())
         flutterEngine.plugins.add(CloudStoragePlugin())
         flutterEngine.plugins.add(FanqieAccountPlugin())
+        // 最近任务标题需要使用当前安装包名称（共存版为“什锦铺·改”）。
+        flutterEngine.plugins.add(AppIdentityPlugin())
         // 官方系统分享是 Intent.ACTION_SEND；没有可分享的应用时回 false。
         flutterEngine.plugins.add(SharePlugin())
         // 整本 TXT 导出：MediaStore.Downloads 或应用外部目录，见 DownloadsPlugin。
