@@ -45,9 +45,10 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ github.event.workflow_run.head_sha }}
       RELEASE_TAG: ${{ inputs.tag || 'preview' }}
-      # Formal signing certificate (SHA-256) every APK must carry, so a
-      # preview build installs over the formal one and vice versa.
-      EXPECTED_CERT: e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550
+      # Every APK must carry this signing certificate (SHA-256). Forks can
+      # override it together with FQAPP_COEXIST to publish a separate app ID.
+      EXPECTED_CERT: ${{ vars.RELEASE_SIGNER_SHA256 || 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550' }}
+      FQAPP_COEXIST: ${{ vars.FQAPP_COEXIST || 'false' }}
     steps:
       - name: Resolve all three build runs for this commit
         id: runs
@@ -142,15 +143,33 @@ jobs:
           cp "$linux_package" "out/fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst"
           cp "$linux_bundle" "out/fqapp-linux-v$base_version-x86_64.tar.zst"
 
-          # Both APKs must be signed with the formal certificate and carry
-          # the pubspec versionName (from CI's own verification logs).
+          case "$FQAPP_COEXIST" in
+            true)
+              expected_package=com.fqapp.fqapp.mod
+              android_upgrade_note='Android 为 .mod 共存包，可与上游正式版同时安装；只能覆盖安装同签名的 mod 版本。'
+              ;;
+            false)
+              expected_package=com.fqapp.fqapp
+              android_upgrade_note='Android 与正式版同一签名，可互相覆盖安装。'
+              ;;
+            *)
+              echo "::error::FQAPP_COEXIST must be true or false (got '$FQAPP_COEXIST')"
+              exit 1
+              ;;
+          esac
+          echo "android_upgrade_note=$android_upgrade_note" >> "$GITHUB_ENV"
+
+          # Both APKs must carry the expected package identity and certificate
+          # and the pubspec versionName (from CI's own verification logs).
           for abi in arm64-v8a armeabi-v7a; do
             signer_log=$(find artifacts -path "*$abi/apksigner.log" | head -1)
             badging_log=$(find artifacts -path "*$abi/aapt-badging.log" | head -1)
             [ -n "$signer_log" ] && [ -n "$badging_log" ] \
               || { echo "::error::verification logs missing for $abi"; exit 1; }
             grep -q "Signer #1 certificate SHA-256 digest: $EXPECTED_CERT" "$signer_log" \
-              || { echo "::error::$abi APK is not signed with the formal certificate"; exit 1; }
+              || { echo "::error::$abi APK is not signed with the expected certificate"; exit 1; }
+            grep -q "name='$expected_package'" "$badging_log" \
+              || { echo "::error::$abi APK package name does not match FQAPP_COEXIST=$FQAPP_COEXIST"; exit 1; }
             grep -q "versionName='$base_version'" "$badging_log" \
               || { echo "::error::$abi APK versionName does not match pubspec $pubspec_version"; exit 1; }
           done
@@ -168,7 +187,7 @@ jobs:
             fi
             echo "- 版本：$pubspec_version，提交：$SHA，构建时间：$built_at"
             echo "- CI：Android APK run ${{ steps.runs.outputs.android_id }}；Windows run ${{ steps.runs.outputs.windows_id }}；Linux run ${{ steps.runs.outputs.linux_id }}（均为同一提交、同一分支或 tag 的 push 成功构建）"
-            echo "- Android 签名证书 SHA-256：$EXPECTED_CERT（两 ABI 的 CI apksigner 日志已核对一致，可与正式版互相覆盖安装）"
+            echo "- Android 包名：$expected_package；签名证书 SHA-256：$EXPECTED_CERT（两 ABI 的 CI apksigner 与 aapt 日志已核对一致）。$android_upgrade_note"
             echo "- Linux：已核对构建清单中的源码提交和上游 SHA256SUMS，以下校验值对应重命名后的发布资产。"
             echo
             echo '## Linux 使用范围与系统依赖'
@@ -204,7 +223,7 @@ jobs:
             echo "- Linux / Arch x86_64：\`fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst\`"
             echo "- Linux bundle x86_64：\`fqapp-linux-v$base_version-x86_64.tar.zst\`（系统依赖与实验性限制见 \`VALIDATION.md\`）"
             echo
-            echo "Android 与正式版同一签名，可互相覆盖安装。校验值见 \`SHA256SUMS\`，核验见 \`VALIDATION.md\`。"
+            echo "$android_upgrade_note 校验值见 \`SHA256SUMS\`，核验见 \`VALIDATION.md\`。"
             echo
             echo "### 自上个正式版以来的变更"
             echo

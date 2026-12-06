@@ -33,6 +33,7 @@ on:
       - 'scripts/verify_android_apk.py'
       - 'scripts/verify_audio_cenc.cjs'
       - '.github/workflows/android-apk.yml'
+      - '.github/workflows/release.yml'
   pull_request:
     # Fork PRs receive no signing secrets, so the signing step degrades to an
     # unsigned build instead of failing; the same paths filter keeps
@@ -58,8 +59,9 @@ env:
   # Certificate the release APK must carry. The built APK is compared against
   # this, so a package signed with the wrong key -- or not signed at all --
   # fails here instead of being published. The matching keystore is stored
-  # as a repository secret.
-  RELEASE_SIGNER_SHA256: 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550'
+  # as a repository secret. Forks can override the fingerprint with the
+  # RELEASE_SIGNER_SHA256 Actions variable.
+  RELEASE_SIGNER_SHA256: ${{ vars.RELEASE_SIGNER_SHA256 || 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550' }}
   FQAPP_USE_MAVEN_MIRRORS: 'false'
   # workers.max / CMAKE_BUILD_PARALLEL_LEVEL stay at 2. Raising them to 4 was
   # measured and made things WORSE on the 4-vCPU / 16 GB runner: the release APK
@@ -361,6 +363,10 @@ jobs:
         # app-armeabi-v7a-release.apk) instead of a fat APK, so a 32-bit
         # device does not download the ARM64 native libraries and vice versa.
         # Keep pub enabled to regenerate the release plugin registrant after tests.
+        env:
+          # Forks can set FQAPP_COEXIST=true to produce a separate application
+          # ID and label, allowing this build to coexist with the upstream app.
+          FQAPP_COEXIST: ${{ vars.FQAPP_COEXIST || 'false' }}
         run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
 
       - name: Test Android runtime boundaries
@@ -536,7 +542,7 @@ jobs:
             # signed install.
             if [ "$HAS_RELEASE_SIGNING" = "true" ]; then
               printf 'Release signer SHA-256: `%s`\n\n' "$RELEASE_SIGNER_SHA256"
-              printf '使用正式 release 签名。已验证 Rust 核心库与 APK ZIP 的 16 KiB 对齐；设备播放仍需实测。\n'
+              printf '使用仓库配置的预期 release 签名。已验证 Rust 核心库与 APK ZIP 的 16 KiB 对齐；设备播放仍需实测。\n'
             else
               printf '未签名（UNSIGNED）构建，仅供检查。\n\n'
               printf '未使用正式 release 签名，不可覆盖安装到已签名版本；如需安装请先卸载已签名版本。\n\n'
