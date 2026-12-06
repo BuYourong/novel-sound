@@ -15,6 +15,8 @@ import 'package:fqapp/services/shelf_view_store.dart';
 import 'package:fqapp/widgets/lazy_indexed_stack.dart';
 import 'package:fqapp/widgets/wenku/archive_shelf.dart';
 
+import 'support/fakes.dart';
+
 void main() {
   late Directory directory;
   final store = LibraryStore.instance;
@@ -45,8 +47,12 @@ void main() {
           valueListenable: index,
           builder: (context, value, child) => LazyIndexedStack(
             index: value,
-            children: const [
-              LibraryPage(shellIndex: 0),
+            children: [
+              LibraryPage(
+                shellIndex: 0,
+                // 隔离真实 Hive 目录扫描，避免测试关闭 Hive 后仍有后台开箱句柄。
+                cacheStore: MemoryChapterCache(),
+              ),
               ReadingStatisticsPage(),
               SizedBox.expand(child: Text('其他页面')),
             ],
@@ -147,8 +153,8 @@ void main() {
           valueListenable: index,
           builder: (context, value, child) => LazyIndexedStack(
             index: value,
-            children: const [
-              LibraryPage(),
+            children: [
+              LibraryPage(cacheStore: MemoryChapterCache()),
               SizedBox.expand(child: Text('其他页面')),
             ],
           ),
