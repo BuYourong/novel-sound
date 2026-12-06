@@ -1290,7 +1290,7 @@ class ReaderPageContent extends StatelessWidget {
                   final marked =
                       selectionScope != null &&
                           !fragment.block.isTitle &&
-                          !fragment.block.isImage &&
+                          fragment.block.isProse &&
                           fragment.block.lines.isNotEmpty
                       ? ReaderBlockMarkLayer(
                           key: ValueKey(
@@ -1318,6 +1318,7 @@ class ReaderPageContent extends StatelessWidget {
                       ),
                     ),
                   );
+                  if (fragment.block.isCode) return body;
                   return fragment.block.isImage
                       ? ReaderBlockContent(
                           block: fragment.block,

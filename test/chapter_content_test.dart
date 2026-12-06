@@ -8,6 +8,33 @@ import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 
 void main() {
+  test('code cache preserves every whitespace character and upgrades v2', () {
+    final content = parseChapterContent('<pre><code>a\n\n  b\n</code></pre>');
+    final cache = content.toCacheText();
+    expect(cache, startsWith('\u001efqapp:chapter:3\n'));
+    final restored = ChapterContent.fromCacheText(cache);
+    expect((restored.blocks.single as ChapterCodeBlock).text, 'a\n\n  b\n');
+    expect(restored.blockTypesChecked, isTrue);
+    final old = ChapterContent.fromCacheText(
+      '\u001efqapp:chapter:2\n${jsonEncode({
+        'version': 2,
+        'illustrationsChecked': true,
+        'legacyText': '正文',
+        'blocks': [
+          {'type': 'text', 'text': '正文'},
+          {'type': 'image', 'url': 'https://images.test/a'},
+        ],
+      })}',
+    );
+    expect(old.blocks, hasLength(2));
+    expect(old.blockTypesChecked, isFalse);
+    expect(old.needsRefresh(), isTrue);
+    expect(
+      ChapterContent.fromCacheText(old.toCacheText()).blockTypesChecked,
+      isFalse,
+    );
+  });
+
   test('Fanqie picture groups keep images, dimensions, captions and order', () {
     final content = parseChapterContent(
       '<p>正文前半段。</p>'
@@ -164,7 +191,7 @@ void main() {
       );
       expect(
         () => ChapterContent.fromCacheText(
-          encoded.replaceFirst('"version":2', '"version":99'),
+          encoded.replaceFirst('"version":3', '"version":99'),
         ),
         throwsFormatException,
       );
@@ -403,6 +430,7 @@ List<String> _sequence(ChapterContent content) => [
     switch (block) {
       ChapterParagraph() => block.text,
       ChapterImage() => 'image',
+      ChapterCodeBlock() => block.text,
     },
 ];
 

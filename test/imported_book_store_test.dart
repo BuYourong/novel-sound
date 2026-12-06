@@ -5,10 +5,23 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/imported_book_store.dart';
+import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:image/image.dart' as img;
 
 void main() {
   group('parseImportedBookBytes', () {
+    test('EPUB fixture keeps preformatted code between prose blocks', () {
+      final parsed = parseImportedBookBytes(
+        fileName: 'structured_blocks.epub',
+        bytes: File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
+      );
+      final content = ChapterContent.fromCacheText(parsed.chapters.single.text);
+      expect(
+        content.blocks.whereType<ChapterCodeBlock>().single.text,
+        contains('    const name = "egg"\n\n    if'),
+      );
+      expect((content.blocks.last as ChapterParagraph).text, contains('代码之后'));
+    });
     test('按常见中文章节标题切分 TXT 并保留章节正文', () {
       final parsed = parseImportedBookBytes(
         fileName: '故事.txt',
@@ -188,6 +201,28 @@ void main() {
       );
       expect((await store.books()).map((book) => book.id), [imported.id]);
     });
+
+    test(
+      'old imports remain readable and retained EPUB sources reparse',
+      () async {
+        final imported = await store.importBytes(
+          fileName: 'structured_blocks.epub',
+          bytes: File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
+        );
+        final file = File('${imported.directory}/chapter_00000.txt');
+        await file.writeAsString('旧的拍平正文');
+        final refreshed = ChapterContent.fromCacheText(
+          await store.chapterText(imported.id, imported.chapters.single.itemId),
+        );
+        expect(refreshed.blocks.whereType<ChapterCodeBlock>(), hasLength(1));
+        await File('${imported.directory}/source.epub').delete();
+        await file.writeAsString('旧书仍能打开');
+        expect(
+          await store.chapterText(imported.id, imported.chapters.single.itemId),
+          '旧书仍能打开',
+        );
+      },
+    );
   });
 
   group('EPUB 封面发现顺序', () {

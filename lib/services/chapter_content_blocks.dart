@@ -7,6 +7,19 @@ import 'package:flutter/foundation.dart' show immutable;
 
 sealed class ChapterBlock {
   const ChapterBlock();
+
+  String get readerText => switch (this) {
+    ChapterParagraph(:final text) => text,
+    ChapterCodeBlock(:final text) => text,
+    ChapterImage() => '\uFFFC',
+  };
+}
+
+/// Preformatted source, after HTML entity decoding, without prose trimming.
+class ChapterCodeBlock extends ChapterBlock {
+  const ChapterCodeBlock(this.text);
+
+  final String text;
 }
 
 class ChapterParagraph extends ChapterBlock {

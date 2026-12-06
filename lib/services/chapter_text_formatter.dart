@@ -166,7 +166,9 @@ List<ChapterBlkSpan> _remapBlkSpans(
 // Note: 图文缓存、旧文字锚点迁移与原始 HTML 来源见
 // .agents/notes/implemented/bug-fix/2026-09-10-reader-illustrations.md
 class ChapterContent {
-  static const _cachePrefix = '\u001efqapp:chapter:2\n';
+  static const cacheVersion = 3;
+  static const _cachePrefix = '\u001efqapp:chapter:3\n';
+  static const _oldCachePrefix = '\u001efqapp:chapter:2\n';
   static const _paragraphParserRevision = 2;
 
   final List<ChapterBlock> blocks;
@@ -183,6 +185,7 @@ class ChapterContent {
   /// carry none — most books have no audio at all — so this only distinguishes
   /// "nothing there" from "never looked".
   final bool timelineChecked;
+  final bool blockTypesChecked;
 
   ChapterContent({
     required List<ChapterBlock> blocks,
@@ -190,6 +193,7 @@ class ChapterContent {
     this.illustrationsChecked = true,
     this.paragraphIdsChecked = true,
     this.timelineChecked = true,
+    this.blockTypesChecked = true,
   }) : blocks = List.unmodifiable(blocks),
        legacyText =
            legacyText ??
@@ -208,6 +212,7 @@ class ChapterContent {
     // Plain text carries no markup, so nothing here has been examined for a
     // timeline yet; a later illustrated fetch may still supply one.
     timelineChecked: false,
+    blockTypesChecked: illustrationsChecked,
   );
 
   bool get isEmpty => blocks.isEmpty;
@@ -248,6 +253,7 @@ class ChapterContent {
   /// refresh would break the promise that reading a cached chapter never
   /// reaches for the network.
   bool needsRefresh({DateTime? now}) =>
+      !blockTypesChecked ||
       illustrationsChecked &&
           blocks.any(
             (block) =>
@@ -287,13 +293,15 @@ class ChapterContent {
       illustrationsChecked: illustrationsChecked,
       paragraphIdsChecked: paragraphIdsChecked,
       timelineChecked: timelineChecked,
+      blockTypesChecked: blockTypesChecked,
     );
   }
 
   String toCacheText() =>
       _cachePrefix +
       jsonEncode({
-        'version': 2,
+        'version': cacheVersion,
+        'blockTypesChecked': blockTypesChecked,
         'illustrationsChecked': illustrationsChecked,
         'paragraphIdsChecked': paragraphIdsChecked,
         'timelineChecked': timelineChecked,
@@ -327,17 +335,19 @@ class ChapterContent {
                 'width': ?block.width,
                 'height': ?block.height,
               },
+              ChapterCodeBlock() => {'type': 'code', 'text': block.text},
             },
         ],
       });
 
-  static bool isStructuredCache(String text) => text.startsWith(_cachePrefix);
+  static bool isStructuredCache(String text) =>
+      text.startsWith(_cachePrefix) || text.startsWith(_oldCachePrefix);
 
   factory ChapterContent.fromCacheText(String text) {
     if (!isStructuredCache(text)) return ChapterContent.fromPlainText(text);
     final data = jsonDecode(text.substring(_cachePrefix.length));
     if (data is! Map ||
-        data['version'] != 2 ||
+        (data['version'] != 2 && data['version'] != cacheVersion) ||
         data['blocks'] is! List ||
         data['legacyText'] is! String ||
         data['illustrationsChecked'] is! bool) {
@@ -379,6 +389,8 @@ class ChapterContent {
             height: _imageDimension(raw['height']),
           ),
         );
+      } else if (raw['type'] == 'code' && raw['text'] is String) {
+        blocks.add(ChapterCodeBlock(raw['text'] as String));
       } else {
         throw const FormatException('章节缓存内容无效');
       }
@@ -397,6 +409,8 @@ class ChapterContent {
       timelineChecked:
           data['paragraphParserRevision'] == _paragraphParserRevision &&
           data['timelineChecked'] == true,
+      blockTypesChecked:
+          data['version'] == cacheVersion && data['blockTypesChecked'] != false,
     );
   }
 }
@@ -474,6 +488,13 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
     } else if (node is dom.Element) {
       final tag = node.localName;
       if (_hiddenTags.contains(tag)) return;
+      if (tag == 'pre') {
+        flush();
+        blocks.add(ChapterCodeBlock(_preformattedText(node)));
+        activeIndex = null;
+        activeStartMs = null;
+        return;
+      }
       if (tag == 'img') {
         flush();
         String? url;
@@ -554,6 +575,13 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
       includeImageAlt: true,
     ),
   );
+}
+
+String _preformattedText(dom.Node node) {
+  if (node is dom.Text) return node.data;
+  if (node is! dom.Element || _hiddenTags.contains(node.localName)) return '';
+  if (node.localName == 'br') return '\n';
+  return node.nodes.map(_preformattedText).join();
 }
 
 String? _chapterImageUrl(String? value, {String? baseUrl}) {

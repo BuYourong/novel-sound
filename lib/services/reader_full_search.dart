@@ -233,8 +233,7 @@ class ReaderFullSearchController extends ChangeNotifier {
         );
         final size = replacement.content.blocks.fold<int>(
           0,
-          (sum, block) =>
-              sum + (block is ChapterParagraph ? block.text.length : 1),
+          (sum, block) => sum + block.readerText.length,
         );
         final group = size > 64 * 1024
             ? await compute(_scanChapter, input)
@@ -375,7 +374,7 @@ ReaderFullSearchGroup _scanChapter(_ScanInput input) {
         );
       }
     }
-    sourceOffset += (block is ChapterParagraph ? block.text.length : 1) + 1;
+    sourceOffset += block.readerText.length + 1;
   }
   return ReaderFullSearchGroup(
     chapterIndex: input.chapterIndex,

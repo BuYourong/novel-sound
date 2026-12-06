@@ -3,6 +3,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 
 void main() {
+  test('pre keeps indentation, blank lines and literal code between prose', () {
+    final content = parseChapterContent(
+      '<p idx="7"><span start_time="20"><blk e_idx="1">之前</blk></span></p>'
+      '<pre><code>if (a &lt; b) {\n\t  print(a);\n\n}\n</code></pre>'
+      '<p idx="8"><span start_time="30"><blk e_idx="2">之后</blk></span></p>',
+    );
+    expect(content.blocks.map((b) => b.runtimeType), [
+      ChapterParagraph,
+      ChapterCodeBlock,
+      ChapterParagraph,
+    ]);
+    expect(
+      (content.blocks[1] as ChapterCodeBlock).text,
+      'if (a < b) {\n\t  print(a);\n\n}\n',
+    );
+    final after = content.blocks.last as ChapterParagraph;
+    expect(after.paraIndex, 8);
+    expect(after.startMs, 30);
+    expect(after.blkSpans.single.elementIndex, 2);
+    expect(after.blkSpans.single.start, 0);
+  });
+
   test(
     'block elements and attributed breaks preserve paragraph boundaries',
     () {
