@@ -286,7 +286,7 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsCategory(
         icon: CupertinoIcons.square_stack_3d_up,
         title: '核心库',
-        subtitle: '查看、导入或恢复本机核心库',
+        subtitle: isIOSPlatform ? '查看内置核心，iOS 不支持导入' : '查看、导入或恢复本机核心库',
         pageBuilder: (_) => const CoreLibraryPage(),
         items: const [],
       ),

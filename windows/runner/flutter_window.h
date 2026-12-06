@@ -27,6 +27,7 @@ class FlutterWindow : public Win32Window {
 
  private:
   void RegisterBossKeyChannel();
+  void RegisterAwakeChannel();
   void RegisterHeicImageChannel();
   struct HotkeyRegistration {
     bool registered = false;
@@ -43,6 +44,9 @@ class FlutterWindow : public Win32Window {
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       boss_key_channel_;
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> awake_channel_;
+  DWORD awake_thread_id_ = 0;
+  bool awake_ = false;
   // Decodes HEIC illustration bytes Flutter cannot decode. Owned here so it
   // can be shut down while the window handle is still valid.
   std::unique_ptr<heic_image::Channel> heic_image_channel_;
