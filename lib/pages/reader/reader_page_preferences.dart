@@ -351,7 +351,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
   }
 
   void _toggleControls() {
-    _stopAutoTurn();
+    if (!_autoTurnKeepsControls) _stopAutoTurn();
     if (!_controlsVisible) {
       ScaffoldMessenger.of(context).hideCurrentSnackBar();
     }

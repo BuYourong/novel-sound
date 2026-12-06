@@ -7,9 +7,8 @@ import 'secure_key_storage.dart';
 ///
 /// Presence is distinguished from failure on purpose: a *transient* primary
 /// error with no legacy value is rethrown, because returning `null` there makes
-/// `SecureKeyProvider` mint a brand-new key and quarantine the boxes encrypted
-/// under the real one. Only "primary says absent, legacy says absent" creates a
-/// key.
+/// `SecureKeyProvider` mint a different device-pool key. Only "primary says
+/// absent, legacy says absent" permits creating that key.
 class MigratingSecureKeyStorage implements SecureKeyStorage {
   MigratingSecureKeyStorage({required this.primary, required this.legacy});
 
@@ -17,7 +16,13 @@ class MigratingSecureKeyStorage implements SecureKeyStorage {
   final SecureKeyStorage legacy;
 
   @override
-  Future<String?> read(String key) async {
+  Future<String?> read(String key) => _read(key, importLegacy: true);
+
+  /// Legacy Hive migration must not mutate either secure-storage backend.
+  Future<String?> readWithoutImport(String key) =>
+      _read(key, importLegacy: false);
+
+  Future<String?> _read(String key, {required bool importLegacy}) async {
     Object? primaryError;
     try {
       final value = await primary.read(key);
@@ -36,6 +41,7 @@ class MigratingSecureKeyStorage implements SecureKeyStorage {
       if (primaryError != null) throw primaryError;
       return null;
     }
+    if (!importLegacy) return legacyValue;
     try {
       await primary.write(key, legacyValue);
       AppLog.i('keys', '已将 $key 迁移到本机密钥库');
@@ -66,13 +72,5 @@ class MigratingSecureKeyStorage implements SecureKeyStorage {
     } catch (_) {
       // Preserve best-effort deletion semantics for ordinary secure values.
     }
-  }
-
-  /// Recovery for the Hive key must remove both entries: a surviving legacy
-  /// value would otherwise be imported again after resetting the primary.
-  /// Delete the legacy copy first and keep the primary intact on failure.
-  Future<void> deleteHiveKeyForReset(String key) async {
-    await legacy.delete(key);
-    await primary.delete(key);
   }
 }

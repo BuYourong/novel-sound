@@ -855,7 +855,7 @@ extension _ReaderPageBuild on _ReaderPageState {
           maintainSize: true,
           slide: const Offset(0, 1),
           clip: false,
-          child: _buildReaderMenuPlayers(preset),
+          child: _buildReaderMenuPlayers(preset, classic: classic),
         ),
       ),
       ListenableBuilder(
@@ -873,26 +873,61 @@ extension _ReaderPageBuild on _ReaderPageState {
                 maintainSize: true,
                 slide: const Offset(0, 1),
                 clip: false,
-                child: ReaderClassicControls(
-                  key: const ValueKey('reader-classic-controls'),
-                  preset: preset,
-                  chapterIndex: _index,
-                  chapterCount: widget.chapters.length,
-                  chapterTitleAt: (index) => widget
-                      .chapters[index.clamp(0, widget.chapters.length - 1)]
-                      .title,
-                  onPrevious: _index > 0 && !_loading ? _prev : null,
-                  onNext: _index < widget.chapters.length - 1 && !_loading
-                      ? _next
-                      : null,
-                  onSeekEnd: (index) => unawaited(_jumpToChapter(index)),
-                  onDirectory: _showDirectory,
-                  onNight: _toggleNightTheme,
-                  onAppearance: _showAppearanceSettings,
-                  onAi: _currentAiView != null ? _showAiPanel : null,
-                  aiLabel: _currentAiView?.hasCache == true
-                      ? 'AI 已校对'
-                      : 'AI 校对',
+                child: ReaderEngineSwitch(
+                  bookId: widget.bookId,
+                  onSwitch: () =>
+                      _openListening(fromPage: true, keepControls: true),
+                  child: ReaderClassicPlaybackHost(
+                    bookId: widget.bookId,
+                    builder: (context, playback) => ReaderClassicControls(
+                      key: const ValueKey('reader-classic-controls'),
+                      preset: preset,
+                      chapterIndex: _index,
+                      chapterCount: widget.chapters.length,
+                      chapterTitleAt: (index) => widget
+                          .chapters[index.clamp(0, widget.chapters.length - 1)]
+                          .title,
+                      onPrevious: _index > 0 && !_loading ? _prev : null,
+                      onNext: _index < widget.chapters.length - 1 && !_loading
+                          ? _next
+                          : null,
+                      onSeekEnd: (index) => unawaited(_jumpToChapter(index)),
+                      onDirectory: _showDirectory,
+                      onAppearance: _showAppearanceSettings,
+                      onSettings: () => _showAppearanceSettings(
+                        section: ReaderSettingsSection.operations,
+                      ),
+                      onSearch: _loading || !_progressReady
+                          ? null
+                          : _showFullSearch,
+                      onAutoTurn: () => _toggleAutoTurn(keepControls: true),
+                      autoTurnActive: _autoTurnTimer != null,
+                      onReplace: _showTextReplacement,
+                      playback: playback,
+                      onListen:
+                          !_supportsReaderListening ||
+                              _loading ||
+                              _error != null ||
+                              _openingListening
+                          ? null
+                          : () {
+                              if (playback == null) {
+                                unawaited(
+                                  _openListening(
+                                    fromPage: true,
+                                    keepControls: true,
+                                  ),
+                                );
+                              } else if (!playback.playing) {
+                                playback.onToggle?.call();
+                              }
+                            },
+                      onAi: _showAiPanel,
+                      aiLabel: _currentAiView?.hasCache == true
+                          ? 'AI 已校对'
+                          : 'AI 校对',
+                    ),
+                  ),
                 ),
               )
             : ReaderControls(

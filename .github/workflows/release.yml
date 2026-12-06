@@ -5,6 +5,8 @@ name: Release
 # "preview" prerelease with the fresh artifacts, so testers can always
 # grab the newest build without a formal release. Formal releases stay
 # manual: dispatch this workflow with an existing v* tag after its builds finish.
+# Assembly also attempts the shared iOS build; failure is reported
+# in the release notes and validation without blocking the other platforms.
 #
 # Fires once per build completion; the run that arrives first finds the
 # other builds missing and exits; the last completion does the publish.
@@ -30,14 +32,20 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  release:
+  runs:
     if: >-
       github.event_name == 'workflow_dispatch' || (
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.event == 'push' &&
       github.event.workflow_run.head_branch == 'master')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      ready: ${{ steps.runs.outputs.ready }}
+      sha: ${{ steps.runs.outputs.sha }}
+      android_id: ${{ steps.runs.outputs.android_id }}
+      windows_id: ${{ steps.runs.outputs.windows_id }}
+      linux_id: ${{ steps.runs.outputs.linux_id }}
     env:
       GH_TOKEN: ${{ github.token }}
       # The first step runs before any checkout, so there is no git remote for
@@ -45,10 +53,6 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHA: ${{ github.event.workflow_run.head_sha }}
       RELEASE_TAG: ${{ inputs.tag || 'preview' }}
-      # Every APK must carry this signing certificate (SHA-256). Forks can
-      # override it together with FQAPP_COEXIST to publish a separate app ID.
-      EXPECTED_CERT: ${{ vars.RELEASE_SIGNER_SHA256 || 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550' }}
-      FQAPP_COEXIST: ${{ vars.FQAPP_COEXIST || 'false' }}
     steps:
       - name: Resolve all three build runs for this commit
         id: runs
@@ -61,7 +65,6 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --silent
             SHA=$(gh api "repos/$GITHUB_REPOSITORY/commits/$RELEASE_TAG" --jq '.sha')
             build_ref="$RELEASE_TAG"
-            echo "SHA=$SHA" >> "$GITHUB_ENV"
           fi
           resolve_run() {
             gh run list --workflow "$1" --commit "$SHA" --event push \
@@ -84,30 +87,120 @@ jobs:
           fi
           {
             echo "ready=true"
+            echo "sha=$SHA"
             echo "android_id=$android_id"
             echo "windows_id=$windows_id"
             echo "linux_id=$linux_id"
           } >> "$GITHUB_OUTPUT"
 
+  ios:
+    needs: runs
+    if: needs.runs.outputs.ready == 'true'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ios.yml
+    with:
+      source_sha: ${{ needs.runs.outputs.sha }}
+
+  release:
+    needs: [runs, ios]
+    # A failed optional iOS build must not skip assembly of the three
+    # required platforms, for either preview or formal releases.
+    if: always() && !cancelled() && needs.runs.result == 'success' && needs.runs.outputs.ready == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHA: ${{ needs.runs.outputs.sha }}
+      RELEASE_TAG: ${{ inputs.tag || 'preview' }}
+      # Every APK must carry this signing certificate (SHA-256). Forks can
+      # override it together with FQAPP_COEXIST to publish a separate app ID.
+      EXPECTED_CERT: ${{ vars.RELEASE_SIGNER_SHA256 || 'e8471cd8a935fd71fd8197355b5558d245449d5bc8294f60f88616f60451c550' }}
+      FQAPP_COEXIST: ${{ vars.FQAPP_COEXIST || 'false' }}
+    steps:
       - name: Check out the commit
-        if: steps.runs.outputs.ready == 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ env.SHA }}
           fetch-depth: 0
 
       - name: Download build artifacts
-        if: steps.runs.outputs.ready == 'true'
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          gh run download "${{ steps.runs.outputs.android_id }}" --dir artifacts
-          gh run download "${{ steps.runs.outputs.windows_id }}" --dir artifacts
-          gh run download "${{ steps.runs.outputs.linux_id }}" --dir artifacts/linux
+          gh run download "${{ needs.runs.outputs.android_id }}" --dir artifacts
+          gh run download "${{ needs.runs.outputs.windows_id }}" --dir artifacts
+          gh run download "${{ needs.runs.outputs.linux_id }}" --dir artifacts/linux
+
+      - name: Download and verify optional iOS artifacts
+        if: needs.ios.result == 'success'
+        id: ios_assets
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          gh run download "$GITHUB_RUN_ID" --name fqapp-ios-unsigned --dir artifacts/ios/package
+          gh run download "$GITHUB_RUN_ID" --name ios-validation --dir artifacts/ios/validation
+          pubspec_version=$(awk '/^version:/ {print $2}' pubspec.yaml)
+          ipa="fqapp-$pubspec_version-ios-unsigned.ipa"
+          (cd artifacts/ios/package && sha256sum --check "$ipa.sha256")
+          test -f "artifacts/ios/package/$ipa"
+          jq -e --arg sha "$SHA" --arg version "$pubspec_version" '
+            .app_commit == $sha and .app_version == $version and
+            .handshake.backendHealthy == true and .handshake.rootShellRendered == true and
+            (.handshake.hash | type == "number") and (.handshake.version | type == "string") and
+            .physical_device_runtime_verified == false and .device_validation == "compile-and-link-only"
+          ' artifacts/ios/validation/build/validation/ios/validation.json
+
+      - name: Record iOS availability and validation
+        id: ios_status
+        env:
+          IOS_RESULT: ${{ needs.ios.result }}
+          IOS_ASSETS_OUTCOME: ${{ steps.ios_assets.outcome }}
+        run: |
+          set -euo pipefail
+          pubspec_version=$(awk '/^version:/ {print $2}' pubspec.yaml)
+          base_version="${pubspec_version%%+*}"
+          release_kind='正式版'
+          if [ "$RELEASE_TAG" = preview ]; then
+            release_kind='预览'
+          fi
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          usage='未签名 IPA，需自备签名侧载（如 AltStore/SideStore/TrollStore），未经真机验证。'
+          {
+            echo '## iOS'
+            echo
+            echo "- 构建提交：$SHA；[本次 CI]($run_url)。"
+            echo "- 分发：$usage"
+            if [ "$IOS_RESULT" = success ] && [ "$IOS_ASSETS_OUTCOME" = success ]; then
+              echo 'available=true' >> "$GITHUB_OUTPUT"
+              echo "- iOS：\`fqapp-ios-v$base_version-unsigned.ipa\`；$usage" > ios-release-note.md
+              echo "- IPA：fqapp-ios-v$base_version-unsigned.ipa；已核对上游 SHA256 与验证记录的提交和版本。"
+              echo "- 核心握手（模拟器实际启动）：$(jq -c '.handshake' artifacts/ios/validation/build/validation/ios/validation.json)"
+              echo '- 真机未验证：仅完成设备 App 编译与链接；安装、签名侧载和业务交互均未验证。'
+            else
+              echo 'available=false' >> "$GITHUB_OUTPUT"
+              if [ "$IOS_RESULT" = success ]; then
+                reason='iOS artifact 下载或校验失败（Download and verify optional iOS artifacts 步骤）'
+              else
+                detail=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+                  --jq '.jobs[] | select(.name | endswith("Build unsigned IPA and launch iOS simulator")) | .steps[]? | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\(.name) [\(.conclusion)]"' \
+                  | paste -sd ';' -) || detail=''
+                reason="iOS job 结果为 $IOS_RESULT${detail:+；失败阶段：$detail}"
+              fi
+              echo "::warning::本次${release_kind}缺 IPA：$reason。$run_url" >&2
+              echo "- iOS：本次${release_kind}缺 IPA；原因：$reason（[CI 日志]($run_url)）。$usage" > ios-release-note.md
+              echo "- 本次${release_kind}缺 IPA；原因：$reason。其他平台继续发布。"
+              echo '- 核心握手：本次未取得完整且通过校验的 IPA 与握手记录，详见本次 CI 日志。'
+              echo '- 真机未验证。'
+            fi
+            echo
+          } > ios-validation.md
 
       - name: Assemble and verify release assets
-        if: steps.runs.outputs.ready == 'true'
         id: assemble
+        env:
+          IOS_AVAILABLE: ${{ steps.ios_status.outputs.available }}
         run: |
           set -euo pipefail
           pubspec_version=$(grep -E '^version:' pubspec.yaml | awk '{print $2}')
@@ -174,6 +267,9 @@ jobs:
               || { echo "::error::$abi APK versionName does not match pubspec $pubspec_version"; exit 1; }
           done
 
+          if [ "$IOS_AVAILABLE" = true ]; then
+            cp "artifacts/ios/package/fqapp-$pubspec_version-ios-unsigned.ipa" "out/fqapp-ios-v$base_version-unsigned.ipa"
+          fi
           (cd out && sha256sum * > SHA256SUMS)
           built_at=$(date -u '+%Y-%m-%d %H:%M UTC')
           echo "built_at=$built_at" >> "$GITHUB_OUTPUT"
@@ -186,7 +282,7 @@ jobs:
               echo "- 类型：正式版（维护者手动选择已有 tag $RELEASE_TAG）"
             fi
             echo "- 版本：$pubspec_version，提交：$SHA，构建时间：$built_at"
-            echo "- CI：Android APK run ${{ steps.runs.outputs.android_id }}；Windows run ${{ steps.runs.outputs.windows_id }}；Linux run ${{ steps.runs.outputs.linux_id }}（均为同一提交、同一分支或 tag 的 push 成功构建）"
+            echo "- CI：Android APK run ${{ needs.runs.outputs.android_id }}；Windows run ${{ needs.runs.outputs.windows_id }}；Linux run ${{ needs.runs.outputs.linux_id }}（均为同一提交、同一分支或 tag 的 push 成功构建）"
             echo "- Android 包名：$expected_package；签名证书 SHA-256：$EXPECTED_CERT（两 ABI 的 CI apksigner 与 aapt 日志已核对一致）。$android_upgrade_note"
             echo "- Linux：已核对构建清单中的源码提交和上游 SHA256SUMS，以下校验值对应重命名后的发布资产。"
             echo
@@ -198,6 +294,7 @@ jobs:
             echo '- 还需要基础 glibc / libgcc / libstdc++ 与 GTK/GLib 依赖闭包；图形与 D-Bus 会话、已解锁的 Secret Service 提供者、桌面对应的 portal 后端均由系统提供。系统朗读需用户配置 Speech Dispatcher 与语音后端。'
             echo '- Linux 仍属实验性产物；CI 构建、源码与校验值核对不代表真机、全新安装、升级/降级数据兼容、音频/桌面会话或许可验收已经完成。'
             echo
+            cat ios-validation.md
             echo '```'
             cat out/SHA256SUMS
             echo '```'
@@ -205,7 +302,7 @@ jobs:
           ls -la out
 
       - name: Publish the rolling preview release
-        if: steps.runs.outputs.ready == 'true' && github.event_name == 'workflow_run'
+        if: github.event_name == 'workflow_run'
         run: |
           set -euo pipefail
           base_version="${{ steps.assemble.outputs.base_version }}"
@@ -222,6 +319,7 @@ jobs:
             echo "- Windows：\`fqapp-windows-v$base_version.zip\`（便携版，解压即用）"
             echo "- Linux / Arch x86_64：\`fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst\`"
             echo "- Linux bundle x86_64：\`fqapp-linux-v$base_version-x86_64.tar.zst\`（系统依赖与实验性限制见 \`VALIDATION.md\`）"
+            cat ios-release-note.md
             echo
             echo "$android_upgrade_note 校验值见 \`SHA256SUMS\`，核验见 \`VALIDATION.md\`。"
             echo
@@ -253,7 +351,7 @@ jobs:
           echo "Preview refreshed at $SHA."
 
       - name: Publish the manually selected formal release
-        if: steps.runs.outputs.ready == 'true' && github.event_name == 'workflow_dispatch'
+        if: github.event_name == 'workflow_dispatch'
         run: |
           set -euo pipefail
           gh release create "$RELEASE_TAG" out/* \
