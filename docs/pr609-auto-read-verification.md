@@ -13,16 +13,18 @@
 
 2026-12-07 CI 回归跟进：针对 `b45886e4` 的 [dart-gate job 146236159841](https://github.com/ch6vip/novel-sound/actions/runs/47698272995/job/146236159841) 十条失败，生产修改仅涉及 `reader_page_auto_read.dart` 与 `reader_page_progress.dart`。停止操作不再无条件作废普通导航；自动跨章持久化后的取消检查及其书末判断 / 进度重置改用自动阅读 revision，避免取消中的旧回调误停或重置当前会话。文字选择闸门、高亮坐标和搜索落点算法未改。
 
+随后按用户明确批准，仅在 `reader_experience_test.dart` 与 `reader_classic_chrome_test.dart` 调整三条既有用例：45 秒吸附结果改为 40；Ticker 用例等待设置浮层退出并构建启动后的帧，以有限帧推进，再从新自动浮层停止；经典用例通过新浮层检查激活与停止，检查停止前后阅读页码不变。本次批准后的修改不涉及生产代码。
+
 ## 清理项
 
 - 删除常驻 `ReaderAutoReadBar`、暂停 / 继续按钮、状态行与秒数大字，改为 `ReaderAutoReadSheet` 单一浮层。
 - 退场经典旧自动面板及重复速度入口；手动阅读布局、普通翻页动画及其他设置保留。
 - 删除分页模式中平移两张页面模拟滚动的路径，自动滚动使用既有实际滚动及续章机制。
 - 移除普通屏幕定时整页推进路径；Timer 仅用于启动时判定为墨水屏的离散调度。
-- 仅修改获准的三条既有用例：`reader_more_settings_form_test.dart` 两条移除旧控件断言，`ui_review_regressions_test.dart` 一条改为有限 Ticker 驱动观察。没有新增测试，其余测试不改。
+- 最初严格移植时，仅修改当时获准的三条既有用例：`reader_more_settings_form_test.dart` 两条移除旧控件断言，`ui_review_regressions_test.dart` 一条改为有限 Ticker 驱动观察。未新增测试。
 - 无关的 `analysis_options.yaml` 本地改动未纳入提交。
 - 本轮移除 `_stopAutoTurn()` 对共享 `_readerNavigationGeneration` 的递增，非活动会话的停止直接返回；取消自动翻页仍由已有 `_autoReadRevision` 完成，不新增存储键或状态字段。
-- 本轮未新增或修改任何测试。此前获准的三条测试修改属于已有提交，本次十条失败的测试均保持原样；自动阅读三条的调整方案列于下文，等待明确批准。
+- 搜索生产修复提交 `e6422c86` 未修改测试。随后仅按最新批准调整下表三条自动阅读既有用例，范围与九档映射、连续推进、整页提交、停止后位置冻结的行为断言保留；其他测试及公共辅助函数不变。
 
 ## 真实路径验证记录（逐项对照 legado）
 
@@ -49,10 +51,12 @@
 
 - CI 实际测试版本为 `c3082f1e7cd20b0763aa5a10e9196de89302d36d`（将 `b45886e4` 合入 `cbd4014d`）。该版本的 `_showFind()` 先记录导航 generation，再调用 `_stopAutoTurn()`；旧停止逻辑递增同一 generation，导致查找自行失效。目标章节加载失败的 catch 也调用停止，吞掉同样受 generation 检查约束的错误提示。
 - 在独立、detached 的临时 worktree 重现该确切 CI 合并版本：原代码的七条搜索用例为 **0 通过 / 7 失败**；仅复制上述生产修复后为 **7 通过 / 0 失败**，测试文件逐字未改。临时 worktree 不用于合并或改变 PR 分支历史。
-- PR 分支仅运行本次失败涉及的六个文件：`reader_find_replacement_test.dart`、`reader_search_busy_navigation_test.dart`、`reader_classic_chrome_test.dart`、`reader_wenku_port_test.dart`、`reader_classic_panels_test.dart`、`reader_experience_test.dart`。结果为 **113 通过 / 3 失败**，剩余为下表三条自动阅读用例；本地未跑全量。分支尚未包含上游新增的快捷键双变体，因此其通过证据以上述确切 CI 合并版本为准。
+- 搜索生产修复提交 `e6422c86` 的 PR 分支仅运行当时失败涉及的六个文件：`reader_find_replacement_test.dart`、`reader_search_busy_navigation_test.dart`、`reader_classic_chrome_test.dart`、`reader_wenku_port_test.dart`、`reader_classic_panels_test.dart`、`reader_experience_test.dart`。当时结果为 **113 通过 / 3 失败**，剩余为下表三条自动阅读用例。分支尚未包含上游新增的快捷键双变体，因此其通过证据以上述确切 CI 合并版本为准。
 - 最终两个改动生产文件的定向 `flutter analyze` 无诊断；`dart format` 无改动，`git diff --check` 无空白错误。
+- 批准调整三条自动阅读用例后，本地仅运行 `flutter test test/reader_experience_test.dart test/reader_classic_chrome_test.dart --reporter expanded`：**47 通过 / 0 失败**。三条获准用例均通过；未运行本地全量，也未重跑其他文件。格式与空白检查通过。
+- 前一生产修复提交 `e6422c86` 的 [dart-gate](https://github.com/ch6vip/novel-sound/actions/runs/47704579804/job/146256061849) 已结束：**红，4745 通过 / 9 跳过 / 3 失败**，失败仅为随后获准调整的三条自动阅读用例。新的三用例调整提交推送后，将等待对应 dart-gate 并在此补记最终结果。
 
-| CI 失败用例 | 归因与本轮处理 | 定向结果 / 待批准内容 |
+| CI 失败用例 | 归因与处理 | 定向结果 / 获准调整 |
 | --- | --- | --- |
 | `reader_find_replacement`：expanded paragraph 精确显示坐标 | 真实回归：查找 generation 被停止逻辑作废，未执行落点；不是替换文本坐标算法变化。 | 生产修复后通过，测试未改。 |
 | `reader_search_busy_navigation`：目标章节 eviction 后重载失败提示 | 真实回归：失败清理触发停止并作废导航 generation，导致「目标章节加载失败，请重试」被丢弃。 | 生产修复后通过，测试未改。 |
@@ -61,16 +65,16 @@
 | `reader_wenku_port`：IME / viewport relayout 后查找 | 真实回归：结果未通过 generation 校验；不是 viewport 高亮坐标计算变化。 | 生产修复后通过，测试未改。 |
 | `reader_wenku_port`：搜索落页及书签返回 | 真实回归：初次查找跳转被作废，后续书签没有正确起点。 | 生产修复后通过，测试未改。 |
 | `reader_classic_panels`：classic find 替换文本精确落点 | 真实回归：同一查找 generation 作废路径。 | 生产修复后通过，测试未改。 |
-| `reader_experience`：interval clamps | 旧断言：仍要求 `45 → 45`，而最新规格要求九档最近值吸附，生产结果 `45 → 40` 正确。现有 1 / 120 上下限与九档映射断言已是新规格。 | 仍失败。申请仅将 45 的期望改为 40，其余断言保留。 |
-| `reader_experience`：Ticker 连续推进及停止 | 测试混用了旧时序 / 交互：诊断日志确认设置路由 `completed` 后在 `SchedulerPhase.idle` 启动，会话已 active，但尚未构建下一帧，也未收到推进回调，测试即强拆旧 widget 上为 null 的 `autoReadProgress`；随后未打开新浮层就直接点停止，并检查已删除的常驻 `reader-auto-read-bar`。当前失败不构成 Ticker 失效的证据。存量速度 3 还会按新规则吸附为 1。 | 仍失败。申请用有效九档速度，等浮层退出并构建后有限推进 Ticker；点中央打开新浮层后停止，保留连续推进、整页提交、停止后位置冻结断言。 |
-| `reader_classic_chrome`：经典自动翻页菜单高亮与关闭 | 旧断言：启动后继续查找和点击可交互的 `ReaderClassicControls`。新规格启动收起菜单，自动中中央入口打开唯一自动浮层；NG `ReadBookActivity.showActionMenu()` 的 `isAutoPage` 分支也是 `AutoReadDialog`。 | 仍失败。申请按新浮层路径停止并保留会话与阅读位置断言；不恢复已退场常驻菜单。 |
+| `reader_experience`：interval clamps | 旧断言要求 `45 → 45`，与九档最近值吸附冲突。 | 已按批准仅将期望改为 40；1 / 120 范围和九档双向映射断言保留。 |
+| `reader_experience`：Ticker 连续推进及停止 | 测试混用了旧时序 / 交互：设置路由 `completed` 后才启动，读取进度早于下一帧构建；其后直接点击已退场的常驻停止入口。 | 已按批准有限等待会话启动，有限帧推进并从新自动浮层停止；原连续推进、整页提交、停止后位置冻结断言逐字保留。保留原存量速度 3（吸附为 1），第二次中间帧间隔改为 250ms，避免跨过完整页周期。 |
+| `reader_classic_chrome`：经典自动翻页菜单高亮与关闭 | 旧断言要求启动后经典菜单继续留屏；新规格及 NG `showActionMenu()` 的自动分支均走自动浮层。 | 已按批准从新浮层检查激活与停止，停止后菜单入口恢复非激活态，阅读页码与启动前相同。 |
 
-本机日志位于 `C:\Users\ch6vip\AppData\Local\Temp\`：`pr609-ci-search-before.log`、`pr609-ci-search-after.log`、`pr609-branch-six-files.log`、`pr609-ticker-trace.log`、`pr609-regression-analyze.log`。用于调用时序的临时生产日志仅在隔离 worktree 中使用，结束后恢复；未修改测试或纳入提交。
+本机日志位于 `C:\Users\ch6vip\AppData\Local\Temp\`：`pr609-ci-search-before.log`、`pr609-ci-search-after.log`、`pr609-branch-six-files.log`、`pr609-ticker-trace.log`、`pr609-regression-analyze.log`，以及本次批准后两个文件的 `pr609-approved-auto-tests.log`。用于调用时序的临时生产日志仅在隔离 worktree 中使用，结束后恢复，未纳入提交。
 
 ## 遗留风险与阻塞
 
 - 自动跨章、分页手动翻页后自动恢复按本次收尾要求标记未验；上表其余未覆盖项同样不能宣称完成。没有物理 ARM64 真机验收。本报告不宣称已完成严格 1:1 全项设备验收。
-- 本轮七条搜索回归已经生产修复；自动阅读三条仍失败，按最新指令等待测试修改批准，不能报告 dart-gate 全绿。全量只看新提交的 PR CI。
+- 七条搜索回归已完成生产修复；三条自动阅读用例已获批准调整。最终 dart-gate 结果以本次提交对应的 PR CI 为准，本地未跑全量。
 - 只读复核另发现既有生命周期风险：设置浮层退出期间排队的自动启动没有后台取消令牌，可能在进入后台后才执行启动。本轮未扩展修改该生命周期路径，也未做设备复现。
 - 用户明确要求的两点与 NG 源码原行为存在差异：统一书末提示，以及旧非档位速度吸附最近档（NG 保留中间速度并插值定位滑块）。本实现遵循本次规格，并明确记录差异。
 - NG 启动自动阅读会停听书；本项目遵循不改听书的边界，保留现有听书跟随导航闸门，没有添加强制停听行为。

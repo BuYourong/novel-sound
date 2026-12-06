@@ -54,7 +54,7 @@ void main() {
       );
       expect(
         ReaderPreferences(autoTurnSeconds: 45).normalized().autoTurnSeconds,
-        45,
+        40,
       );
       expect(readerAutoReadSpeedLevels, [120, 90, 60, 40, 30, 20, 10, 5, 1]);
       for (
@@ -442,7 +442,16 @@ void main() {
         await openReaderSettingsCategory(tester, 'turn');
         await tester.tap(find.byKey(const ValueKey('reader-auto-turn')));
         await tester.pump(const Duration(milliseconds: 350));
-        await tester.pump(const Duration(milliseconds: 16));
+        // Starting waits for the settings route's overlay to be removed.
+        for (var frame = 0; frame < 20; frame++) {
+          await tester.pump(const Duration(milliseconds: 50));
+          if (tester
+                  .widget<ReaderPagedView>(find.byType(ReaderPagedView))
+                  .autoReadProgress !=
+              null) {
+            break;
+          }
+        }
         final first = pageNumber();
         double progress() => tester
             .widget<ReaderPagedView>(find.byType(ReaderPagedView))
@@ -452,16 +461,18 @@ void main() {
         expect(progress(), greaterThan(0));
         expect(pageNumber(), first, reason: '揭幕中途尚未提交整页');
         final partial = progress();
-        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pump(const Duration(milliseconds: 250));
         expect(progress(), greaterThan(partial));
         for (var frame = 0; frame < 12; frame++) {
           await tester.pump(const Duration(milliseconds: 250));
         }
         expect(pageNumber(), isNot(first));
+        await tester.tap(find.byKey(const ValueKey('reader-page-surface')));
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('reader-auto-read-stop')));
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('reader-auto-read-bar')),
+          find.byKey(const ValueKey('reader-auto-read-sheet')),
           findsNothing,
         );
         final stopped = pageNumber();
