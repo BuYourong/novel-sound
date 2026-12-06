@@ -7,13 +7,13 @@ extension _ReaderPageProgress on _ReaderPageState {
     final spec = ReaderLayoutSpec(
       viewport: constraints.biggest,
       textScaler: MediaQuery.textScalerOf(context),
-      preferences: _displayPreferences,
+      preferences: _displayPreferences.copyWith(pageMode: _effectivePageMode),
       fontFamily: _displayPreferences.builtinSerifFont
           ? 'Home Serif'
           : _fontFamily ?? Theme.of(context).textTheme.bodyLarge?.fontFamily,
     );
     if (_chapterLayout?.spec == spec &&
-        _layoutMode == _preferences.pageMode &&
+        _layoutMode == _effectivePageMode &&
         _layoutIdeasRevision == _ideasRevision &&
         _layoutUnderlineRevision == _underlineRevision &&
         _layoutBubblesVisible == _preferences.showParagraphBubbles &&
@@ -96,7 +96,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     // 直接算一次，构建阶段不能 setState，所以只赋值。
     final narration = _narrationLayoutRange(layout);
     _narrationRange = _preferences.narrationHighlight ? narration : null;
-    _layoutMode = _preferences.pageMode;
+    _layoutMode = _effectivePageMode;
     // Late paragraph bubbles can add pages. Keep a backward chapter entry
     // anchored to the text end, not the first layout's last-page start.
     _textOffset =
@@ -206,7 +206,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     // Layout restoration and explicit location jumps also report a page. They
     // already own the exact text anchor; only a real page change replaces it.
     if (!_progressReady || _changingChapter || page == _pageIndex) return;
-    if (!_autoReadCommitting && _autoRead.isActive) _resetAutoRead();
+    if (_autoRead.isActive) _resetAutoRead();
     // Turning the page cancels the selection: the handles belong to the text,
     // the action bar's anchor would be stale. Reselecting is one long press.
     _closeSelectionBar(clearSelection: true);
@@ -460,6 +460,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     bool startAtEnd = false,
     bool fromGesture = false,
   }) async {
+    final automatic = _autoReadCommitting;
     if (!_autoReadCommitting) {
       if (fromGesture) {
         _pauseAutoReadForGesture();
@@ -467,7 +468,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         _pauseAutoTurn();
       }
     }
-    ++_readerNavigationGeneration;
+    final generation = ++_readerNavigationGeneration;
     if (_index <= 0 || _changingChapter) return;
     // 用户主动换章 = 不想被朗读拽回去，否则轮询 100ms 后又跳回正在播的那章。
     _pauseListenFollow();
@@ -477,7 +478,12 @@ extension _ReaderPageProgress on _ReaderPageState {
     try {
       _settleReadTime();
       await _persistProgress();
-      if (!mounted) return;
+      if (!mounted ||
+          (automatic &&
+              (!_autoRead.isActive ||
+                  generation != _readerNavigationGeneration))) {
+        return;
+      }
       final turn = _captureChapterTurn(-1);
       _setState(() => _index--);
       await _load(startAtEnd: startAtEnd, chapterTurn: turn);
@@ -485,10 +491,12 @@ extension _ReaderPageProgress on _ReaderPageState {
       _changingChapter = false;
       _chapterNavigationCompletion = null;
       completion.complete();
+      if (!automatic) _resumeAutoReadAfterMenu();
     }
   }
 
   Future<void> _next({bool fromGesture = false}) async {
+    final automatic = _autoReadCommitting;
     if (!_autoReadCommitting) {
       if (fromGesture) {
         _pauseAutoReadForGesture();
@@ -496,7 +504,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         _pauseAutoTurn();
       }
     }
-    ++_readerNavigationGeneration;
+    final generation = ++_readerNavigationGeneration;
     if (_changingChapter) return;
     if (_index >= widget.chapters.length - 1) {
       _showMessage('已是最后一章');
@@ -510,7 +518,12 @@ extension _ReaderPageProgress on _ReaderPageState {
     try {
       _settleReadTime();
       await _persistProgress();
-      if (!mounted) return;
+      if (!mounted ||
+          (automatic &&
+              (!_autoRead.isActive ||
+                  generation != _readerNavigationGeneration))) {
+        return;
+      }
       final turn = _captureChapterTurn(1);
       _setState(() => _index++);
       await _load(chapterTurn: turn);
@@ -518,6 +531,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       _changingChapter = false;
       _chapterNavigationCompletion = null;
       completion.complete();
+      if (!automatic) _resumeAutoReadAfterMenu();
     }
   }
 
@@ -568,6 +582,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       _changingChapter = false;
       _chapterNavigationCompletion = null;
       completion.complete();
+      if (!followListening) _resumeAutoReadAfterMenu();
     }
   }
 
@@ -604,7 +619,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         position.minScrollExtent,
         position.maxScrollExtent,
       );
-      if (einkModeNotifier.value) {
+      if (einkModeNotifier.value || (automatic && _autoRead.eink)) {
         _scrollController.jumpTo(target);
       } else {
         await _scrollController.animateTo(

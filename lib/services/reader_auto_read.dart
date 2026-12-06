@@ -70,18 +70,14 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     required double Function() viewportHeight,
     required bool Function() canAdvance,
     int secondsPerPage = 10,
-    bool eink = false,
   }) {
     _onAdvance = onAdvance;
     _onDiscretePage = onDiscretePage;
     _viewportHeight = viewportHeight;
     _canAdvance = canAdvance;
     _secondsPerPage = _validateSeconds(secondsPerPage);
-    _eink = eink;
     _ticker = vsync.createTicker(_onTick);
   }
-
-  static const Duration _availabilityPollInterval = Duration(milliseconds: 100);
 
   late final Future<bool> Function(double pixels) _onAdvance;
   late final Future<bool> Function() _onDiscretePage;
@@ -92,20 +88,15 @@ class ReaderAutoReadEngine extends ChangeNotifier {
   late final Ticker _ticker;
 
   Timer? _einkTimer;
-  Stopwatch? _einkStopwatch;
-  Duration? _einkRemaining;
-  bool _einkAvailabilityPoll = false;
-
   Duration _lastTickElapsed = Duration.zero;
 
   late int _secondsPerPage;
-  late bool _eink;
+  bool _eink = false;
   bool _active = false;
   bool _paused = false;
   bool _dispatching = false;
   bool _disposed = false;
   int _generation = 0;
-  int _pendingPixels = 0;
 
   int get secondsPerPage => _secondsPerPage;
 
@@ -115,50 +106,26 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     if (_secondsPerPage == validated) return;
 
     _secondsPerPage = validated;
-    if (_eink) {
-      if (isRunning) {
-        _restartEinkCountdown();
-      } else {
-        _einkRemaining = Duration(seconds: validated);
-      }
-    }
     notifyListeners();
   }
 
   bool get eink => _eink;
 
-  set eink(bool value) {
-    _throwIfDisposed();
-    if (_eink == value) return;
-
-    _generation++;
-    _eink = value;
-    _resetCycle();
-    _cancelScheduling();
-    if (isRunning) _startScheduling();
-    notifyListeners();
-  }
-
   bool get isActive => _active;
   bool get isPaused => _paused;
   bool get isRunning => _active && !_paused;
 
-  /// Starts a new cycle, or resumes when currently paused.
-  ///
-  /// [paused] lets a host arm automatic reading while its controls or a
-  /// settings route still own the foreground.
-  void start({bool paused = false}) {
+  /// Starts a session with its e-ink mode fixed until [stop].
+  void start({required bool eink}) {
     _throwIfDisposed();
-    if (_active) {
-      if (_paused && !paused) resume();
-      return;
-    }
+    if (_active) return;
 
     _generation++;
     _active = true;
-    _paused = paused;
+    _paused = false;
+    _eink = eink;
     _resetCycle();
-    if (!_paused) _startScheduling();
+    _startScheduling();
     notifyListeners();
   }
 
@@ -169,19 +136,21 @@ class ReaderAutoReadEngine extends ChangeNotifier {
 
     _generation++;
     _paused = true;
-    _cancelScheduling(preserveEinkRemaining: true);
+    _cancelScheduling();
     notifyListeners();
   }
 
-  /// Continues from the exact progress and fractional remainder.
+  /// Preserves continuous progress; e-ink waits a fresh full page interval.
   void resume() {
     _throwIfDisposed();
-    if (!isActive || !_paused) return;
+    if (!isActive) return;
 
+    final wasPaused = _paused;
     _generation++;
+    _cancelScheduling();
     _paused = false;
     _startScheduling();
-    notifyListeners();
+    if (wasPaused) notifyListeners();
   }
 
   /// Stops auto-read and clears progress and fractional progress.
@@ -192,28 +161,20 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     _generation++;
     _active = false;
     _paused = false;
+    _eink = false;
     _cancelScheduling();
     _resetCycle();
     notifyListeners();
   }
 
-  /// Clears the engine's time and pixel batch while preserving whether
+  /// Clears the engine's time and fractional pixels while preserving whether
   /// auto-read is active and paused. Visual page progress belongs to the host.
   void reset() {
     _throwIfDisposed();
     _generation++;
-
-    if (_eink) {
-      _resetCycle();
-      if (isRunning) _restartEinkCountdown();
-    } else {
-      _resetCycle();
-      if (isRunning) {
-        _ticker.stop(canceled: true);
-        _lastTickElapsed = Duration.zero;
-        _ticker.start();
-      }
-    }
+    _cancelScheduling();
+    _resetCycle();
+    if (isRunning) _startScheduling();
   }
 
   void _onTick(Duration elapsed) {
@@ -226,23 +187,19 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     }
     if (_dispatching) return;
 
-    if (_pendingPixels == 0) {
-      final delta = elapsed - _lastTickElapsed;
-      _lastTickElapsed = elapsed;
-      if (delta <= Duration.zero) return;
+    final delta = elapsed - _lastTickElapsed;
+    _lastTickElapsed = elapsed;
+    if (delta <= Duration.zero) return;
 
-      final height = _readViewportHeight();
-      _pendingPixels = _motion.advance(
-        viewportHeight: height,
-        secondsPerPage: _secondsPerPage,
-        elapsed: delta,
-      );
-    }
-    if (_pendingPixels <= 0) return;
+    final pixels = _motion.advance(
+      viewportHeight: _readViewportHeight(),
+      secondsPerPage: _secondsPerPage,
+      elapsed: delta,
+    );
+    if (pixels <= 0) return;
 
     _dispatching = true;
     final generation = _generation;
-    final pixels = _pendingPixels;
     unawaited(_advanceContinuous(pixels, generation));
   }
 
@@ -265,11 +222,6 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     if (_disposed) return;
 
     final isCurrent = generation == _generation && isRunning && !_eink;
-    if (shouldContinue && _pendingPixels == pixels) {
-      // A pause changes the generation but preserves its pixel batch. Once the
-      // host consumed that batch, resuming must not dispatch the same pixels.
-      _pendingPixels = 0;
-    }
     if (error != null) {
       _reportHostError('onAdvance', error, stackTrace!);
       if (isCurrent) stop();
@@ -283,7 +235,6 @@ class ReaderAutoReadEngine extends ChangeNotifier {
   void _startScheduling() {
     if (!isRunning || _disposed) return;
     if (_eink) {
-      _einkRemaining ??= Duration(seconds: _secondsPerPage);
       _scheduleEink();
       return;
     }
@@ -293,56 +244,19 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     _ticker.start();
   }
 
-  void _restartEinkCountdown() {
-    _cancelEinkTimer();
-    _einkRemaining = Duration(seconds: _secondsPerPage);
-    _einkAvailabilityPoll = false;
-    if (isRunning) _scheduleEink();
-  }
-
   void _scheduleEink() {
     if (!isRunning || !_eink || _disposed || _einkTimer != null) return;
-
-    if (!_readCanAdvance()) {
-      _einkAvailabilityPoll = true;
-      _einkTimer = Timer(_availabilityPollInterval, _onEinkTimer);
-      return;
-    }
-
-    _einkAvailabilityPoll = false;
-    final remaining = _einkRemaining ?? Duration(seconds: _secondsPerPage);
-    _einkStopwatch = Stopwatch()..start();
-    _einkTimer = Timer(remaining, _onEinkTimer);
+    _einkTimer = Timer(Duration(seconds: _secondsPerPage), _onEinkTimer);
   }
 
   void _onEinkTimer() {
     _einkTimer = null;
-    _einkStopwatch?.stop();
-    _einkStopwatch = null;
     if (_disposed || !isRunning || !_eink) return;
-
-    if (_einkAvailabilityPoll) {
+    if (!_readCanAdvance() || _dispatching) {
       _scheduleEink();
       return;
     }
 
-    if (!_readCanAdvance()) {
-      // Do not consume a page interval while a load or other host operation is
-      // blocking advancement. Availability is checked with one-shot polls.
-      _einkRemaining = Duration(seconds: _secondsPerPage);
-      _einkAvailabilityPoll = true;
-      _einkTimer = Timer(_availabilityPollInterval, _onEinkTimer);
-      return;
-    }
-
-    if (_dispatching) {
-      _einkAvailabilityPoll = true;
-      _einkTimer = Timer(_availabilityPollInterval, _onEinkTimer);
-      return;
-    }
-
-    _einkRemaining = Duration(seconds: _secondsPerPage);
-    _einkAvailabilityPoll = false;
     _dispatching = true;
     final generation = _generation;
     unawaited(_advanceDiscrete(generation));
@@ -372,45 +286,16 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     }
   }
 
-  void _cancelScheduling({bool preserveEinkRemaining = false}) {
+  void _cancelScheduling() {
     _ticker.stop(canceled: true);
     _lastTickElapsed = Duration.zero;
-
-    if (_eink && preserveEinkRemaining) {
-      _saveEinkRemaining();
-    }
-    _cancelEinkTimer();
-  }
-
-  void _saveEinkRemaining() {
-    if (_einkStopwatch == null || _einkTimer == null || _einkAvailabilityPoll) {
-      return;
-    }
-
-    final elapsed = _einkStopwatch!.elapsed;
-    final storedRemaining = _einkRemaining;
-    if (storedRemaining == null) return;
-    final remaining = storedRemaining - elapsed < Duration.zero
-        ? Duration.zero
-        : storedRemaining - elapsed;
-    _einkRemaining = remaining < const Duration(milliseconds: 1)
-        ? const Duration(milliseconds: 1)
-        : remaining;
-  }
-
-  void _cancelEinkTimer() {
     _einkTimer?.cancel();
     _einkTimer = null;
-    _einkStopwatch?.stop();
-    _einkStopwatch = null;
   }
 
   void _resetCycle() {
     _motion.reset();
-    _pendingPixels = 0;
     _lastTickElapsed = Duration.zero;
-    _einkRemaining = Duration(seconds: _secondsPerPage);
-    _einkAvailabilityPoll = false;
   }
 
   bool _readCanAdvance() {

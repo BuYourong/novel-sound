@@ -4,7 +4,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   void _trackAutoReadPanelRoute(TransitionRoute<dynamic> route) {
     if (!_autoReadPanelRoutes.add(route)) return;
     // A route becomes current before the sheet finishes its reverse animation.
-    // Keep the bar hidden until that sheet's overlay entries are removed.
+    // Reject a second bottom sheet until its overlay entries are removed.
     unawaited(
       route.completed.then((_) {
         if (!mounted || _autoReadDisposed) return;
@@ -13,25 +13,30 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     );
   }
 
-  void _toggleAutoTurn({bool keepControls = false}) {
+  void _toggleAutoTurn() {
     if (_autoRead.isActive) {
       _stopAutoTurn();
       return;
     }
     _closeSelectionBar(clearSelection: true);
     _clearLocationHighlight();
-    _autoReadResumeAfterGesture = false;
-    if (!keepControls) _setControlsVisible(false);
+    _captureScrollProgress(updateTextOffset: true);
+    _setControlsVisible(false);
     _resetAutoRead();
     _autoRead.secondsPerPage = _preferences.autoTurnSeconds;
-    _autoRead.eink = einkModeNotifier.value;
-    _autoRead.start(paused: keepControls);
+    _autoRead.start(eink: einkModeNotifier.value);
+    unawaited(_device.keepScreenOn(true));
   }
 
   void _stopAutoTurn() {
+    _captureScrollProgress(updateTextOffset: true);
+    ++_readerNavigationGeneration;
     _autoReadResumeAfterGesture = false;
     _autoRead.stop();
     _resetAutoRead();
+    unawaited(_device.keepScreenOn(_preferences.keepScreenOn));
+    final sheet = _autoReadSheetRoute;
+    if (sheet?.isCurrent == true) sheet!.navigator?.pop();
   }
 
   void _stopAutoReadAtBookEnd() {
@@ -40,19 +45,18 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     _showMessage('没有下一页');
   }
 
-  void _pauseAutoTurn() {
-    // Explicit pauses supersede any pending gesture-driven resume.
-    _autoReadResumeAfterGesture = false;
-    _autoRead.pause();
-  }
+  void _pauseAutoTurn() => _autoRead.pause();
 
   void _pauseAutoReadForGesture() {
-    if (_autoRead.isRunning) _autoReadResumeAfterGesture = true;
+    if (!_autoRead.isActive) return;
+    _autoReadResumeAfterGesture = true;
     _autoRead.pause();
   }
 
   void _onAutoReadPointerEnd(PointerEvent event) {
     _autoReadPointers.remove(event.pointer);
+    if (!_autoRead.isActive) return;
+    _autoReadResumeAfterGesture = true;
     _scheduleAutoReadGestureResume();
   }
 
@@ -66,13 +70,11 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _autoReadGestureCheckScheduled = false;
       if (!mounted || _autoReadDisposed || !_autoReadResumeAfterGesture) return;
-      if (_error != null) {
+      if (!_autoRead.isActive || _error != null) {
         _autoReadResumeAfterGesture = false;
         return;
       }
       if (_autoReadPointers.isNotEmpty) return;
-      // Pointer-up precedes ballistic scrolling, curl settlement and queued
-      // turns. Recheck the current child, including after chapter replacement.
       final moving = _paged
           ? (_pagedKey.currentState?.isTurning ?? true)
           : _scrollController.hasClients &&
@@ -86,29 +88,19 @@ extension _ReaderPageAutoRead on _ReaderPageState {
         return;
       }
       _autoReadResumeAfterGesture = false;
-      if (_autoRead.isActive &&
-          _routeCurrent &&
-          _appActive &&
-          !_controlsVisible &&
-          !_readerPanelOpen &&
-          !_ideasSheetOpen &&
-          _autoReadPanelRoutes.isEmpty &&
-          _error == null) {
-        _autoRead.resume();
-      }
+      _resumeAutoReadAfterMenu();
     });
     WidgetsBinding.instance.scheduleFrame();
   }
 
-  void _toggleAutoReadPaused() {
-    if (!_autoRead.isActive) return;
-    _autoReadResumeAfterGesture = false;
-    if (_autoRead.isPaused) {
-      _closeSelectionBar(clearSelection: true);
-      _setControlsVisible(false);
+  void _resumeAutoReadAfterMenu() {
+    if (_routeCurrent &&
+        _appActive &&
+        !_controlsVisible &&
+        !_readerPanelOpen &&
+        !_ideasSheetOpen &&
+        !_settingsPreviewActive) {
       _autoRead.resume();
-    } else {
-      _pauseAutoTurn();
     }
   }
 
@@ -121,11 +113,63 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     _setState(() {});
   }
 
-  void _onAutoReadEinkChanged() {
-    if (!mounted || _autoReadDisposed) return;
-    _resetAutoRead();
-    _autoRead.eink = einkModeNotifier.value;
-    _setState(() {});
+  Future<void> _showAutoReadSheet() async {
+    if (!_autoRead.isActive ||
+        _autoReadSheetRoute != null ||
+        _readerPanelOpen ||
+        _ideasSheetOpen ||
+        !_routeCurrent ||
+        _autoReadPanelRoutes.isNotEmpty) {
+      return;
+    }
+    _setControlsVisible(false);
+    _autoRead.pause();
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        backgroundColor: Colors.transparent,
+        barrierColor: Colors.transparent,
+        elevation: 0,
+        isScrollControlled: true,
+        useSafeArea: true,
+        showDragHandle: false,
+        builder: (sheetContext) {
+          _autoReadSheetRoute = ModalRoute.of(sheetContext);
+          return SafeArea(
+            top: false,
+            child: Padding(
+              padding: const EdgeInsets.all(8),
+              child: ReaderAutoReadSheet(
+                preset: _effectivePreset,
+                secondsPerPage: _autoRead.secondsPerPage,
+                pageMode: _preferences.autoReadPageMode,
+                onStop: _stopAutoTurn,
+                onSpeedChanged: _changeAutoReadSpeed,
+                onSpeedChangeEnd: (seconds) =>
+                    _changeAutoReadSpeed(seconds, save: true),
+                onPageModeChanged: _changeAutoReadMode,
+              ),
+            ),
+          );
+        },
+      );
+    } finally {
+      _autoReadSheetRoute = null;
+      if (mounted) _resumeAutoReadAfterMenu();
+    }
+  }
+
+  Future<void> _manageAutoReadFromSettings() async {
+    for (final route in _autoReadPanelRoutes.toList()) {
+      await route.completed;
+    }
+    if (!mounted) return;
+    _readerPanelOpen = false;
+    if (_autoRead.isActive) {
+      await _showAutoReadSheet();
+    } else {
+      _toggleAutoTurn();
+    }
   }
 
   void _resetAutoRead() {
@@ -138,7 +182,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   }
 
   void _changeAutoReadSpeed(int seconds, {bool save = false}) {
-    final value = seconds.clamp(1, 120);
+    final value = readerAutoReadSnapSeconds(seconds);
     _autoRead.secondsPerPage = value;
     _preferencesDirty = true;
     _setState(() {
@@ -149,6 +193,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
 
   void _changeAutoReadMode(ReaderAutoReadPageMode mode) {
     if (mode == _preferences.autoReadPageMode) return;
+    _captureScrollProgress(updateTextOffset: true);
     _resetAutoRead();
     _preferencesDirty = true;
     _setState(() {
@@ -170,7 +215,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
         _error != null) {
       return false;
     }
-    if (!_paged || einkModeNotifier.value) return true;
+    if (!_paged || _autoRead.eink) return true;
     final layout = _chapterLayout;
     if (layout == null || (_pagedKey.currentState?.isTurning ?? true)) {
       return false;
@@ -230,7 +275,12 @@ extension _ReaderPageAutoRead on _ReaderPageState {
         // Joined scrolling extends its existing window as offset approaches
         // the edge. Let that loader finish instead of opening a second route.
         if (_joined) {
-          return _joinedKey.currentState?.nextChapterLoadFailed != true;
+          if (_joinedKey.currentState?.nextChapterLoadFailed == true) {
+            _stopAutoTurn();
+            _showMessage('下一章暂时无法读取，自动阅读已停止');
+            return false;
+          }
+          return true;
         }
         return _autoReadDiscretePage();
       }
@@ -242,23 +292,16 @@ extension _ReaderPageAutoRead on _ReaderPageState {
       );
       return true;
     }
-    var pending = _autoReadProgress.value + pixels;
     final height = _chapterLayout!.spec.viewport.height;
     if (height <= 0) return true;
-    while (pending >= height && _autoRead.isActive && !_autoRead.isPaused) {
+    final progress = _autoReadProgress.value + pixels;
+    if (progress >= height) {
       _autoReadProgress.value = height;
-      final revision = _autoReadRevision;
-      if (!await _autoReadDiscretePage()) return false;
-      if (!mounted || !_autoRead.isActive) return false;
-      if (revision != _autoReadRevision) return true;
-      pending -= height;
-      _autoReadProgress.value = 0;
-      if (!_canAutoReadAdvance()) {
-        _autoReadProgress.value = pending;
-        return true;
-      }
+      final advanced = await _autoReadDiscretePage();
+      if (mounted && _autoRead.isActive) _resetAutoRead();
+      return advanced;
     }
-    _autoReadProgress.value = pending;
+    _autoReadProgress.value = progress;
     return true;
   }
 
@@ -299,17 +342,4 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     }
     return advanced;
   }
-
-  Widget _buildAutoReadBar(ReaderThemePreset preset) => ReaderAutoReadBar(
-    preset: preset,
-    paused: _autoRead.isPaused,
-    secondsPerPage: _autoRead.secondsPerPage,
-    pageMode: _preferences.autoReadPageMode,
-    showPageMode: _paged && !einkModeNotifier.value,
-    onStop: _stopAutoTurn,
-    onTogglePaused: _toggleAutoReadPaused,
-    onSpeedChanged: _changeAutoReadSpeed,
-    onSpeedChangeEnd: (seconds) => _changeAutoReadSpeed(seconds, save: true),
-    onPageModeChanged: _changeAutoReadMode,
-  );
 }

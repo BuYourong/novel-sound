@@ -79,15 +79,12 @@ class ReaderPagedView extends StatefulWidget {
   /// The host owns this notifier and resets it after committing a page.
   final ValueListenable<double>? autoReadProgress;
 
-  /// How [autoReadProgress] reveals the upcoming page.
-  final ReaderAutoReadPageMode autoReadPageMode;
-
   /// First page of the adjacent chapter, supplied by the host so the last page
   /// can show the same preview surface before crossing a chapter boundary.
   final ReaderTextPage? autoReadNextPage;
   final ReaderLayoutSpec? autoReadNextSpec;
 
-  /// Seam color for [ReaderAutoReadPageMode.cover]. Null follows the theme.
+  /// Seam color for the top-down auto-read preview. Null follows the theme.
   final Color? autoReadAccentColor;
 
   /// Paints the complete text-free page background under auto-read previews.
@@ -130,7 +127,6 @@ class ReaderPagedView extends StatefulWidget {
     required this.onDragStart,
     required this.turnStyle,
     this.autoReadProgress,
-    this.autoReadPageMode = ReaderAutoReadPageMode.cover,
     this.autoReadNextPage,
     this.autoReadNextSpec,
     this.autoReadAccentColor,
@@ -1079,23 +1075,16 @@ class ReaderPagedViewState extends State<ReaderPagedView>
   }
 
   Widget _buildAutoReadPreview(Widget current) {
-    final progress = _einkMode ? null : widget.autoReadProgress;
+    final progress = widget.autoReadProgress;
     final next = progress == null ? null : _buildAutoReadNextSurface();
-    final background =
-        progress != null &&
-            widget.autoReadPageMode == ReaderAutoReadPageMode.scroll
-        ? _buildAutoReadBackground()
-        : null;
     return _AutoReadPreview(
       progress: progress,
-      mode: widget.autoReadPageMode,
       accentColor:
           widget.autoReadAccentColor ?? Theme.of(context).colorScheme.primary,
       current: RepaintBoundary(child: current),
       next: next == null
           ? const SizedBox.shrink()
           : RepaintBoundary(child: next),
-      background: background,
       showNext: next != null,
     );
   }
@@ -1406,20 +1395,16 @@ class ReaderPagedViewState extends State<ReaderPagedView>
 
 class _AutoReadPreview extends StatelessWidget {
   final ValueListenable<double>? progress;
-  final ReaderAutoReadPageMode mode;
   final Color accentColor;
   final Widget current;
   final Widget next;
-  final Widget? background;
   final bool showNext;
 
   const _AutoReadPreview({
     required this.progress,
-    required this.mode,
     required this.accentColor,
     required this.current,
     required this.next,
-    required this.background,
     required this.showNext,
   });
 
@@ -1437,7 +1422,6 @@ class _AutoReadPreview extends StatelessWidget {
         final pixels = progressValue.isFinite
             ? progressValue.clamp(0.0, height).toDouble()
             : 0.0;
-        final scrolling = mode == ReaderAutoReadPageMode.scroll;
         final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
         final lineHeight = 1 / devicePixelRatio;
         final maxLineTop = height > lineHeight ? height - lineHeight : 0.0;
@@ -1450,38 +1434,17 @@ class _AutoReadPreview extends StatelessWidget {
           fit: StackFit.expand,
           clipBehavior: Clip.hardEdge,
           children: [
-            // Both modes keep the pager at the same element path. Reparenting
-            // it would recreate its scroll position at controller.initialPage.
-            Positioned.fill(
-              child: Transform.translate(
-                offset: Offset(0, scrolling ? -pixels : 0),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Positioned.fill(
-                      child: background ?? const SizedBox.expand(),
-                    ),
-                    Positioned.fill(child: current!),
-                  ],
-                ),
-              ),
-            ),
+            Positioned.fill(child: current!),
             if (active)
               Positioned.fill(
-                child: scrolling
-                    ? Transform.translate(
-                        key: const ValueKey('reader-auto-read-scroll'),
-                        offset: Offset(0, height - pixels),
-                        child: IgnorePointer(child: next),
-                      )
-                    : ClipRect(
-                        key: const ValueKey('reader-auto-read-cover'),
-                        clipBehavior: Clip.hardEdge,
-                        clipper: _AutoReadTopClipper(pixels),
-                        child: IgnorePointer(child: next),
-                      ),
+                child: ClipRect(
+                  key: const ValueKey('reader-auto-read-cover'),
+                  clipBehavior: Clip.hardEdge,
+                  clipper: _AutoReadTopClipper(pixels),
+                  child: IgnorePointer(child: next),
+                ),
               ),
-            if (active && !scrolling && pixels > 0 && height > 0)
+            if (active && pixels > 0 && height > 0)
               Positioned(
                 left: 0,
                 right: 0,

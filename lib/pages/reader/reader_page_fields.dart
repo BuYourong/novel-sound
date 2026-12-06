@@ -88,6 +88,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
 
   final _autoReadProgress = ValueNotifier<double>(0);
   final _autoReadPanelRoutes = <TransitionRoute<dynamic>>{};
+  ModalRoute<dynamic>? _autoReadSheetRoute;
   bool _autoReadCommitting = false;
   bool _autoReadResumeAfterGesture = false;
   bool _autoReadGestureCheckScheduled = false;

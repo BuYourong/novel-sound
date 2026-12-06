@@ -111,13 +111,7 @@ extension _ReaderPageContent on _ReaderPageState {
                   position.dy >= constraints.maxHeight / 3 &&
                   position.dy <= constraints.maxHeight * 2 / 3;
               if (_autoRead.isActive && center) {
-                if (_autoRead.isPaused) {
-                  _toggleAutoReadPaused();
-                } else {
-                  _pauseAutoTurn();
-                  _setControlsVisible(true);
-                  _loadReaderMenuData();
-                }
+                unawaited(_showAutoReadSheet());
               } else if (_controlsVisible) {
                 _toggleControls();
               } else {
@@ -155,11 +149,9 @@ extension _ReaderPageContent on _ReaderPageState {
                                 onBoundary: _pageBoundary,
                                 onDragStart: _hideControlsOnDrag,
                                 autoReadProgress:
-                                    _autoRead.isActive &&
-                                        !einkModeNotifier.value
+                                    _autoRead.isActive && !_autoRead.eink
                                     ? _autoReadProgress
                                     : null,
-                                autoReadPageMode: _preferences.autoReadPageMode,
                                 autoReadNextPage:
                                     _autoReadNextLayout?.pages.firstOrNull,
                                 autoReadNextSpec: _autoReadNextLayout?.spec,

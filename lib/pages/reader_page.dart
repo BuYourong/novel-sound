@@ -99,7 +99,8 @@ import '../widgets/reader/reader_illustration.dart';
 import '../widgets/reader/reader_ideas_panel.dart';
 import '../widgets/reader/reader_ideas_sheet.dart';
 import '../widgets/reader/reader_paged_view.dart';
-import '../widgets/reader/reader_auto_read_bar.dart';
+import '../widgets/reader/reader_auto_read_sheet.dart';
+import '../services/reader_auto_read_speed.dart';
 import '../widgets/reader/reader_paragraph_menu.dart';
 import 'ai_reading/ai_edit_detail_sheet.dart';
 import 'ai_reading/feedback/ai_missed_sheet.dart';
@@ -245,7 +246,6 @@ class _ReaderPageState extends State<ReaderPage>
 
   bool _autoReadDisposed = false;
   late final VoidCallback _autoReadChangedListener = _onAutoReadChanged;
-  late final VoidCallback _autoReadEinkListener = _onAutoReadEinkChanged;
 
   late final ReaderAutoReadEngine _autoRead = ReaderAutoReadEngine(
     vsync: this,
@@ -394,7 +394,6 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void initState() {
     super.initState();
-    einkModeNotifier.addListener(_autoReadEinkListener);
     DramaFeaturePreferences.instance.enabled.addListener(_onDramaChanged);
     _chrome = AnimationController(
       vsync: this,
@@ -504,6 +503,7 @@ class _ReaderPageState extends State<ReaderPage>
       if (current) {
         _ideasSheetOpen = false;
         _readerPanelOpen = false;
+        _resumeAutoReadAfterMenu();
       }
       _syncSystemBars();
       _syncVolumeKeyEnabled();
@@ -534,7 +534,6 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void dispose() {
     _autoReadDisposed = true;
-    einkModeNotifier.removeListener(_autoReadEinkListener);
     _autoRead.removeListener(_autoReadChangedListener);
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);
     if (isWindowsDesktop) {
@@ -611,7 +610,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (!resumed && _appActive) {
       _finishChapterPreview();
       _cancelVideoOpen();
-      _pauseAutoTurn();
+      _stopAutoTurn();
       ++_deviceGeneration;
       unawaited(_device.suspend());
       _settleReadTime();

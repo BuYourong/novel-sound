@@ -11,27 +11,28 @@ const List<int> readerAutoReadSpeedLevels = <int>[
   1,
 ];
 
-/// Slider position for [seconds], preserving values between the nine levels.
-///
-/// Position 0 is the slowest level (120 seconds) and position 8 is the fastest
-/// (1 second). Interpolating within each pair keeps an older off-level value,
-/// such as 45 seconds, at its exact position until the user chooses a new step.
-double readerAutoReadSpeedPosition(int seconds) {
+/// Snaps older off-level values to the nearest level; ties use the faster one.
+int readerAutoReadSnapSeconds(int seconds) {
   final clampedSeconds = seconds.clamp(
     readerAutoReadSpeedLevels.last,
     readerAutoReadSpeedLevels.first,
   );
-  for (var index = 0; index < readerAutoReadSpeedLevels.length - 1; index++) {
-    final slowerSeconds = readerAutoReadSpeedLevels[index];
-    final fasterSeconds = readerAutoReadSpeedLevels[index + 1];
-    if (clampedSeconds >= fasterSeconds && clampedSeconds <= slowerSeconds) {
-      final intervalFraction =
-          (slowerSeconds - clampedSeconds) / (slowerSeconds - fasterSeconds);
-      return index + intervalFraction;
+  var nearest = readerAutoReadSpeedLevels.first;
+  var distance = (clampedSeconds - nearest).abs();
+  for (final level in readerAutoReadSpeedLevels.skip(1)) {
+    final candidateDistance = (clampedSeconds - level).abs();
+    if (candidateDistance <= distance) {
+      nearest = level;
+      distance = candidateDistance;
     }
   }
-  return (readerAutoReadSpeedLevels.length - 1).toDouble();
+  return nearest;
 }
+
+/// Discrete slider position from slowest (0) to fastest (8).
+double readerAutoReadSpeedPosition(int seconds) => readerAutoReadSpeedLevels
+    .indexOf(readerAutoReadSnapSeconds(seconds))
+    .toDouble();
 
 /// Nearest discrete speed level for a slider [position].
 int readerAutoReadSecondsAtPosition(double position) {

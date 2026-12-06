@@ -622,23 +622,6 @@ extension _ReaderPageBuild on _ReaderPageState {
                         ),
                       ),
                     ),
-                    if (_autoRead.isActive &&
-                        !_controlsVisible &&
-                        !_readerPanelOpen &&
-                        !_ideasSheetOpen &&
-                        _autoReadPanelRoutes.isEmpty &&
-                        _routeCurrent)
-                      Positioned(
-                        left: 12,
-                        right: 12,
-                        bottom: 12 + windowPadding.bottom,
-                        child: AnimatedBuilder(
-                          animation: _chrome,
-                          builder: (context, _) => _chrome.isDismissed
-                              ? _buildAutoReadBar(preset)
-                              : const SizedBox.shrink(),
-                        ),
-                      ),
                     if (classic)
                       ReaderToast(
                         message: _readerToastMessage,
@@ -966,7 +949,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                       onSearch: _loading || !_progressReady
                           ? null
                           : _showFullSearch,
-                      onAutoTurn: () => _toggleAutoTurn(keepControls: true),
+                      onAutoTurn: _toggleAutoTurn,
                       autoTurnActive: _autoRead.isActive,
                       onReplace: _showTextReplacement,
                       playback: playback,

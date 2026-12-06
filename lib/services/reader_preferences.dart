@@ -3,6 +3,7 @@ import 'dart:ui' show Size;
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'reader_auto_read_speed.dart';
 import 'reader_tap_zones.dart';
 
 part 'reader_preferences_codec.dart';
@@ -529,9 +530,7 @@ class ReaderPreferences {
       columnMode: columnMode,
       volumeKeyTurn: volumeKeyTurn,
       keepScreenOn: keepScreenOn,
-      autoTurnSeconds: autoTurnSeconds.isFinite
-          ? autoTurnSeconds.round().clamp(1, 120)
-          : 10,
+      autoTurnSeconds: readerAutoReadSnapSeconds(autoTurnSeconds),
       autoReadPageMode: autoReadPageMode,
       listeningFollow: listeningFollow,
       narrationHighlight: narrationHighlight,
@@ -627,8 +626,7 @@ class ReaderPreferences {
       volumeKeyTurn: _boolean(preferences, _volumeKeyTurnKey) ?? false,
       keepScreenOn: _boolean(preferences, _keepScreenOnKey) ?? false,
       autoTurnSeconds: (_number(preferences, _autoTurnSecondsKey) ?? 10)
-          .round()
-          .clamp(1, 120),
+          .round(),
       autoReadPageMode: ReaderAutoReadPageMode.values.firstWhere(
         (mode) => mode.name == preferences.get(_autoReadPageModeKey),
         orElse: () => ReaderAutoReadPageMode.cover,
