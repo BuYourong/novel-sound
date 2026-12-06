@@ -54,7 +54,8 @@
 - 搜索生产修复提交 `e6422c86` 的 PR 分支仅运行当时失败涉及的六个文件：`reader_find_replacement_test.dart`、`reader_search_busy_navigation_test.dart`、`reader_classic_chrome_test.dart`、`reader_wenku_port_test.dart`、`reader_classic_panels_test.dart`、`reader_experience_test.dart`。当时结果为 **113 通过 / 3 失败**，剩余为下表三条自动阅读用例。分支尚未包含上游新增的快捷键双变体，因此其通过证据以上述确切 CI 合并版本为准。
 - 最终两个改动生产文件的定向 `flutter analyze` 无诊断；`dart format` 无改动，`git diff --check` 无空白错误。
 - 批准调整三条自动阅读用例后，本地仅运行 `flutter test test/reader_experience_test.dart test/reader_classic_chrome_test.dart --reporter expanded`：**47 通过 / 0 失败**。三条获准用例均通过；未运行本地全量，也未重跑其他文件。格式与空白检查通过。
-- 前一生产修复提交 `e6422c86` 的 [dart-gate](https://github.com/ch6vip/novel-sound/actions/runs/47704579804/job/146256061849) 已结束：**红，4745 通过 / 9 跳过 / 3 失败**，失败仅为随后获准调整的三条自动阅读用例。新的三用例调整提交推送后，将等待对应 dart-gate 并在此补记最终结果。
+- 前一生产修复提交 `e6422c86` 的 [dart-gate](https://github.com/ch6vip/novel-sound/actions/runs/47704579804/job/146256061849) 已结束：**红，4745 通过 / 9 跳过 / 3 失败**，失败仅为随后获准调整的三条自动阅读用例。
+- 三用例调整提交 `c5029cf8b183e78f8364ebf8816f9e3869a66e60` 的 [dart-gate](https://github.com/ch6vip/novel-sound/actions/runs/47706724070/job/146262842241) 于北京时间 2026-12-07 06:04 完成：**最终绿（success），4748 通过 / 9 跳过 / 0 失败**。原十条失败均未再失败。本报告的后续提交仅补记 CI 结果，生产代码与测试文件保持该已验证版本。
 
 | CI 失败用例 | 归因与处理 | 定向结果 / 获准调整 |
 | --- | --- | --- |
@@ -74,7 +75,7 @@
 ## 遗留风险与阻塞
 
 - 自动跨章、分页手动翻页后自动恢复按本次收尾要求标记未验；上表其余未覆盖项同样不能宣称完成。没有物理 ARM64 真机验收。本报告不宣称已完成严格 1:1 全项设备验收。
-- 七条搜索回归已完成生产修复；三条自动阅读用例已获批准调整。最终 dart-gate 结果以本次提交对应的 PR CI 为准，本地未跑全量。
+- 七条搜索回归已完成生产修复；三条自动阅读用例已按批准调整，代码提交 `c5029cf8` 的最终 dart-gate 为绿。本地未跑全量，CI 结果不代替前述未完成的设备验收。
 - 只读复核另发现既有生命周期风险：设置浮层退出期间排队的自动启动没有后台取消令牌，可能在进入后台后才执行启动。本轮未扩展修改该生命周期路径，也未做设备复现。
 - 用户明确要求的两点与 NG 源码原行为存在差异：统一书末提示，以及旧非档位速度吸附最近档（NG 保留中间速度并插值定位滑块）。本实现遵循本次规格，并明确记录差异。
 - NG 启动自动阅读会停听书；本项目遵循不改听书的边界，保留现有听书跟随导航闸门，没有添加强制停听行为。
