@@ -284,8 +284,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     _unregisterFairMemoryFlush = FairMemoryService.instance
         .registerFlushHandler(_persistProgress);
     unawaited(NativePlayer.setKeepScreenOn(true).catchError((Object _) {}));
-    unawaited(PlayerPreferences.loadFloatingWindow());
-    unawaited(PlayerPreferences.loadPictureInPictureAutoEnter());
     if (isAndroidPlatform) unawaited(_loadPictureInPictureSupport());
     _index = widget.eps.isEmpty
         ? 0
@@ -957,8 +955,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       !_switchingSeries &&
       !_pipEntryPending &&
       !PipService.instance.inPictureInPicture.value &&
-      !PlayerPreferences.pictureInPictureAutoEnter.value &&
-      PlayerPreferences.floatingWindow.value &&
+      !PlayerPreferences.pictureInPictureAutoEnter &&
+      PlayerPreferences.floatingWindow &&
       _player != null &&
       _playing &&
       _error == null;
@@ -1917,7 +1915,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       listenable: Listenable.merge([
         PlayerLayoutPreferences.mode,
         PlayerLayoutPreferences.hasSavedMode,
-        PlayerPreferences.pictureInPictureAutoEnter,
       ]),
       builder: (context, _) => _chrome(PlayerLayoutPreferences.mode.value),
     );
@@ -2081,7 +2078,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         player.videoRotationCorrection,
       );
       final entered = await pip.enter(
-        auto: PlayerPreferences.pictureInPictureAutoEnter.value,
+        auto: PlayerPreferences.pictureInPictureAutoEnter,
         width: dimensions.width,
         height: dimensions.height,
         sourceRect: _pictureInPictureSourceRect(),
@@ -2111,7 +2108,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         player.videoHeight,
         player.videoRotationCorrection,
       );
-      final auto = PlayerPreferences.pictureInPictureAutoEnter.value;
+      final auto = PlayerPreferences.pictureInPictureAutoEnter;
       final sourceRect = _pictureInPictureSourceRect();
       final update = (
         width: dimensions.width,
