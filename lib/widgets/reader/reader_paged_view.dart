@@ -1433,37 +1433,7 @@ class _AutoReadPreview extends StatelessWidget {
         final pixels = progressValue.isFinite
             ? progressValue.clamp(0.0, height).toDouble()
             : 0.0;
-        if (mode == ReaderAutoReadPageMode.scroll) {
-          return Stack(
-            key: const ValueKey('reader-auto-read-scroll'),
-            fit: StackFit.expand,
-            clipBehavior: Clip.hardEdge,
-            children: [
-              Positioned.fill(
-                child: Transform.translate(
-                  offset: Offset(0, -pixels),
-                  child: Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      Positioned.fill(
-                        child: background ?? const SizedBox.expand(),
-                      ),
-                      Positioned.fill(child: current!),
-                    ],
-                  ),
-                ),
-              ),
-              if (active)
-                Positioned.fill(
-                  child: Transform.translate(
-                    offset: Offset(0, height - pixels),
-                    child: IgnorePointer(child: next),
-                  ),
-                ),
-            ],
-          );
-        }
-
+        final scrolling = mode == ReaderAutoReadPageMode.scroll;
         final devicePixelRatio = MediaQuery.of(context).devicePixelRatio;
         final lineHeight = 1 / devicePixelRatio;
         final maxLineTop = height > lineHeight ? height - lineHeight : 0.0;
@@ -1473,20 +1443,41 @@ class _AutoReadPreview extends StatelessWidget {
                 .clamp(0.0, maxLineTop)
                 .toDouble();
         return Stack(
-          key: const ValueKey('reader-auto-read-cover'),
           fit: StackFit.expand,
           clipBehavior: Clip.hardEdge,
           children: [
-            Positioned.fill(child: current!),
-            if (active)
-              Positioned.fill(
-                child: ClipRect(
-                  clipBehavior: Clip.hardEdge,
-                  clipper: _AutoReadTopClipper(pixels),
-                  child: IgnorePointer(child: next),
+            // Both modes keep the pager at the same element path. Reparenting
+            // it would recreate its scroll position at controller.initialPage.
+            Positioned.fill(
+              child: Transform.translate(
+                offset: Offset(0, scrolling ? -pixels : 0),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Positioned.fill(
+                      child: background ?? const SizedBox.expand(),
+                    ),
+                    Positioned.fill(child: current!),
+                  ],
                 ),
               ),
-            if (active && pixels > 0 && height > 0)
+            ),
+            if (active)
+              Positioned.fill(
+                child: scrolling
+                    ? Transform.translate(
+                        key: const ValueKey('reader-auto-read-scroll'),
+                        offset: Offset(0, height - pixels),
+                        child: IgnorePointer(child: next),
+                      )
+                    : ClipRect(
+                        key: const ValueKey('reader-auto-read-cover'),
+                        clipBehavior: Clip.hardEdge,
+                        clipper: _AutoReadTopClipper(pixels),
+                        child: IgnorePointer(child: next),
+                      ),
+              ),
+            if (active && !scrolling && pixels > 0 && height > 0)
               Positioned(
                 left: 0,
                 right: 0,
