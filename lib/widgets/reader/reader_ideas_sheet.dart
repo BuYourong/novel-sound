@@ -49,12 +49,6 @@ class ReaderIdeasSheet extends StatefulWidget {
   /// the wire. Null hides the block entirely.
   final String? Function(int paraIndex)? quoteOf;
 
-  /// Tap handler for the composer bar pinned under the list, the way
-  /// `ParaCommentFakePublishLayout` sits in the official panel: an input-shaped
-  /// affordance that opens the real editor. Null hides the bar, which is what
-  /// read-only callers and the sheet's own widget tests want.
-  final VoidCallback? onCompose;
-
   const ReaderIdeasSheet({
     super.key,
     required this.ideas,
@@ -65,7 +59,6 @@ class ReaderIdeasSheet extends StatefulWidget {
     this.authorId = '',
     this.loadAuthorId,
     this.quoteOf,
-    this.onCompose,
   });
 
   @override
@@ -298,8 +291,6 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
               mutedColor: _mutedColor,
             ),
           Expanded(child: _commentArea()),
-          if (widget.onCompose != null)
-            _ComposerBar(preset: widget.preset, onTap: widget.onCompose!),
         ],
       ),
     );
@@ -339,51 +330,35 @@ class _ReaderIdeasSheetState extends State<ReaderIdeasSheet> {
         accentColor: widget.preset.accentColor,
       );
     }
-    final showRail = comments.length >= _AvatarScrollBar.minComments;
     return NotificationListener<ScrollNotification>(
       onNotification: _onScrollNotification,
-      child: Stack(
-        children: [
-          ListView.builder(
-            key: const Key('reader-ideas-comments'),
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(16, 10, showRail ? 44 : 16, 20),
-            // One extra footer slot while more pages exist or the last fetch failed.
-            itemCount:
-                comments.length +
-                ((_page!.hasMore || _moreStatus == _MoreStatus.failed) ? 1 : 0),
-            addAutomaticKeepAlives: false,
-            itemBuilder: (context, index) {
-              if (index >= comments.length) {
-                return _moreFooter();
-              }
-              return _CommentRow(
-                key: ValueKey((index, comments[index].id)),
-                comment: comments[index],
-                byBookAuthor:
-                    _authorId.isNotEmpty &&
-                    _authorId != '0' &&
-                    _accountId(comments[index].userId) == _authorId,
-                // 官方发布条配置里的 textColor 与 mentionColor：正文与 @提及随主题走。
-                textColor: widget.preset.paraCommentTextColor,
-                mutedColor: _mutedColor,
-                mentionColor: widget.preset.paraCommentMentionColor,
-                replyLoader: widget.replyLoader,
-              );
-            },
-          ),
-          // 官方 UgcScrollBarView：右侧轨道上挂着沿途评论者的头像缩略。
-          if (showRail)
-            Positioned(
-              right: 12,
-              top: 20,
-              bottom: 12,
-              child: _AvatarScrollBar(
-                urls: [for (final comment in comments) comment.userAvatar],
-                mutedColor: _mutedColor,
-              ),
-            ),
-        ],
+      child: ListView.builder(
+        key: const Key('reader-ideas-comments'),
+        controller: _scroll,
+        padding: const EdgeInsets.fromLTRB(16, 10, 16, 20),
+        // One extra footer slot while more pages exist or the last fetch failed.
+        itemCount:
+            comments.length +
+            ((_page!.hasMore || _moreStatus == _MoreStatus.failed) ? 1 : 0),
+        addAutomaticKeepAlives: false,
+        itemBuilder: (context, index) {
+          if (index >= comments.length) {
+            return _moreFooter();
+          }
+          return _CommentRow(
+            key: ValueKey((index, comments[index].id)),
+            comment: comments[index],
+            byBookAuthor:
+                _authorId.isNotEmpty &&
+                _authorId != '0' &&
+                _accountId(comments[index].userId) == _authorId,
+            // 官方发布条配置里的 textColor 与 mentionColor：正文与 @提及随主题走。
+            textColor: widget.preset.paraCommentTextColor,
+            mutedColor: _mutedColor,
+            mentionColor: widget.preset.paraCommentMentionColor,
+            replyLoader: widget.replyLoader,
+          );
+        },
       ),
     );
   }
@@ -1083,70 +1058,6 @@ class _ParagraphQuote extends StatelessWidget {
   }
 }
 
-/// Stand-in for the official `ParaCommentFakePublishLayout`: the input-shaped
-/// bar pinned under the list.
-///
-/// Tapping it opens the real editor. The panel never hosts the editor itself,
-/// because the editor owns its own height and has to survive the keyboard.
-class _ComposerBar extends StatelessWidget {
-  const _ComposerBar({required this.preset, required this.onTap});
-
-  final ReaderThemePreset preset;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return GestureDetector(
-      key: const Key('reader-ideas-composer'),
-      behavior: HitTestBehavior.opaque,
-      onTap: onTap,
-      child: Container(
-        key: const Key('reader-ideas-composer-bar'),
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 10),
-        decoration: BoxDecoration(
-          // 官方 `backgroundColor` / `dividerLineColor`：整条底色与顶部分隔线。
-          color: preset.paraCommentBarColor,
-          border: Border(
-            top: BorderSide(color: preset.paraCommentDividerColor, width: 0.5),
-          ),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Container(
-                key: const Key('reader-ideas-composer-field'),
-                height: 36,
-                alignment: Alignment.centerLeft,
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                decoration: BoxDecoration(
-                  // 官方 `editBgColor` / `editHintTextColor` / `iconColor`。
-                  color: preset.paraCommentFieldColor,
-                  borderRadius: BorderRadius.circular(18),
-                ),
-                child: Text(
-                  '写段评…',
-                  key: const Key('reader-ideas-composer-hint'),
-                  style: TextStyle(
-                    color: preset.paraCommentHintColor,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 10),
-            Icon(
-              LucideIcons.message_square,
-              key: const Key('reader-ideas-composer-icon'),
-              size: 20,
-              color: preset.paraCommentIconColor,
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Loading placeholder shaped like the comment rows it will be replaced by.
 ///
 /// 官方列表在拿到第一页前铺的是同形状的灰块（详情页那套
@@ -1246,65 +1157,6 @@ class _EmptyIdeas extends StatelessWidget {
               fontSize: 12,
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// Right-edge rail carrying the commenters' avatars, one per stop.
-///
-/// 官方 `UgcScrollBarView`:除了轨道，还在沿途挂评论者头像缩略，知道自己在列表
-/// 的哪一段。短列表不画（[minComments]），否则几个头像挤成一列反而像列表项。
-class _AvatarScrollBar extends StatelessWidget {
-  const _AvatarScrollBar({required this.urls, required this.mutedColor});
-
-  /// Below this the rail is noise rather than orientation.
-  static const minComments = 8;
-
-  /// How many avatars the rail carries.
-  static const stops = 5;
-
-  final List<String> urls;
-  final Color mutedColor;
-
-  @override
-  Widget build(BuildContext context) {
-    final picks = <String>[];
-    final step = (urls.length / stops).ceil().clamp(1, urls.length);
-    for (var i = 0; i < urls.length && picks.length < stops; i += step) {
-      if (urls[i].isNotEmpty) picks.add(urls[i]);
-    }
-    return SizedBox(
-      key: const Key('reader-ideas-rail'),
-      width: 28,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 13,
-            top: 10,
-            bottom: 10,
-            child: Container(
-              width: 2,
-              decoration: BoxDecoration(
-                color: mutedColor.withValues(alpha: 0.18),
-                borderRadius: BorderRadius.circular(1),
-              ),
-            ),
-          ),
-          for (var i = 0; i < picks.length; i++)
-            Align(
-              alignment: Alignment(
-                0,
-                picks.length == 1 ? 0 : -1 + 2 * i / (picks.length - 1),
-              ),
-              child: _IdeaAvatar(
-                key: ValueKey<int>(i),
-                url: picks[i],
-                size: 20,
-                mutedColor: mutedColor,
-              ),
-            ),
         ],
       ),
     );

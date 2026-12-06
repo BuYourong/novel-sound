@@ -523,6 +523,10 @@ extension _ReaderPageBuild on _ReaderPageState {
                                           !_controlsVisible,
                                       paged: _paged,
                                       preset: preset,
+                                      backgroundColor:
+                                          _displayPreferences.useCustomImage
+                                          ? _effectiveBackgroundColor
+                                          : null,
                                       showSavedRibbon: !_paged,
                                       ribbonTextInset:
                                           _chapterLayout
@@ -663,8 +667,13 @@ extension _ReaderPageBuild on _ReaderPageState {
                     child: GlassIconButton(
                       key: const ValueKey('reader-header-listen'),
                       icon: CupertinoIcons.headphones,
-                      label: '听书',
-                      onPressed: _loading || _error != null
+                      label: _supportsReaderListening
+                          ? '听书'
+                          : windowsSystemTtsUnavailableMessage,
+                      onPressed:
+                          !_supportsReaderListening ||
+                              _loading ||
+                              _error != null
                           ? null
                           : () => unawaited(_openListening(fromPage: true)),
                     ),

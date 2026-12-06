@@ -476,7 +476,9 @@ extension _ReaderPagePreferences on _ReaderPageState {
         einkOverride: einkModeNotifier.value,
         oledOverride: oledActive(),
         onTextReplacement: _showTextReplacement,
-        onListeningSource: () => unawaited(_openListening()),
+        onListeningSource: _supportsReaderListening
+            ? () => unawaited(_openListening())
+            : null,
         initialSection: section,
         onPreviewChanged: _setSettingsPreview,
         onMarks: AppUiScope.isClassic(context)

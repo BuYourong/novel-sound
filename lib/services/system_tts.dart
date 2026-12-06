@@ -1,4 +1,5 @@
 import 'platform_channel.dart';
+import 'platform_capabilities.dart';
 import 'desktop_platform.dart';
 import 'linux_platform.dart';
 import 'dart:async';
@@ -32,7 +33,8 @@ class SystemTts {
   static const _events = AppEventChannel('fqapp/system_tts_events');
   static final events = _events.receiveBroadcastStream();
 
-  static Future<T?> _call<T>(String method, [Object? arguments]) {
+  static Future<T?> _call<T>(String method, [Object? arguments]) async {
+    requireSystemTtsSupport();
     final pending = _channel.invokeMethod<T>(method, arguments);
     // Linux worker owns the operation until acknowledgement, including close.
     return isLinuxDesktop

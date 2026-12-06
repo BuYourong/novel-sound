@@ -94,6 +94,10 @@ class _SplitHintLine extends StatelessWidget {
 
 class VideoPlayerChrome extends StatefulWidget {
   final NativePlayer? player;
+
+  /// A reconstructed player resumes its actual session speed rather than the
+  /// saved default. Subsequent user speed selections still take precedence.
+  final double? restoredPlaybackRate;
   final String title;
   final List<Chapter> episodes;
   final int currentIndex;
@@ -260,6 +264,7 @@ class VideoPlayerChrome extends StatefulWidget {
   const VideoPlayerChrome({
     super.key,
     required this.player,
+    this.restoredPlaybackRate,
     this.title = '',
     required this.episodes,
     required this.currentIndex,
@@ -724,6 +729,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _bottomPanelCollapsed = false;
     }
     if (oldWidget.player != widget.player) {
+      ++_rateGeneration;
       oldWidget.player?.clearDesktopPlaybackHandler(this);
       IosAudioSession.cancelInterruption(_iosMediaOwner);
       widget.player?.iosMediaOwner = _iosMediaOwner;
@@ -772,7 +778,7 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
       _doubleTapGuard?.cancel();
     }
     if (_ready && (oldWidget.player != widget.player || !oldWidget.enabled)) {
-      unawaited(_control((player) => player.setRate(_rate)));
+      unawaited(_loadRate());
       if (_fullScreen) unawaited(_applySystemUi());
     }
     if (oldWidget.currentIndex != widget.currentIndex) {
@@ -1063,7 +1069,9 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
   Future<void> _loadRate() async {
     final generation = _rateGeneration;
     try {
-      final rate = await PlayerPreferences.loadPlaybackRate();
+      final rate =
+          widget.restoredPlaybackRate ??
+          await PlayerPreferences.loadPlaybackRate();
       if (!mounted || generation != _rateGeneration) return;
       setState(() => _rate = rate);
       await _control((player) => player.setRate(_boosting ? 2 : rate));
@@ -2832,8 +2840,6 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
     // jq3/x.q 的 B4()/G6() 早退），只留锁按钮本身。
     final showChrome = unobstructed && !_clearScreen && !_locked;
     final controls = _visible && showChrome && !_seeking;
-    // 短剧竖屏双击点赞按用户要求移除；单击仍控制播放。
-    // 横屏单击切换控件，双击播放继续由横屏配置控制。
     final portraitSeries = widget.shortSeries && !compact && !landscape;
     // 「竖屏浏览态」= 竖窗口 + 未进全屏（见 [_portraitBrowse]）。所有竖屏
     // 常驻件统一读这一个判据，不再各自拼 `!landscape && !_fullScreen`。
@@ -2935,18 +2941,24 @@ class _VideoPlayerChromeState extends State<VideoPlayerChrome>
             if (_locked) {
               _refreshLockVisibility();
             } else if (portraitSeries) {
-              // 保留吞单击窗口，避免双击尾部的触摸误切播放状态。
-              if (_ready && !_clearScreen) {
-                _guardDoubleTap();
+              // DoubleTapGestureRecognizer 已吞掉这两次单击；竖屏不再额外
+              // 屏蔽 800ms，否则双击后的正常单击会无法唤出/收起控制条。
+              if (!_ready || _seeking || _paging) return;
+              final position = _doubleTapDownPosition;
+              if (position == null || window.width <= 0) return;
+              final third = window.width / 3;
+              // 未分屏竖屏仅中间双击切播放，左右双击按产品决定不做。
+              if (position.dx >= third && position.dx <= window.width - third) {
+                _togglePlayback();
               }
             } else if (!widget.shortSeries) {
               _togglePlayback();
             } else {
-              // 短剧横屏双击：中间三分之一切播放，左/右三分之一 ±10s。
+              // 分屏与短剧横屏保留原有三区双击：中间切播放，左/右 ±10s。
               // 官方 jq3/x$q.onDoubleTap 只在中带隐藏控制条、从不切
               // 播放；实测反馈要求双击能暂停/快进快退，这里按通用
-              // 播放器手势处理（竖屏分支保持原样：吞单击窗口）。
-              _guardDoubleTap();
+              // 播放器手势处理。
+              if (_windowLandscape) _guardDoubleTap();
               final position = _doubleTapDownPosition;
               final width = window.width;
               if (_clearScreen || position == null || width <= 0) return;

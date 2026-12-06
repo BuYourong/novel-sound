@@ -175,7 +175,6 @@ extension _ReaderPageIdeas on _ReaderPageState {
             // Each bubble opens only that paragraph's comments.
             initialParaIndex: focusParaIndex,
             quoteOf: _paragraphQuoteText,
-            onCompose: () => _showMessage('段评发布暂未接入'),
             loadComments: (paragraph, cursor) async {
               final resolver = widget.commentResolver;
               if (resolver != null) {
