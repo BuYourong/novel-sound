@@ -206,6 +206,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     // Layout restoration and explicit location jumps also report a page. They
     // already own the exact text anchor; only a real page change replaces it.
     if (!_progressReady || _changingChapter || page == _pageIndex) return;
+    if (!_autoReadCommitting && _autoRead.isActive) _resetAutoRead();
     // Turning the page cancels the selection: the handles belong to the text,
     // the action bar's anchor would be stale. Reselecting is one long press.
     _closeSelectionBar(clearSelection: true);
@@ -274,10 +275,10 @@ extension _ReaderPageProgress on _ReaderPageState {
       if (_index == 0) {
         _showMessage('已是第一页');
       } else {
-        await _prev(startAtEnd: true);
+        await _prev(startAtEnd: true, fromGesture: _autoReadResumeAfterGesture);
       }
     } else {
-      await _next();
+      await _next(fromGesture: _autoReadResumeAfterGesture);
     }
   }
 
@@ -455,8 +456,17 @@ extension _ReaderPageProgress on _ReaderPageState {
   /// `Y(chapterId, 0, …)` — always the chapter start — and landing on the last
   /// page while「下一章」lands on the first made the pair feel broken
   /// (issue #110).
-  Future<void> _prev({bool startAtEnd = false}) async {
-    if (!_autoReadCommitting) _pauseAutoTurn();
+  Future<void> _prev({
+    bool startAtEnd = false,
+    bool fromGesture = false,
+  }) async {
+    if (!_autoReadCommitting) {
+      if (fromGesture) {
+        _pauseAutoReadForGesture();
+      } else {
+        _pauseAutoTurn();
+      }
+    }
     ++_readerNavigationGeneration;
     if (_index <= 0 || _changingChapter) return;
     // 用户主动换章 = 不想被朗读拽回去，否则轮询 100ms 后又跳回正在播的那章。
@@ -478,8 +488,14 @@ extension _ReaderPageProgress on _ReaderPageState {
     }
   }
 
-  Future<void> _next() async {
-    if (!_autoReadCommitting) _pauseAutoTurn();
+  Future<void> _next({bool fromGesture = false}) async {
+    if (!_autoReadCommitting) {
+      if (fromGesture) {
+        _pauseAutoReadForGesture();
+      } else {
+        _pauseAutoTurn();
+      }
+    }
     ++_readerNavigationGeneration;
     if (_changingChapter) return;
     if (_index >= widget.chapters.length - 1) {
@@ -556,41 +572,52 @@ extension _ReaderPageProgress on _ReaderPageState {
   }
 
   Future<void> _turnPage(int direction, {bool automatic = false}) async {
-    if (!automatic) _pauseAutoTurn();
-    if (_loading || !_progressReady || _changingChapter) return;
-    if (_paged) {
-      await _pagedKey.currentState?.turnPage(direction, animate: !automatic);
-      return;
+    if (!automatic) {
+      _pauseAutoReadForGesture();
+      if (_autoRead.isActive) _resetAutoRead();
+      _autoReadManualTurns++;
     }
-    // 滚动模式的离散翻页（音量键/点按边缘/自动翻页）记一次，连续拖拽不计入。
-    _recordEinkPageTurn();
-    if (!_scrollController.hasClients) return;
-    final position = _scrollController.position;
-    const boundaryTolerance = 2.0;
-    if (direction < 0 &&
-        position.pixels <= position.minScrollExtent + boundaryTolerance) {
-      await _prev(startAtEnd: true);
-      return;
-    }
-    if (direction > 0 &&
-        position.pixels >= position.maxScrollExtent - boundaryTolerance) {
-      await _next();
-      return;
-    }
+    try {
+      if (_loading || !_progressReady || _changingChapter) return;
+      if (_paged) {
+        await _pagedKey.currentState?.turnPage(direction, animate: !automatic);
+        return;
+      }
+      // 滚动模式的离散翻页（音量键/点按边缘/自动翻页）记一次，连续拖拽不计入。
+      _recordEinkPageTurn();
+      if (!_scrollController.hasClients) return;
+      final position = _scrollController.position;
+      const boundaryTolerance = 2.0;
+      if (direction < 0 &&
+          position.pixels <= position.minScrollExtent + boundaryTolerance) {
+        await _prev(startAtEnd: true, fromGesture: !automatic);
+        return;
+      }
+      if (direction > 0 &&
+          position.pixels >= position.maxScrollExtent - boundaryTolerance) {
+        await _next(fromGesture: !automatic);
+        return;
+      }
 
-    final delta = position.viewportDimension * 0.86 * direction;
-    final target = (position.pixels + delta).clamp(
-      position.minScrollExtent,
-      position.maxScrollExtent,
-    );
-    if (einkModeNotifier.value) {
-      _scrollController.jumpTo(target);
-    } else {
-      await _scrollController.animateTo(
-        target,
-        duration: const Duration(milliseconds: 220),
-        curve: Curves.easeOutCubic,
+      final delta = position.viewportDimension * 0.86 * direction;
+      final target = (position.pixels + delta).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
       );
+      if (einkModeNotifier.value) {
+        _scrollController.jumpTo(target);
+      } else {
+        await _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        );
+      }
+    } finally {
+      if (!automatic) {
+        _autoReadManualTurns--;
+        _scheduleAutoReadGestureResume();
+      }
     }
   }
 

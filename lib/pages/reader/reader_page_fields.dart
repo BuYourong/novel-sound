@@ -89,6 +89,10 @@ mixin _ReaderPageFields on State<ReaderPage> {
   final _autoReadProgress = ValueNotifier<double>(0);
   final _autoReadPanelRoutes = <TransitionRoute<dynamic>>{};
   bool _autoReadCommitting = false;
+  bool _autoReadResumeAfterGesture = false;
+  bool _autoReadGestureCheckScheduled = false;
+  int _autoReadManualTurns = 0;
+  final _autoReadPointers = <int>{};
   int _autoReadRevision = 0;
   int? _autoReadNextIndex;
   ReaderChapterLayout? _autoReadNextLayout;

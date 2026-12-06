@@ -415,9 +415,14 @@ extension _ReaderPageBuild on _ReaderPageState {
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
     final surface = PopScope<Object?>(
-      canPop: !_controlsVisible,
+      canPop: !_controlsVisible && !_autoRead.isActive,
       onPopInvokedWithResult: (didPop, _) {
-        if (!didPop && _controlsVisible) _toggleControls();
+        if (didPop) return;
+        if (_controlsVisible) {
+          _toggleControls();
+        } else if (_autoRead.isActive) {
+          _stopAutoTurn();
+        }
       },
       child: AnnotatedRegion<SystemUiOverlayStyle>(
         value: overlayStyle.copyWith(

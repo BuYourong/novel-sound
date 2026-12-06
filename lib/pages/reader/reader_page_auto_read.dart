@@ -20,6 +20,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     }
     _closeSelectionBar(clearSelection: true);
     _clearLocationHighlight();
+    _autoReadResumeAfterGesture = false;
     if (!keepControls) _setControlsVisible(false);
     _resetAutoRead();
     _autoRead.secondsPerPage = _preferences.autoTurnSeconds;
@@ -28,26 +29,95 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   }
 
   void _stopAutoTurn() {
+    _autoReadResumeAfterGesture = false;
     _autoRead.stop();
     _resetAutoRead();
   }
 
-  void _pauseAutoTurn() => _autoRead.pause();
+  void _stopAutoReadAtBookEnd() {
+    if (!_autoRead.isActive) return;
+    _stopAutoTurn();
+    _showMessage('没有下一页');
+  }
+
+  void _pauseAutoTurn() {
+    // Explicit pauses supersede any pending gesture-driven resume.
+    _autoReadResumeAfterGesture = false;
+    _autoRead.pause();
+  }
+
+  void _pauseAutoReadForGesture() {
+    if (_autoRead.isRunning) _autoReadResumeAfterGesture = true;
+    _autoRead.pause();
+  }
+
+  void _onAutoReadPointerEnd(PointerEvent event) {
+    _autoReadPointers.remove(event.pointer);
+    _scheduleAutoReadGestureResume();
+  }
+
+  void _scheduleAutoReadGestureResume() {
+    if (!_autoReadResumeAfterGesture ||
+        _autoReadGestureCheckScheduled ||
+        _autoReadPointers.isNotEmpty) {
+      return;
+    }
+    _autoReadGestureCheckScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _autoReadGestureCheckScheduled = false;
+      if (!mounted || _autoReadDisposed || !_autoReadResumeAfterGesture) return;
+      if (_error != null) {
+        _autoReadResumeAfterGesture = false;
+        return;
+      }
+      if (_autoReadPointers.isNotEmpty) return;
+      // Pointer-up precedes ballistic scrolling, curl settlement and queued
+      // turns. Recheck the current child, including after chapter replacement.
+      final moving = _paged
+          ? (_pagedKey.currentState?.isTurning ?? true)
+          : _scrollController.hasClients &&
+                _scrollController.position.isScrollingNotifier.value;
+      if (_loading ||
+          _changingChapter ||
+          !_progressReady ||
+          _autoReadManualTurns > 0 ||
+          moving) {
+        _scheduleAutoReadGestureResume();
+        return;
+      }
+      _autoReadResumeAfterGesture = false;
+      if (_autoRead.isActive &&
+          _routeCurrent &&
+          _appActive &&
+          !_controlsVisible &&
+          !_readerPanelOpen &&
+          !_ideasSheetOpen &&
+          _autoReadPanelRoutes.isEmpty &&
+          _error == null) {
+        _autoRead.resume();
+      }
+    });
+    WidgetsBinding.instance.scheduleFrame();
+  }
 
   void _toggleAutoReadPaused() {
     if (!_autoRead.isActive) return;
+    _autoReadResumeAfterGesture = false;
     if (_autoRead.isPaused) {
       _closeSelectionBar(clearSelection: true);
       _setControlsVisible(false);
       _autoRead.resume();
     } else {
-      _autoRead.pause();
+      _pauseAutoTurn();
     }
   }
 
   void _onAutoReadChanged() {
     if (!mounted || _autoReadDisposed) return;
-    if (!_autoRead.isActive) _autoReadProgress.value = 0;
+    if (!_autoRead.isActive) {
+      _autoReadResumeAfterGesture = false;
+      _autoReadProgress.value = 0;
+    }
     _setState(() {});
   }
 
@@ -153,7 +223,10 @@ extension _ReaderPageAutoRead on _ReaderPageState {
       if (!_scrollController.hasClients) return true;
       final position = _scrollController.position;
       if (position.pixels >= position.maxScrollExtent - .01) {
-        if (_index >= widget.chapters.length - 1) return false;
+        if (_index >= widget.chapters.length - 1) {
+          _stopAutoReadAtBookEnd();
+          return false;
+        }
         // Joined scrolling extends its existing window as offset approaches
         // the edge. Let that loader finish instead of opening a second route.
         if (_joined) {
@@ -196,12 +269,16 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     final previousOffset = _scrollController.hasClients
         ? _scrollController.offset
         : null;
-    if (_paged && _pagedKey.currentState?.isAtEndPage == true) return false;
+    if (_paged && _pagedKey.currentState?.isAtEndPage == true) {
+      _stopAutoReadAtBookEnd();
+      return false;
+    }
     if (!_paged &&
         _index >= widget.chapters.length - 1 &&
         _scrollController.hasClients &&
         _scrollController.offset >=
             _scrollController.position.maxScrollExtent - .01) {
+      _stopAutoReadAtBookEnd();
       return false;
     }
     _autoReadCommitting = true;
@@ -210,12 +287,17 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     } finally {
       _autoReadCommitting = false;
     }
-    return mounted &&
+    final advanced =
+        mounted &&
         _error == null &&
         (_index != previousIndex ||
             _pageIndex != previousPage ||
             (_scrollController.hasClients &&
                 _scrollController.offset != previousOffset));
+    if (!advanced && mounted && _error == null && _autoRead.isRunning) {
+      _stopAutoReadAtBookEnd();
+    }
+    return advanced;
   }
 
   Widget _buildAutoReadBar(ReaderThemePreset preset) => ReaderAutoReadBar(

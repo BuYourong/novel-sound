@@ -81,11 +81,14 @@ extension _ReaderPageContent on _ReaderPageState {
         // 仍走下面的双击。
         return Listener(
           onPointerDown: (event) {
+            _autoReadPointers.add(event.pointer);
             if (event.buttons != kMiddleMouseButton) return;
             if (_doubleTapArmed) {
               _seekToTappedSentence(event.position);
             }
           },
+          onPointerUp: _onAutoReadPointerEnd,
+          onPointerCancel: _onAutoReadPointerEnd,
           child: GestureDetector(
             key: const ValueKey('reader-page-surface'),
             behavior: HitTestBehavior.translucent,
@@ -181,7 +184,13 @@ extension _ReaderPageContent on _ReaderPageState {
                                 endPage: _index == widget.chapters.length - 1
                                     ? _buildChapterEndPage(preset)
                                     : null,
-                                onBookEnd: _stopAutoTurn,
+                                onBookEnd: () {
+                                  if (_autoReadCommitting) {
+                                    _stopAutoReadAtBookEnd();
+                                  } else if (_autoRead.isActive) {
+                                    _resetAutoRead();
+                                  }
+                                },
                                 chapterTurn: _chapterTurnRequest,
                                 onChapterTurnCompleted: _onChapterTurnCompleted,
                                 imageProviderFactory:
@@ -259,11 +268,11 @@ extension _ReaderPageContent on _ReaderPageState {
             _scrollOverscroll += overscroll;
             if (_scrollOverscroll > 32) {
               _scrollOverscroll = 0;
-              unawaited(_next());
+              unawaited(_next(fromGesture: true));
             } else if (_scrollOverscroll < -32 &&
                 !AppUiScope.isClassic(context)) {
               _scrollOverscroll = 0;
-              unawaited(_prev(startAtEnd: true));
+              unawaited(_prev(startAtEnd: true, fromGesture: true));
             }
           }
         }

@@ -418,6 +418,9 @@ class ReaderPagedViewState extends State<ReaderPagedView>
       _turning ||
       _boundaryPending ||
       _pageDrag != null ||
+      _queuedTurns.isNotEmpty ||
+      _queuedDrainScheduled ||
+      _queuedSwipeCapture ||
       (_attachedPosition?.isScrollingNotifier.value ?? false) ||
       _chapterTurnAnimation.isAnimating ||
       _curlAnimation.isAnimating;
@@ -911,6 +914,7 @@ class ReaderPagedViewState extends State<ReaderPagedView>
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
       onHorizontalDragStart: (details) {
+        widget.onDragStart();
         _swipeStartDx = details.globalPosition.dx;
         _swipeLastDx = details.globalPosition.dx;
       },
