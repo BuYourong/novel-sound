@@ -1271,7 +1271,7 @@ class ReaderPageContent extends StatelessWidget {
             Positioned(
               top: fragment.top,
               left: fragment.column * columnStride,
-              width: spec.width,
+              width: fragment.block.isTable ? spec.pageWidth : spec.width,
               height: fragment.height,
               child: Builder(
                 builder: (context) {
@@ -1319,7 +1319,7 @@ class ReaderPageContent extends StatelessWidget {
                     ),
                   );
                   if (fragment.block.isCode) return body;
-                  return fragment.block.isImage
+                  return fragment.block.isImage || fragment.block.isTable
                       ? ReaderBlockContent(
                           block: fragment.block,
                           spec: spec,

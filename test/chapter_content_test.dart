@@ -8,6 +8,26 @@ import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 
 void main() {
+  test('table cache round trip keeps every cell and header row', () {
+    final content = parseChapterContent(
+      '<p>之前</p><table><tr><th>A</th><th>B</th></tr>'
+      '<tr><td>&lt;code&gt;</td><td>second</td></tr></table>'
+      '<pre>  a\n\n  b</pre><p>之后</p>',
+    );
+    final restored = ChapterContent.fromCacheText(content.toCacheText());
+    final table = restored.blocks[1] as ChapterTableBlock;
+    expect(table.rows, [
+      ['A', 'B'],
+      ['<code>', 'second'],
+    ]);
+    expect(table.headerRows, {0});
+    expect((restored.blocks[2] as ChapterCodeBlock).text, '  a\n\n  b');
+    expect(
+      restored.blocks.map((b) => b.runtimeType),
+      content.blocks.map((b) => b.runtimeType),
+    );
+  });
+
   test('code cache preserves every whitespace character and upgrades v2', () {
     final content = parseChapterContent('<pre><code>a\n\n  b\n</code></pre>');
     final cache = content.toCacheText();
@@ -431,6 +451,7 @@ List<String> _sequence(ChapterContent content) => [
       ChapterParagraph() => block.text,
       ChapterImage() => 'image',
       ChapterCodeBlock() => block.text,
+      ChapterTableBlock() => 'table',
     },
 ];
 

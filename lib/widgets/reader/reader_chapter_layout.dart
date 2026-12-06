@@ -33,6 +33,7 @@ class ReaderLayoutSpec {
   final int columns;
   final Color blockBackground;
   final Color blockBorder;
+  final bool paged;
 
   ReaderLayoutSpec({
     required this.viewport,
@@ -42,6 +43,7 @@ class ReaderLayoutSpec {
   }) : horizontalPadding = preferences.horizontalPadding,
        blockBackground = preferences.themePreset.fieldColor,
        blockBorder = preferences.themePreset.borderColor,
+       paged = preferences.pageMode == ReaderPageMode.paged,
        verticalPadding = preferences.verticalPadding,
        paragraphSpacing = preferences.paragraphSpacing,
        firstLineIndent = preferences.firstLineIndent,
@@ -100,7 +102,8 @@ class ReaderLayoutSpec {
       justifyText == other.justifyText &&
       columns == other.columns &&
       blockBackground == other.blockBackground &&
-      blockBorder == other.blockBorder;
+      blockBorder == other.blockBorder &&
+      paged == other.paged;
 
   @override
   int get hashCode => Object.hash(
@@ -117,6 +120,7 @@ class ReaderLayoutSpec {
     columns,
     blockBackground,
     blockBorder,
+    paged,
   );
 }
 
@@ -145,6 +149,7 @@ class ReaderContentBlock {
   final List<ReaderTextLine> lines;
   final ChapterImage? illustration;
   final ChapterCodeBlock? code;
+  final ChapterTableBlock? table;
 
   /// Upstream paragraph id, when the source carried one. Paragraph-comment
   /// bubbles are keyed by this, not by the block's ordinal position.
@@ -193,6 +198,7 @@ class ReaderContentBlock {
     required this.lines,
     this.illustration,
     this.code,
+    this.table,
     this.paraIndex,
     this.textId,
     this.startMs,
@@ -206,7 +212,8 @@ class ReaderContentBlock {
   bool get isTitle => index == 0;
   bool get isImage => illustration != null;
   bool get isCode => code != null;
-  bool get isProse => !isImage && !isCode;
+  bool get isTable => table != null;
+  bool get isProse => !isImage && !isCode && !isTable;
   bool get hasBubble => bubbleCount != null;
 }
 
@@ -512,6 +519,15 @@ class ReaderChapterLayout {
           textId != null && underlinedParagraphs.contains(textId);
       final block = element is ChapterImage
           ? _measureImage(
+              element,
+              index: blockIndex,
+              start: offset,
+              legacyStart: legacyStart,
+              top: top,
+              spec: spec,
+            )
+          : element is ChapterTableBlock
+          ? _measureTable(
               element,
               index: blockIndex,
               start: offset,
@@ -1193,6 +1209,14 @@ class ReaderChapterLayout {
 
     for (final block in blocks) {
       if (block.lines.isEmpty) continue;
+      if (block.isTable) {
+        finishPage();
+        fragments.add(
+          ReaderPageFragment(block: block, firstLine: 0, lastLine: 0, top: 0),
+        );
+        finishPage();
+        continue;
+      }
       for (var i = 0; i < block.lines.length; i++) {
         final line = block.lines[i];
         if (block.start + line.start == pageStart) finishPage();
@@ -1294,6 +1318,9 @@ class ReaderBlockContent extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (block.table case final table?) {
+      return _ReaderTable(table: table, spec: spec);
+    }
     final image = block.illustration;
     if (image != null) {
       return ReaderIllustration(

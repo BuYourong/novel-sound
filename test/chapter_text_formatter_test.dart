@@ -3,6 +3,28 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 
 void main() {
+  test('table keeps rectangular cells, headers and mixed block order', () {
+    final content = parseChapterContent(
+      '<p>之前</p><table><tr><th>规则</th><th>egg</th><th>Go</th></tr>'
+      '<tr><td><strong>遮蔽</strong><br>规则</td><td>禁止</td><td>允许</td></tr>'
+      '<tr><td>短行</td></tr></table><pre><code>  a\n\n  b</code></pre><p>之后</p>',
+    );
+    expect(content.blocks.map((b) => b.runtimeType), [
+      ChapterParagraph,
+      ChapterTableBlock,
+      ChapterCodeBlock,
+      ChapterParagraph,
+    ]);
+    final table = content.blocks[1] as ChapterTableBlock;
+    expect(table.rows, [
+      ['规则', 'egg', 'Go'],
+      ['遮蔽\n规则', '禁止', '允许'],
+      ['短行', '', ''],
+    ]);
+    expect(table.headerRows, {0});
+    expect((content.blocks.last as ChapterParagraph).text, '之后');
+  });
+
   test('pre keeps indentation, blank lines and literal code between prose', () {
     final content = parseChapterContent(
       '<p idx="7"><span start_time="20"><blk e_idx="1">之前</blk></span></p>'

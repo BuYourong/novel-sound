@@ -211,6 +211,7 @@ class TextReplacementEngine {
           illustrationsChecked: source.illustrationsChecked,
           paragraphIdsChecked: source.paragraphIdsChecked,
           timelineChecked: source.timelineChecked,
+          blockTypesChecked: source.blockTypesChecked,
         ),
       );
     } catch (error) {

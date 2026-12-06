@@ -58,3 +58,117 @@ ReaderContentBlock _measureCode(
     painter.dispose();
   }
 }
+
+double _tableCellWidth(ReaderLayoutSpec spec, int columns) => math.max(
+  spec.textScaler.scale(spec.bodyStyle.fontSize!) * 7,
+  spec.pageWidth / columns,
+);
+
+List<double> _tableRowHeights(ChapterTableBlock table, ReaderLayoutSpec spec) {
+  final width = _tableCellWidth(spec, table.rows.first.length) - 17;
+  return [
+    for (var row = 0; row < table.rows.length; row++)
+      table.rows[row].fold<double>(0, (height, cell) {
+        final painter = TextPainter(
+          text: TextSpan(
+            text: cell,
+            style: spec.bodyStyle.copyWith(
+              fontWeight: table.headerRows.contains(row)
+                  ? FontWeight.bold
+                  : spec.bodyStyle.fontWeight,
+            ),
+          ),
+          textDirection: TextDirection.ltr,
+          textScaler: spec.textScaler,
+          locale: const Locale('zh', 'CN'),
+        )..layout(maxWidth: width);
+        final measured = painter.height + 17;
+        painter.dispose();
+        return math.max(height, measured);
+      }),
+  ];
+}
+
+ReaderContentBlock _measureTable(
+  ChapterTableBlock table, {
+  required int index,
+  required int start,
+  required int legacyStart,
+  required double top,
+  required ReaderLayoutSpec spec,
+}) {
+  final naturalHeight = _tableRowHeights(
+    table,
+    spec,
+  ).fold<double>(1, (a, b) => a + b);
+  final height = spec.paged ? spec.pageHeight : naturalHeight;
+  return ReaderContentBlock(
+    index: index,
+    text: table.readerText,
+    start: start,
+    legacyStart: legacyStart,
+    top: top,
+    height: height,
+    span: const TextSpan(),
+    align: TextAlign.start,
+    lines: [ReaderTextLine(0, table.readerText.length, 0, height)],
+    table: table,
+  );
+}
+
+class _ReaderTable extends StatelessWidget {
+  const _ReaderTable({required this.table, required this.spec});
+  final ChapterTableBlock table;
+  final ReaderLayoutSpec spec;
+
+  @override
+  Widget build(BuildContext context) {
+    final columns = table.rows.first.length;
+    final cellWidth = _tableCellWidth(spec, columns);
+    final heights = _tableRowHeights(table, spec);
+    final grid = Table(
+      key: const ValueKey('reader-table-grid'),
+      defaultColumnWidth: FixedColumnWidth(cellWidth),
+      border: TableBorder.all(color: spec.blockBorder),
+      children: [
+        for (var row = 0; row < table.rows.length; row++)
+          TableRow(
+            decoration: table.headerRows.contains(row)
+                ? BoxDecoration(color: spec.blockBackground)
+                : null,
+            children: [
+              for (final cell in table.rows[row])
+                SizedBox(
+                  height: heights[row],
+                  child: Padding(
+                    padding: const EdgeInsets.all(8),
+                    child: Text(
+                      cell,
+                      style: spec.bodyStyle.copyWith(
+                        fontWeight: table.headerRows.contains(row)
+                            ? FontWeight.bold
+                            : spec.bodyStyle.fontWeight,
+                      ),
+                      textScaler: spec.textScaler,
+                      textDirection: TextDirection.ltr,
+                      locale: const Locale('zh', 'CN'),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+      ],
+    );
+    final horizontal = SingleChildScrollView(
+      key: const ValueKey('reader-table-horizontal'),
+      primary: false,
+      scrollDirection: Axis.horizontal,
+      child: SizedBox(width: cellWidth * columns, child: grid),
+    );
+    return ClipRect(
+      child: spec.paged
+          ? SingleChildScrollView(primary: false, child: horizontal)
+          : horizontal,
+    );
+  }
+}

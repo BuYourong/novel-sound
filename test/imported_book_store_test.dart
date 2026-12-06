@@ -16,6 +16,11 @@ void main() {
         bytes: File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
       );
       final content = ChapterContent.fromCacheText(parsed.chapters.single.text);
+      final table = content.blocks.whereType<ChapterTableBlock>().single;
+      expect(table.rows, hasLength(4));
+      expect(table.rows.every((row) => row.length == 3), isTrue);
+      expect(table.headerRows, {0});
+      expect(table.rows[2][1], '编译错误（E110）');
       expect(
         content.blocks.whereType<ChapterCodeBlock>().single.text,
         contains('    const name = "egg"\n\n    if'),
@@ -202,27 +207,64 @@ void main() {
       expect((await store.books()).map((book) => book.id), [imported.id]);
     });
 
-    test(
-      'old imports remain readable and retained EPUB sources reparse',
-      () async {
-        final imported = await store.importBytes(
-          fileName: 'structured_blocks.epub',
-          bytes: File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
-        );
-        final file = File('${imported.directory}/chapter_00000.txt');
-        await file.writeAsString('旧的拍平正文');
-        final refreshed = ChapterContent.fromCacheText(
-          await store.chapterText(imported.id, imported.chapters.single.itemId),
-        );
-        expect(refreshed.blocks.whereType<ChapterCodeBlock>(), hasLength(1));
-        await File('${imported.directory}/source.epub').delete();
-        await file.writeAsString('旧书仍能打开');
+    test('old imports remain readable and retained EPUB sources reparse', () async {
+      final fixture = ZipDecoder().decodeBytes(
+        File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
+      );
+      final archive = Archive();
+      for (final entry in fixture) {
+        if (entry.name == 'OEBPS/content.opf') {
+          final opf = utf8
+              .decode(entry.content)
+              .replaceFirst(
+                '</manifest>',
+                '<item id="two" href="second.xhtml" media-type="application/xhtml+xml"/></manifest>',
+              )
+              .replaceFirst('</spine>', '<itemref idref="two"/></spine>');
+          archive.addFile(ArchiveFile.string(entry.name, opf));
+        } else {
+          archive.addFile(entry);
+        }
+      }
+      archive.addFile(
+        ArchiveFile.string(
+          'OEBPS/second.xhtml',
+          '<html><body><h1>第二章</h1><pre>  second\n\n  line</pre></body></html>',
+        ),
+      );
+      final imported = await store.importBytes(
+        fileName: 'structured_blocks.epub',
+        bytes: Uint8List.fromList(ZipEncoder().encode(archive)),
+      );
+      final file = File('${imported.directory}/chapter_00000.txt');
+      final second = File('${imported.directory}/chapter_00001.txt');
+      await file.writeAsString('旧的拍平正文');
+      await second.writeAsString('旧的第二章');
+      final refreshed = await Future.wait([
+        for (final chapter in imported.chapters)
+          store.chapterText(imported.id, chapter.itemId),
+      ]);
+      for (final text in refreshed) {
         expect(
-          await store.chapterText(imported.id, imported.chapters.single.itemId),
-          '旧书仍能打开',
+          ChapterContent.fromCacheText(
+            text,
+          ).blocks.whereType<ChapterCodeBlock>(),
+          hasLength(1),
         );
-      },
-    );
+      }
+      expect(
+        ChapterContent.fromCacheText(
+          await second.readAsString(),
+        ).blockTypesChecked,
+        isTrue,
+      );
+      await File('${imported.directory}/source.epub').delete();
+      await file.writeAsString('旧书仍能打开');
+      expect(
+        await store.chapterText(imported.id, imported.chapters.first.itemId),
+        '旧书仍能打开',
+      );
+    });
   });
 
   group('EPUB 封面发现顺序', () {

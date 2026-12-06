@@ -144,7 +144,7 @@ class ParsedImportedBook {
 }
 
 /// Local imported-book persistence. Book text is stored as private chapter
-/// files; the source document is not retained and is never uploaded.
+/// files; EPUB sources are retained privately for parser upgrades, never uploaded.
 class ImportedBookStore {
   ImportedBookStore({Future<Directory> Function()? rootDirectoryProvider})
     : _rootDirectoryProvider =
@@ -161,6 +161,7 @@ class ImportedBookStore {
   /// Manifests read by [chapterText], LRU-bounded so a large shelf cannot grow
   /// it without limit; import and delete invalidate the affected book.
   final _chapterManifests = ImportedManifestCache<ImportedBook>();
+  final _epubMigrations = <String, Future<void>>{};
 
   Future<Directory> _root() => _rootFuture ??= _createRoot();
 
@@ -390,26 +391,61 @@ class ImportedBookStore {
         ChapterContent.fromCacheText(text).blockTypesChecked) {
       return text;
     }
+    try {
+      final migration = _epubMigrations.putIfAbsent(
+        bookId,
+        () => _migrateEpub(record),
+      );
+      try {
+        await migration;
+      } finally {
+        if (identical(_epubMigrations[bookId], migration)) {
+          _epubMigrations.remove(bookId);
+        }
+      }
+      return await file.readAsString(encoding: utf8);
+    } catch (_) {
+      return text;
+    }
+  }
+
+  Future<void> _migrateEpub(ImportedBook record) async {
     final source = File(
       '${record.directory}${Platform.pathSeparator}source.epub',
     );
-    // Older imports retained only flattened text. Keep them readable when no
-    // source is available; their lost whitespace requires a fresh import.
-    if (!await source.exists()) return text;
-    try {
-      final bytes = await source.readAsBytes();
-      final chapters = await compute(_reparseStoredEpub, bytes);
-      if (chapters.length != record.chapters.length ||
-          chapters[index].title != record.chapters[index].title) {
-        return text;
+    // Historical imports have no source: their flattened chapters stay readable.
+    if (!await source.exists()) return;
+    final outdated = <int>[];
+    for (var i = 0; i < record._chapterFiles.length; i++) {
+      final file = File(
+        '${record.directory}${Platform.pathSeparator}${record._chapterFiles[i]}',
+      );
+      if (!ChapterContent.fromCacheText(
+        await file.readAsString(encoding: utf8),
+      ).blockTypesChecked) {
+        outdated.add(i);
       }
-      final refreshed = chapters[index].text;
+    }
+    if (outdated.isEmpty) return;
+    final chapters = await compute(
+      _reparseStoredEpub,
+      await source.readAsBytes(),
+    );
+    if (chapters.length != record.chapters.length) return;
+    for (var i = 0; i < chapters.length; i++) {
+      if (chapters[i].title != record.chapters[i].title) return;
+    }
+    for (final i in outdated) {
+      final file = File(
+        '${record.directory}${Platform.pathSeparator}${record._chapterFiles[i]}',
+      );
       final pending = File('${file.path}.tmp');
-      await pending.writeAsString(refreshed, encoding: utf8, flush: true);
+      await pending.writeAsString(
+        chapters[i].text,
+        encoding: utf8,
+        flush: true,
+      );
       await pending.rename(file.path);
-      return refreshed;
-    } catch (_) {
-      return text;
     }
   }
 

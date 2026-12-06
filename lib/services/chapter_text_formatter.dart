@@ -246,12 +246,9 @@ class ChapterContent {
   }
 
   /// Whether this cached chapter must be fetched once more before the page
-  /// shows everything it knows how to show: missing illustrations, or body text
-  /// that still holds an inline content marker.
-  ///
-  /// The marker check is deliberately narrow. Making every pre-timeline cache
-  /// refresh would break the promise that reading a cached chapter never
-  /// reaches for the network.
+  /// shows everything it knows how to show: pre-v3 flattened blocks, missing
+  /// illustrations, or body text that still holds an inline content marker.
+  /// Cached content remains readable while a source refresh is attempted.
   bool needsRefresh({DateTime? now}) =>
       !blockTypesChecked ||
       illustrationsChecked &&
@@ -336,6 +333,11 @@ class ChapterContent {
                 'height': ?block.height,
               },
               ChapterCodeBlock() => {'type': 'code', 'text': block.text},
+              ChapterTableBlock() => {
+                'type': 'table',
+                'rows': block.rows,
+                'headers': block.headerRows.toList()..sort(),
+              },
             },
         ],
       });
@@ -391,6 +393,26 @@ class ChapterContent {
         );
       } else if (raw['type'] == 'code' && raw['text'] is String) {
         blocks.add(ChapterCodeBlock(raw['text'] as String));
+      } else if (raw['type'] == 'table') {
+        final rows = raw['rows'];
+        final headers = raw['headers'];
+        if (rows is! List ||
+            rows.isEmpty ||
+            rows.any(
+              (r) => r is! List || r.isEmpty || r.any((c) => c is! String),
+            ) ||
+            rows.any(
+              (r) => (r as List).length != (rows.first as List).length,
+            ) ||
+            headers is! List ||
+            headers.any((h) => h is! int || h < 0 || h >= rows.length)) {
+          throw const FormatException('章节表格缓存无效');
+        }
+        blocks.add(
+          ChapterTableBlock([
+            for (final row in rows) (row as List).cast<String>(),
+          ], headerRows: headers.cast<int>().toSet()),
+        );
       } else {
         throw const FormatException('章节缓存内容无效');
       }
@@ -495,6 +517,14 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
         activeStartMs = null;
         return;
       }
+      if (tag == 'table') {
+        flush();
+        final table = _parseTable(node);
+        if (table != null) blocks.add(table);
+        activeIndex = null;
+        activeStartMs = null;
+        return;
+      }
       if (tag == 'img') {
         flush();
         String? url;
@@ -582,6 +612,35 @@ String _preformattedText(dom.Node node) {
   if (node is! dom.Element || _hiddenTags.contains(node.localName)) return '';
   if (node.localName == 'br') return '\n';
   return node.nodes.map(_preformattedText).join();
+}
+
+ChapterTableBlock? _parseTable(dom.Element table) {
+  final rows = <List<String>>[];
+  final headers = <int>{};
+  void visit(dom.Element element) {
+    if (element != table && element.localName == 'table') return;
+    if (element.localName == 'tr') {
+      final cells = element.children
+          .where((c) => c.localName == 'td' || c.localName == 'th')
+          .toList();
+      if (cells.isEmpty) return;
+      if (cells.any((c) => c.localName == 'th')) headers.add(rows.length);
+      rows.add([
+        for (final cell in cells) normalizeChapterText(cell.innerHtml),
+      ]);
+      return;
+    }
+    for (final child in element.children) {
+      visit(child);
+    }
+  }
+
+  visit(table);
+  if (rows.isEmpty) return null;
+  final columns = rows.fold<int>(0, (n, r) => r.length > n ? r.length : n);
+  return ChapterTableBlock([
+    for (final row in rows) [...row, ...List.filled(columns - row.length, '')],
+  ], headerRows: headers);
 }
 
 String? _chapterImageUrl(String? value, {String? baseUrl}) {

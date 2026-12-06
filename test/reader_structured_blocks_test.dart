@@ -7,9 +7,180 @@ import 'package:fqapp/services/imported_book_store.dart';
 import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/widgets/reader/reader_chapter_layout.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
+import 'package:fqapp/widgets/reader/reader_joined_scroll.dart';
+import 'package:fqapp/services/text_replacement_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('tall paged table scrolls vertically without turning the page', (
+    tester,
+  ) async {
+    final content = ChapterContent(
+      blocks: [
+        ChapterTableBlock([
+          for (var i = 0; i < 40; i++) ['row $i', 'cell $i'],
+        ]),
+      ],
+    );
+    final layout = ReaderChapterLayout(
+      title: '',
+      content: content,
+      spec: _spec(ReaderPageMode.paged),
+    );
+    var turns = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 300,
+          height: 360,
+          child: ReaderPagedView(
+            layout: layout,
+            pageIndex: 0,
+            hasPreviousChapter: false,
+            hasNextChapter: false,
+            onPageChanged: (_) => turns++,
+            onBoundary: (_) async {},
+            onDragStart: () {},
+            turnStyle: ReaderPageTurnStyle.none,
+            backgroundColor: Colors.white,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final scrollables = tester.stateList<ScrollableState>(
+      find.byType(Scrollable),
+    );
+    final vertical = scrollables.singleWhere(
+      (s) => s.position.axis == Axis.vertical,
+    );
+    expect(vertical.position.maxScrollExtent, greaterThan(0));
+    await tester.dragFrom(const Offset(150, 250), const Offset(0, -180));
+    await tester.pumpAndSettle();
+    expect(vertical.position.pixels, greaterThan(0));
+    expect(turns, 0);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('joined chapters retain separate code and table blocks', (
+    tester,
+  ) async {
+    final spec = _spec(ReaderPageMode.scroll);
+    final content = parseChapterContent(
+      '<p>之前</p><pre>  a\n\n  b</pre>'
+      '<table><tr><th>A</th><th>B</th></tr><tr><td>1</td><td>2</td></tr></table><p>之后</p>',
+    );
+    final replacement = TextReplacementResult(
+      source: content,
+      content: content,
+      snapshotRevision: 0,
+    );
+    expect(replacement.bodyIsEmpty(''), isFalse);
+    final chapters = [
+      for (var i = 0; i < 2; i++)
+        JoinedReaderChapter(
+          content.toCacheText(),
+          content,
+          replacement,
+          ReaderChapterLayout(
+            title: 'chapter $i',
+            content: content,
+            spec: spec,
+          ),
+        ),
+    ];
+    final controller = ScrollController();
+    final key = GlobalKey<ReaderJoinedScrollState>();
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SizedBox(
+          width: 300,
+          height: 360,
+          child: ReaderJoinedScroll(
+            key: key,
+            controller: controller,
+            index: 0,
+            chapter: chapters.first,
+            chapterCount: 2,
+            loader: (index, _) async => chapters[index],
+            onPosition: (_) {},
+            onDragStart: () {},
+            blockBuilder: (_, layout, block) =>
+                ReaderBlockContent(block: block, spec: layout.spec),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    controller.jumpTo(controller.position.maxScrollExtent);
+    await tester.pumpAndSettle();
+    for (var i = 0; i < 2; i++) {
+      final joined = key.currentState!.chapterAt(i)!;
+      expect(joined.layout.blocks.where((b) => b.isCode), hasLength(1));
+      expect(joined.layout.blocks.where((b) => b.isTable), hasLength(1));
+      expect(joined.content.blocks, hasLength(4));
+    }
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    controller.dispose();
+  });
+
+  testWidgets('paged fixture table occupies its own page and scrolls inside', (
+    tester,
+  ) async {
+    final parsed = parseImportedBookBytes(
+      fileName: 'fixture.epub',
+      bytes: File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
+    );
+    final spec = _spec(ReaderPageMode.paged);
+    final layout = ReaderChapterLayout(
+      title: parsed.chapters.single.title,
+      content: ChapterContent.fromCacheText(parsed.chapters.single.text),
+      spec: spec,
+    );
+    final table = layout.blocks.singleWhere((b) => b.isTable);
+    final page = layout.pageForOffset(table.start);
+    expect(layout.pages[page].fragments, hasLength(1));
+    expect(layout.pages[page].fragments.single.block, same(table));
+    expect(table.height, spec.pageHeight);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox(
+            width: 300,
+            height: 360,
+            child: ReaderPagedView(
+              layout: layout,
+              pageIndex: page,
+              hasPreviousChapter: false,
+              hasNextChapter: false,
+              onPageChanged: (_) {},
+              onBoundary: (_) async {},
+              onDragStart: () {},
+              turnStyle: ReaderPageTurnStyle.none,
+              backgroundColor: Colors.white,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reader-table-grid')), findsOneWidget);
+    final horizontal = find.descendant(
+      of: find.byKey(const ValueKey('reader-table-horizontal')),
+      matching: find.byType(Scrollable),
+    );
+    final state = tester.state<ScrollableState>(horizontal.first);
+    expect(state.position.maxScrollExtent, greaterThan(0));
+    await tester.drag(
+      find.byKey(const ValueKey('reader-table-horizontal')),
+      const Offset(-160, 0),
+    );
+    await tester.pumpAndSettle();
+    expect(state.position.pixels, greaterThan(0));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('paged code wraps and every line survives page boundaries', (
     tester,
@@ -99,6 +270,13 @@ void main() {
         find.byKey(ValueKey('reader-code-${code.index}')),
       );
       expect(surface.color, spec.blockBackground);
+      final grid = tester.widget<Table>(
+        find.byKey(const ValueKey('reader-table-grid')),
+      );
+      expect(grid.children, hasLength(4));
+      final header = grid.children.first.children.first as SizedBox;
+      final headerText = (header.child! as Padding).child! as Text;
+      expect(headerText.style!.fontWeight, FontWeight.bold);
       expect(tester.takeException(), isNull);
     },
   );
