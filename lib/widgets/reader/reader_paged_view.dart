@@ -1286,6 +1286,8 @@ class ReaderPageContent extends StatelessWidget {
                   final text = ReaderBlockText(
                     block: fragment.block,
                     spec: spec,
+                    selection: selection,
+                    highlightColor: selectionScope?.washColor,
                   );
                   final marked =
                       selectionScope != null &&
@@ -1324,6 +1326,8 @@ class ReaderPageContent extends StatelessWidget {
                           block: fragment.block,
                           spec: spec,
                           imageProviderFactory: imageProviderFactory,
+                          selection: selection,
+                          selectionScope: selectionScope,
                         )
                       : Semantics(
                           label: fragment.text,

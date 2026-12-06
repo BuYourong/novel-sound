@@ -8,10 +8,83 @@ import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/widgets/reader/reader_chapter_layout.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
 import 'package:fqapp/widgets/reader/reader_joined_scroll.dart';
+import 'package:fqapp/widgets/reader/reader_text_selection.dart';
 import 'package:fqapp/services/text_replacement_engine.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('table search reveals and highlights a deep far-right cell', (
+    tester,
+  ) async {
+    final table = ChapterTableBlock([
+      for (var row = 0; row < 40; row++)
+        [for (var col = 0; col < 5; col++) 'r${row}c$col'],
+    ]);
+    final layout = ReaderChapterLayout(
+      title: '',
+      content: ChapterContent(blocks: [table]),
+      spec: _spec(ReaderPageMode.paged),
+    );
+    Widget page(ReaderTextSelection? selection) => MaterialApp(
+      home: Center(
+        child: SizedBox(
+          width: 300,
+          height: 360,
+          child: ReaderPagedView(
+            layout: layout,
+            pageIndex: 0,
+            hasPreviousChapter: false,
+            hasNextChapter: false,
+            onPageChanged: (_) {},
+            onBoundary: (_) async {},
+            onDragStart: () {},
+            turnStyle: ReaderPageTurnStyle.none,
+            backgroundColor: Colors.white,
+            selection: selection,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpWidget(page(null));
+    await tester.pumpAndSettle();
+    final start =
+        layout.blocks.singleWhere((b) => b.isTable).start +
+        table.readerText.indexOf('r35c4');
+    await tester.pumpWidget(
+      page(ReaderTextSelection(start: start, end: start + 5)),
+    );
+    await tester.pumpAndSettle();
+    final states = tester.stateList<ScrollableState>(
+      find.descendant(
+        of: find.byKey(const ValueKey('reader-table-vertical')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    expect(
+      states
+          .singleWhere((s) => s.position.axis == Axis.horizontal)
+          .position
+          .pixels,
+      greaterThan(0),
+    );
+    expect(
+      states
+          .singleWhere((s) => s.position.axis == Axis.vertical)
+          .position
+          .pixels,
+      greaterThan(0),
+    );
+    final match = tester.getRect(
+      find.byKey(const ValueKey('reader-table-match')),
+    );
+    final viewport = tester.getRect(find.byType(ReaderPagedView));
+    expect(match.left, greaterThanOrEqualTo(viewport.left));
+    expect(match.right, lessThanOrEqualTo(viewport.right));
+    expect(match.top, greaterThanOrEqualTo(viewport.top));
+    expect(match.bottom, lessThanOrEqualTo(viewport.bottom));
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('tall paged table scrolls vertically without turning the page', (
     tester,
@@ -274,8 +347,12 @@ void main() {
         find.byKey(const ValueKey('reader-table-grid')),
       );
       expect(grid.children, hasLength(4));
-      final header = grid.children.first.children.first as SizedBox;
-      final headerText = (header.child! as Padding).child! as Text;
+      final headerText = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const ValueKey('reader-table-grid')),
+          matching: find.text('规则'),
+        ),
+      );
       expect(headerText.style!.fontWeight, FontWeight.bold);
       expect(tester.takeException(), isNull);
     },

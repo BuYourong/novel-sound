@@ -644,7 +644,7 @@ ParsedImportedBook _parseEpub(String fileTitle, Uint8List bytes) {
     final contentFile = archive.findFile(path);
     if (contentFile == null) continue;
     final source = _decodeXmlBytes(contentFile.content);
-    final document = html_parser.parse(source);
+    final document = html_parser.parse(source, generateSpans: true);
     final body = document.body;
     if (body == null) continue;
     final chapterTitle =
@@ -652,7 +652,7 @@ ParsedImportedBook _parseEpub(String fileTitle, Uint8List bytes) {
     for (final hidden in body.querySelectorAll('nav')) {
       hidden.remove();
     }
-    final content = parseChapterContent(body.innerHtml);
+    final content = parseChapterContent(source, parsedBody: body);
     if (content.isEmpty) continue;
     // 只有标题、没有正文的文档（如 spine 里的 nav 目录页、只有标题的
     // 前言页）会让阅读器报“正文为空”，直接丢弃。

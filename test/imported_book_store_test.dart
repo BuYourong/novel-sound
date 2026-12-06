@@ -10,6 +10,34 @@ import 'package:image/image.dart' as img;
 
 void main() {
   group('parseImportedBookBytes', () {
+    test('EPUB bare pre keeps leading newlines through the import DOM', () {
+      final fixture = ZipDecoder().decodeBytes(
+        File('test/fixtures/structured_blocks.epub').readAsBytesSync(),
+      );
+      final archive = Archive();
+      for (final entry in fixture) {
+        archive.addFile(
+          entry.name == 'OEBPS/chapter.xhtml'
+              ? ArchiveFile.string(
+                  entry.name,
+                  '<html><body><h1>leading newline</h1>'
+                  '<pre>\n\n  first\n\n</pre><p>after</p></body></html>',
+                )
+              : entry,
+        );
+      }
+      final parsed = parseImportedBookBytes(
+        fileName: 'leading.epub',
+        bytes: Uint8List.fromList(ZipEncoder().encode(archive)),
+      );
+      final content = ChapterContent.fromCacheText(parsed.chapters.single.text);
+      expect(
+        content.blocks.whereType<ChapterCodeBlock>().single.text,
+        '\n\n  first\n\n',
+      );
+      expect((content.blocks.last as ChapterParagraph).text, 'after');
+    });
+
     test('EPUB fixture keeps preformatted code between prose blocks', () {
       final parsed = parseImportedBookBytes(
         fileName: 'structured_blocks.epub',

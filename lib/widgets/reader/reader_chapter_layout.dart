@@ -1319,7 +1319,14 @@ class ReaderBlockContent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (block.table case final table?) {
-      return _ReaderTable(table: table, spec: spec);
+      return _ReaderTable(
+        table: table,
+        spec: spec,
+        selection: selection == null
+            ? null
+            : blockSelectionRange(block, selection!.start, selection!.end),
+        highlightColor: selectionScope?.washColor ?? spec.blockBorder,
+      );
     }
     final image = block.illustration;
     if (image != null) {
@@ -1329,7 +1336,12 @@ class ReaderBlockContent extends StatelessWidget {
         providerFactory: imageProviderFactory,
       );
     }
-    Widget text = ReaderBlockText(block: block, spec: spec);
+    Widget text = ReaderBlockText(
+      block: block,
+      spec: spec,
+      selection: selection,
+      highlightColor: selectionScope?.washColor,
+    );
     if (block.isCode) return text;
     // Marks live in the block's own coordinate space, so they scroll with the
     // text; the title never takes part in a selection.
@@ -1366,17 +1378,43 @@ class ReaderBlockContent extends StatelessWidget {
 class ReaderBlockText extends StatelessWidget {
   final ReaderContentBlock block;
   final ReaderLayoutSpec spec;
+  final ReaderTextSelection? selection;
+  final Color? highlightColor;
 
-  const ReaderBlockText({super.key, required this.block, required this.spec});
+  const ReaderBlockText({
+    super.key,
+    required this.block,
+    required this.spec,
+    this.selection,
+    this.highlightColor,
+  });
 
   @override
   Widget build(BuildContext context) {
     if (block.isCode) {
+      final range = selection == null
+          ? null
+          : blockSelectionRange(block, selection!.start, selection!.end);
+      final span = range == null
+          ? block.span
+          : TextSpan(
+              style: block.span.style,
+              children: [
+                TextSpan(text: block.text.substring(0, range.$1)),
+                TextSpan(
+                  text: block.text.substring(range.$1, range.$2),
+                  style: TextStyle(
+                    backgroundColor: highlightColor ?? spec.blockBorder,
+                  ),
+                ),
+                TextSpan(text: block.text.substring(range.$2)),
+              ],
+            );
       return ColoredBox(
         key: ValueKey('reader-code-${block.index}'),
         color: spec.blockBackground,
         child: Text.rich(
-          block.span,
+          span,
           textAlign: TextAlign.start,
           textScaler: spec.textScaler,
           textDirection: TextDirection.ltr,

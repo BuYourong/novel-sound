@@ -3,6 +3,16 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 
 void main() {
+  test('bare pre preserves its leading newline and decoded whitespace', () {
+    final content = parseChapterContent(
+      '<p>before</p><pre>\n\n\t  first &lt; second\n\n</pre><p>after</p>',
+    );
+    expect(
+      content.blocks.whereType<ChapterCodeBlock>().single.text,
+      '\n\n\t  first < second\n\n',
+    );
+  });
+
   test('table keeps rectangular cells, headers and mixed block order', () {
     final content = parseChapterContent(
       '<p>之前</p><table><tr><th>规则</th><th>egg</th><th>Go</th></tr>'

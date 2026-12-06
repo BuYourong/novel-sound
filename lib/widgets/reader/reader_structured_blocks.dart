@@ -116,16 +116,91 @@ ReaderContentBlock _measureTable(
   );
 }
 
-class _ReaderTable extends StatelessWidget {
-  const _ReaderTable({required this.table, required this.spec});
+class _ReaderTable extends StatefulWidget {
+  const _ReaderTable({
+    required this.table,
+    required this.spec,
+    this.selection,
+    required this.highlightColor,
+  });
   final ChapterTableBlock table;
   final ReaderLayoutSpec spec;
+  final (int, int)? selection;
+  final Color highlightColor;
+
+  @override
+  State<_ReaderTable> createState() => _ReaderTableState();
+}
+
+class _ReaderTableState extends State<_ReaderTable> {
+  final _targetCell = GlobalKey();
+
+  @override
+  void initState() {
+    super.initState();
+    _revealSelection();
+  }
+
+  @override
+  void didUpdateWidget(_ReaderTable oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.selection != widget.selection ||
+        oldWidget.spec != widget.spec) {
+      _revealSelection();
+    }
+  }
+
+  void _revealSelection() {
+    if (widget.selection == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final target = _targetCell.currentContext;
+      if (target != null) {
+        Scrollable.ensureVisible(target, alignment: 0.5).ignore();
+      }
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final table = widget.table;
+    final spec = widget.spec;
     final columns = table.rows.first.length;
     final cellWidth = _tableCellWidth(spec, columns);
     final heights = _tableRowHeights(table, spec);
+    var offset = 0;
+    var targetAssigned = false;
+    Widget cellContent(String cell, int row) {
+      final range = widget.selection;
+      final selected =
+          range != null && range.$1 < offset + cell.length && range.$2 > offset;
+      offset += cell.length + 1; // Same tab/newline separators as readerText.
+      final target = selected && !targetAssigned;
+      if (target) targetAssigned = true;
+      return SizedBox(
+        key: target ? _targetCell : null,
+        height: heights[row],
+        child: ColoredBox(
+          key: selected ? const ValueKey('reader-table-match') : null,
+          color: selected ? widget.highlightColor : Colors.transparent,
+          child: Padding(
+            padding: const EdgeInsets.all(8),
+            child: Text(
+              cell,
+              style: spec.bodyStyle.copyWith(
+                fontWeight: table.headerRows.contains(row)
+                    ? FontWeight.bold
+                    : spec.bodyStyle.fontWeight,
+              ),
+              textScaler: spec.textScaler,
+              textDirection: TextDirection.ltr,
+              locale: const Locale('zh', 'CN'),
+            ),
+          ),
+        ),
+      );
+    }
+
     final grid = Table(
       key: const ValueKey('reader-table-grid'),
       defaultColumnWidth: FixedColumnWidth(cellWidth),
@@ -137,24 +212,7 @@ class _ReaderTable extends StatelessWidget {
                 ? BoxDecoration(color: spec.blockBackground)
                 : null,
             children: [
-              for (final cell in table.rows[row])
-                SizedBox(
-                  height: heights[row],
-                  child: Padding(
-                    padding: const EdgeInsets.all(8),
-                    child: Text(
-                      cell,
-                      style: spec.bodyStyle.copyWith(
-                        fontWeight: table.headerRows.contains(row)
-                            ? FontWeight.bold
-                            : spec.bodyStyle.fontWeight,
-                      ),
-                      textScaler: spec.textScaler,
-                      textDirection: TextDirection.ltr,
-                      locale: const Locale('zh', 'CN'),
-                    ),
-                  ),
-                ),
+              for (final cell in table.rows[row]) cellContent(cell, row),
             ],
           ),
       ],
@@ -167,7 +225,11 @@ class _ReaderTable extends StatelessWidget {
     );
     return ClipRect(
       child: spec.paged
-          ? SingleChildScrollView(primary: false, child: horizontal)
+          ? SingleChildScrollView(
+              key: const ValueKey('reader-table-vertical'),
+              primary: false,
+              child: horizontal,
+            )
           : horizontal,
     );
   }

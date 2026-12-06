@@ -439,7 +439,11 @@ class ChapterContent {
 
 /// Parse upstream markup once. Cached text is decoded with fromCacheText so
 /// literal tags and entities inside a novel are never interpreted a second time.
-ChapterContent parseChapterContent(String source, {String? baseUrl}) {
+ChapterContent parseChapterContent(
+  String source, {
+  String? baseUrl,
+  dom.Element? parsedBody,
+}) {
   final blocks = <ChapterBlock>[];
   var pending = StringBuffer();
   // Upstream paragraph id currently in scope, from `<p idx="N">`.
@@ -512,13 +516,26 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
       if (_hiddenTags.contains(tag)) return;
       if (tag == 'pre') {
         flush();
-        blocks.add(ChapterCodeBlock(_preformattedText(node)));
+        final start = node.sourceSpan?.end.offset;
+        final end = node.endSourceSpan?.start.offset;
+        // HTML's pre insertion rule discards its first newline. Parse the
+        // original inner markup outside pre so source whitespace survives.
+        final children = start != null && end != null
+            ? parseFragment(source.substring(start, end)).nodes
+            : node.nodes;
+        blocks.add(ChapterCodeBlock(children.map(_preformattedText).join()));
         activeIndex = null;
         activeStartMs = null;
         return;
       }
       if (tag == 'table') {
         flush();
+        for (final caption in node.children.where(
+          (child) => child.localName == 'caption',
+        )) {
+          final text = normalizeChapterText(caption.innerHtml);
+          if (text.isNotEmpty) blocks.add(ChapterParagraph(text));
+        }
         final table = _parseTable(node);
         if (table != null) blocks.add(table);
         activeIndex = null;
@@ -593,14 +610,16 @@ ChapterContent parseChapterContent(String source, {String? baseUrl}) {
     }
   }
 
-  for (final node in parseFragment(source).nodes) {
+  for (final node
+      in parsedBody?.nodes ??
+          parseFragment(source, generateSpans: true).nodes) {
     append(node);
   }
   flush();
   return ChapterContent(
     blocks: blocks,
     legacyText: normalizeChapterText(
-      source,
+      parsedBody?.innerHtml ?? source,
       baseUrl: baseUrl,
       includeImageAlt: true,
     ),
@@ -615,7 +634,7 @@ String _preformattedText(dom.Node node) {
 }
 
 ChapterTableBlock? _parseTable(dom.Element table) {
-  final rows = <List<String>>[];
+  final sourceRows = <List<dom.Element>>[];
   final headers = <int>{};
   void visit(dom.Element element) {
     if (element != table && element.localName == 'table') return;
@@ -623,11 +642,8 @@ ChapterTableBlock? _parseTable(dom.Element table) {
       final cells = element.children
           .where((c) => c.localName == 'td' || c.localName == 'th')
           .toList();
-      if (cells.isEmpty) return;
-      if (cells.any((c) => c.localName == 'th')) headers.add(rows.length);
-      rows.add([
-        for (final cell in cells) normalizeChapterText(cell.innerHtml),
-      ]);
+      if (cells.any((c) => c.localName == 'th')) headers.add(sourceRows.length);
+      sourceRows.add(cells);
       return;
     }
     for (final child in element.children) {
@@ -636,10 +652,43 @@ ChapterTableBlock? _parseTable(dom.Element table) {
   }
 
   visit(table);
-  if (rows.isEmpty) return null;
+  if (sourceRows.isEmpty || sourceRows.every((row) => row.isEmpty)) return null;
+  final rows = List.generate(sourceRows.length, (_) => <String?>[]);
+  for (var row = 0; row < sourceRows.length; row++) {
+    var column = 0;
+    for (final cell in sourceRows[row]) {
+      final columnSpan = (int.tryParse(cell.attributes['colspan'] ?? '') ?? 1)
+          .clamp(1, 1000);
+      final rawRowSpan = int.tryParse(cell.attributes['rowspan'] ?? '') ?? 1;
+      final rowSpan = (rawRowSpan == 0 ? rows.length - row : rawRowSpan).clamp(
+        1,
+        rows.length - row,
+      );
+      // Occupied slots include spans from earlier rows. Keep the text only in
+      // its origin cell; placeholders preserve column positions in the grid.
+      while (rows[row].skip(column).take(columnSpan).any((c) => c != null)) {
+        column++;
+      }
+      for (var r = row; r < row + rowSpan; r++) {
+        while (rows[r].length < column + columnSpan) {
+          rows[r].add(null);
+        }
+        for (var c = column; c < column + columnSpan; c++) {
+          rows[r][c] = r == row && c == column
+              ? normalizeChapterText(cell.innerHtml)
+              : '';
+        }
+      }
+      column += columnSpan;
+    }
+  }
   final columns = rows.fold<int>(0, (n, r) => r.length > n ? r.length : n);
   return ChapterTableBlock([
-    for (final row in rows) [...row, ...List.filled(columns - row.length, '')],
+    for (final row in rows)
+      [
+        for (var column = 0; column < columns; column++)
+          column < row.length ? row[column] ?? '' : '',
+      ],
   ], headerRows: headers);
 }
 
