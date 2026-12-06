@@ -29,8 +29,8 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   }
 
   void _stopAutoTurn() {
+    if (!_autoRead.isActive) return;
     _captureScrollProgress(updateTextOffset: true);
-    ++_readerNavigationGeneration;
     _autoReadResumeAfterGesture = false;
     _autoRead.stop();
     _resetAutoRead();
@@ -297,8 +297,11 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     final progress = _autoReadProgress.value + pixels;
     if (progress >= height) {
       _autoReadProgress.value = height;
+      final revision = _autoReadRevision;
       final advanced = await _autoReadDiscretePage();
-      if (mounted && _autoRead.isActive) _resetAutoRead();
+      if (mounted && _autoRead.isActive && revision == _autoReadRevision) {
+        _resetAutoRead();
+      }
       return advanced;
     }
     _autoReadProgress.value = progress;
@@ -307,6 +310,7 @@ extension _ReaderPageAutoRead on _ReaderPageState {
 
   Future<bool> _autoReadDiscretePage() async {
     if (!mounted) return false;
+    final revision = _autoReadRevision;
     final previousIndex = _index;
     final previousPage = _pageIndex;
     final previousOffset = _scrollController.hasClients
@@ -337,7 +341,11 @@ extension _ReaderPageAutoRead on _ReaderPageState {
             _pageIndex != previousPage ||
             (_scrollController.hasClients &&
                 _scrollController.offset != previousOffset));
-    if (!advanced && mounted && _error == null && _autoRead.isRunning) {
+    if (!advanced &&
+        mounted &&
+        revision == _autoReadRevision &&
+        _error == null &&
+        _autoRead.isRunning) {
       _stopAutoReadAtBookEnd();
     }
     return advanced;

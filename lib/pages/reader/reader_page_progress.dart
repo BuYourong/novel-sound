@@ -461,6 +461,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     bool fromGesture = false,
   }) async {
     final automatic = _autoReadCommitting;
+    final autoReadRevision = _autoReadRevision;
     if (!_autoReadCommitting) {
       if (fromGesture) {
         _pauseAutoReadForGesture();
@@ -481,6 +482,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       if (!mounted ||
           (automatic &&
               (!_autoRead.isActive ||
+                  autoReadRevision != _autoReadRevision ||
                   generation != _readerNavigationGeneration))) {
         return;
       }
@@ -497,6 +499,7 @@ extension _ReaderPageProgress on _ReaderPageState {
 
   Future<void> _next({bool fromGesture = false}) async {
     final automatic = _autoReadCommitting;
+    final autoReadRevision = _autoReadRevision;
     if (!_autoReadCommitting) {
       if (fromGesture) {
         _pauseAutoReadForGesture();
@@ -521,6 +524,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       if (!mounted ||
           (automatic &&
               (!_autoRead.isActive ||
+                  autoReadRevision != _autoReadRevision ||
                   generation != _readerNavigationGeneration))) {
         return;
       }
