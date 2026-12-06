@@ -17,7 +17,7 @@ Windows 版暂不支持系统朗读，请使用智能朗读。原有系统朗读
 推荐流 Page Up/Page Down 切换上一条/下一条。竖片完整显示，两侧留边。
 阅读器使用滚轮、方向键或 Page Up/Page Down，宽窗口提供可搜索的侧边目录（`Ctrl + B` 折叠/展开，`F11` 全屏）。
 
-部分小说正文插图使用 HEIC（HEVC 编码的 HEIF）。Windows 版使用系统的图像解码组件显示这类插图。
+部分小说正文插图和评论配图使用 HEIC（HEVC 编码的 HEIF）。Windows 版使用系统的图像解码组件显示这类图片。
 如果应用提示系统缺少 HEIF 或 HEVC 解码支持，可在 Microsoft Store 检查「HEIF 图像扩展」和
 「HEVC 视频扩展」。安装后重新打开应用，即可从仍在缓存中的原图重试。
 

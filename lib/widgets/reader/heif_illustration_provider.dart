@@ -83,11 +83,10 @@ Future<Uint8List> loadCachedIllustrationBytes(
 
 /// Network illustration provider for HEIC payloads Flutter cannot decode.
 ///
-/// Used for Windows illustrations selected by [shouldUseHeifBridge]. It keeps
-/// the ordinary behaviour of
-/// [CachedNetworkImageProvider] — the same [PosterCache] store, cache keys,
-/// stale-cache replay and decode caps — and only swaps the final decode step:
-/// HEVC HEIF bytes go through the bridge, anything else to the engine.
+/// Used for Windows illustrations selected by [shouldUseHeifBridge]. It shares
+/// the [PosterCache] store, cache keys, stale-cache replay and decode caps of
+/// [CachedNetworkImageProvider]. HEVC HEIF uses the bridge and other formats
+/// use the engine's decoder.
 @immutable
 class HeifIllustrationProvider extends ImageProvider<HeifIllustrationProvider> {
   const HeifIllustrationProvider(
