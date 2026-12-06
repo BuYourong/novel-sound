@@ -19,11 +19,14 @@
 //   It renders exactly the upstream row shape inside the shared panel.
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter/rendering.dart';
+import 'package:material_ui/material_ui.dart' show Theme;
 
 import '../services/app_style_tokens.dart';
 import '../services/drama_feature_preferences.dart';
 import '../widgets/settings/classic_settings_icons.dart';
 import '../widgets/settings/settings_widgets.dart';
+import '../widgets/settings/settings_scroll_anchor.dart';
 
 import '../widgets/settings/settings_archive_page.dart';
 import '../widgets/settings/settings_archive_rows.dart';
@@ -88,14 +91,15 @@ class SettingsItem {
 /// Archive address shown under a category title. fqapp category names are its
 /// own; the upstream `SYSTEM / ...` vocabulary is kept for the ported chrome.
 String settingsCategoryCode(String title) => switch (title) {
-  '外观' => 'SYSTEM / APPEARANCE',
-  '阅读' => 'SYSTEM / READING',
-  '听书' => 'SYSTEM / LISTENING',
-  '短剧' => 'SYSTEM / DRAMA',
-  '老板键' => 'SYSTEM / BOSS KEY',
+  '外观设置' => 'SYSTEM / APPEARANCE',
+  '阅读设置' => 'SYSTEM / READING',
+  '听书设置' => 'SYSTEM / LISTENING',
+  '短剧设置' => 'SYSTEM / DRAMA',
+  '网络设置' => 'SYSTEM / NETWORK',
+  '功能设置' => 'SYSTEM / FEATURES',
   '核心库' => 'SYSTEM / CORE LIBRARY',
-  '数据' => 'SYSTEM / STORAGE',
-  '服务' => 'SYSTEM / SERVICE',
+  '数据管理' => 'SYSTEM / STORAGE',
+  '同步设置' => 'SYSTEM / SYNC',
   '关于' => 'SYSTEM / ABOUT',
   _ => 'SYSTEM / SETTINGS',
 };
@@ -111,6 +115,7 @@ class SettingsCategoryPage extends StatefulWidget {
   final List<SettingsItem> Function(BuildContext context)? itemsBuilder;
 
   final String? code;
+  final String? highlightedTitle;
 
   const SettingsCategoryPage({
     super.key,
@@ -118,6 +123,7 @@ class SettingsCategoryPage extends StatefulWidget {
     this.items = const [],
     this.itemsBuilder,
     this.code,
+    this.highlightedTitle,
   });
 
   @override
@@ -125,6 +131,66 @@ class SettingsCategoryPage extends StatefulWidget {
 }
 
 class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
+  final _scroll = ScrollController();
+  late final _anchor = SettingsScrollAnchor(_scroll);
+  final _listKey = GlobalKey();
+  String? _highlighted;
+  Animation<double>? _entryAnimation;
+
+  @override
+  void initState() {
+    super.initState();
+    _highlighted = widget.highlightedTitle;
+    if (_highlighted != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final animation = ModalRoute.of(context)?.animation;
+        if (animation != null && !animation.isCompleted) {
+          _entryAnimation = animation;
+          animation.addStatusListener(_onEntryAnimation);
+        } else {
+          _revealItem();
+        }
+      });
+    }
+  }
+
+  void _onEntryAnimation(AnimationStatus status) {
+    if (status != AnimationStatus.completed) return;
+    _entryAnimation?.removeStatusListener(_onEntryAnimation);
+    // Wait for the route and the dismissed search keyboard to finish layout.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _revealItem());
+  }
+
+  void _revealItem() {
+    if (!mounted || !_scroll.hasClients) return;
+    final target = _anchor
+        .keyFor(_highlighted!)
+        .currentContext
+        ?.findRenderObject();
+    if (target is! RenderBox || !target.attached) return;
+    final viewport = RenderAbstractViewport.maybeOf(target);
+    if (viewport == null) return;
+    final inset = AppStyleTokens.of(context).isClassic
+        ? 12.0
+        : archiveChromeInset(context) + 12;
+    final position = _scroll.position;
+    _scroll.jumpTo(
+      (viewport.getOffsetToReveal(target, 0).offset - inset).clamp(
+        position.minScrollExtent,
+        position.maxScrollExtent,
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    _entryAnimation?.removeStatusListener(_onEntryAnimation);
+    _anchor.dispose();
+    _scroll.dispose();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<bool>(
     valueListenable: DramaFeaturePreferences.instance.enabled,
@@ -132,7 +198,8 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
   );
 
   Widget _buildPage(BuildContext context, bool dramaEnabled) {
-    if (!dramaEnabled && widget.title == '短剧') {
+    _anchor.track(AppStyleTokens.of(context).style);
+    if (!dramaEnabled && widget.title == '短剧设置') {
       return SettingsScaffold(
         title: widget.title,
         showBack: Navigator.of(context).canPop(),
@@ -145,7 +212,8 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
         title: widget.title,
         showBack: Navigator.of(context).canPop(),
         body: ListView(
-          key: PageStorageKey('settings-category-classic-${widget.title}'),
+          key: _listKey,
+          controller: _scroll,
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           children: [
             SettingsGroupCard(
@@ -163,7 +231,8 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 760),
           child: ListView(
-            key: PageStorageKey('settings-category-${widget.title}'),
+            key: _listKey,
+            controller: _scroll,
             padding: featurePadding(context).add(
               EdgeInsets.only(
                 left: MediaQuery.paddingOf(context).left,
@@ -182,6 +251,23 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
   }
 
   Widget _buildItem(SettingsItem item) {
+    final row = _buildRow(item);
+    return Container(
+      key: _anchor.keyFor(item.title),
+      decoration: BoxDecoration(
+        color: item.title == _highlighted
+            ? Theme.of(context).colorScheme.primary.withValues(alpha: .14)
+            : null,
+        borderRadius: BorderRadius.circular(10),
+        border: item.title == _highlighted
+            ? Border.all(color: Theme.of(context).colorScheme.primary)
+            : null,
+      ),
+      child: row,
+    );
+  }
+
+  Widget _buildRow(SettingsItem item) {
     final rowBuilder = item.rowBuilder;
     if (rowBuilder != null) return rowBuilder(context);
     final trailing = item.trailingBuilder?.call(context) ?? item.trailing;
