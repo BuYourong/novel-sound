@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../../services/linux_platform.dart';
+import '../../../services/reader_auto_read_speed.dart';
 import '../../../services/reader_preferences.dart';
 import '../../app_ui/app_ui_scope.dart';
 import '../reader_tap_zone_sheet.dart';
@@ -488,7 +489,7 @@ class _ReaderMoreSettingsSheetState
     label: '自动翻页',
     child: ReaderSettingsChipRow(
       children: [
-        for (final seconds in const [3, 5, 10, 20, 30])
+        for (final seconds in readerAutoReadSpeedLevels)
           ReaderSettingsChip(
             key: ValueKey('reader-auto-turn-$seconds'),
             label: '$seconds秒',

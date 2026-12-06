@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../services/linux_platform.dart' show isLinuxDesktop;
+import '../services/reader_auto_read_speed.dart';
 import '../services/reader_device.dart';
 import '../services/reader_preferences.dart';
 import '../widgets/home/home_design.dart';
@@ -652,8 +653,8 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                 label: '自动翻页间隔',
                 value: _value.autoTurnSeconds,
                 suffix: '秒',
-                min: 3,
-                max: 60,
+                min: readerAutoReadSpeedLevels.last,
+                max: readerAutoReadSpeedLevels.first,
                 onChanged: (value) => _apply(
                   (preferences) => preferences.copyWith(autoTurnSeconds: value),
                 ),

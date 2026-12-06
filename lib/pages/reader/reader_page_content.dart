@@ -101,8 +101,20 @@ extension _ReaderPageContent on _ReaderPageState {
                 _marksScope!.consumeMarkTap = false;
                 return;
               }
-              if (_autoTurnTimer != null) {
-                _stopAutoTurn();
+              final position = details.localPosition;
+              final center =
+                  position.dx >= constraints.maxWidth / 3 &&
+                  position.dx <= constraints.maxWidth * 2 / 3 &&
+                  position.dy >= constraints.maxHeight / 3 &&
+                  position.dy <= constraints.maxHeight * 2 / 3;
+              if (_autoRead.isActive && center) {
+                if (_autoRead.isPaused) {
+                  _toggleAutoReadPaused();
+                } else {
+                  _pauseAutoTurn();
+                  _setControlsVisible(true);
+                  _loadReaderMenuData();
+                }
               } else if (_controlsVisible) {
                 _toggleControls();
               } else {
@@ -137,17 +149,24 @@ extension _ReaderPageContent on _ReaderPageState {
                               onPageChanged: _onPageChanged,
                               onBoundary: _pageBoundary,
                               onDragStart: _hideControlsOnDrag,
+                              autoReadProgress:
+                                  _autoRead.isActive && !einkModeNotifier.value
+                                  ? _autoReadProgress
+                                  : null,
+                              autoReadPageMode: _preferences.autoReadPageMode,
+                              autoReadNextPage:
+                                  _autoReadNextLayout?.pages.firstOrNull,
+                              autoReadNextSpec: _autoReadNextLayout?.spec,
+                              autoReadAccentColor: preset.accentColor,
                               // 墨水屏强制零动画翻页：动画帧在墨水屏上全是残影。
                               // turnStyle == none 时章节边界动画也随之跳过。
                               instantSwipe: einkEffectiveInstantSwipe(
                                 eink: einkModeNotifier.value,
                                 instantSwipeTurn: _preferences.instantSwipeTurn,
                               ),
-                              turnStyle: einkEffectiveTurnStyle(
-                                eink: einkModeNotifier.value,
-                                instantSwipeTurn: _preferences.instantSwipeTurn,
-                                pageTurnStyle: _preferences.pageTurnStyle,
-                              ),
+                              turnStyle: _preferences.instantSwipeTurn
+                                  ? ReaderPageTurnStyle.none
+                                  : _preferences.pageTurnStyle,
                               backgroundColor: _effectiveBackgroundColor,
                               bookmarkedPages: AppUiScope.isClassic(context)
                                   ? _bookmarkedPagesFor(layout)

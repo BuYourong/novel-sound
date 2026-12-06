@@ -577,6 +577,13 @@ extension _ReaderPageBuild on _ReaderPageState {
                     ),
                   ),
                 ),
+                if (_autoRead.isActive && !_controlsVisible)
+                  Positioned(
+                    left: 12,
+                    right: 12,
+                    bottom: 12 + windowPadding.bottom,
+                    child: _buildAutoReadBar(preset),
+                  ),
                 if (classic)
                   ReaderToast(
                     message: _readerToastMessage,
@@ -844,6 +851,7 @@ extension _ReaderPageBuild on _ReaderPageState {
     mainAxisSize: MainAxisSize.min,
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
+      if (_autoRead.isActive && _controlsVisible) _buildAutoReadBar(preset),
       Visibility(
         visible: !_settingsPreviewActive && !_progressPreviewActive,
         maintainSize: true,
@@ -900,8 +908,8 @@ extension _ReaderPageBuild on _ReaderPageState {
                       onSearch: _loading || !_progressReady
                           ? null
                           : _showFullSearch,
-                      onAutoTurn: () => _toggleAutoTurn(keepControls: true),
-                      autoTurnActive: _autoTurnTimer != null,
+                      onAutoTurn: _toggleAutoTurn,
+                      autoTurnActive: _autoRead.isActive,
                       onReplace: _showTextReplacement,
                       playback: playback,
                       onListen:
