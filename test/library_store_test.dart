@@ -669,6 +669,72 @@ void main() {
     },
   );
 
+  test('metadata backfill fills blanks without replacing progress', () async {
+    await store.init();
+    await store.addHistory({
+      'id': 'missing',
+      'kind': 'book',
+      'chapterId': 'chapter-1',
+      'episode': 18,
+      'time': 100,
+    });
+    await store.addHistory({
+      'id': 'titled',
+      'kind': 'book',
+      'title': '原书名',
+      'cover': '',
+      'episode': 3,
+      'time': 200,
+    });
+
+    await store.fillHistoryMetadata([
+      {
+        'id': 'missing',
+        'title': '补全书名',
+        'cover': 'https://example.com/new.jpg',
+        'author': '作者',
+        'episode': 999,
+        'time': 999999,
+      },
+      {
+        'id': 'titled',
+        'title': '不应覆盖的书名',
+        'cover': 'https://example.com/titled.jpg',
+        'author': '作者二',
+      },
+    ]);
+
+    final missing = await store.historyEntry('missing');
+    expect(missing?['title'], '补全书名');
+    expect(missing?['cover'], 'https://example.com/new.jpg');
+    expect(missing?['author'], '作者');
+    expect(missing?['episode'], 18);
+    expect(missing?['time'], 100);
+    final titled = await store.historyEntry('titled');
+    expect(titled?['title'], '原书名');
+    expect(titled?['cover'], 'https://example.com/titled.jpg');
+    expect(titled?['episode'], 3);
+  });
+
+  test(
+    'metadata backfill replaces placeholder titles with real names',
+    () async {
+      await store.init();
+      await store.addHistory({
+        'id': 'placeholder',
+        'kind': 'book',
+        'title': '未知作品',
+        'time': 100,
+      });
+
+      await store.fillHistoryMetadata([
+        {'id': 'placeholder', 'title': '真实书名'},
+      ]);
+
+      expect((await store.historyEntry('placeholder'))?['title'], '真实书名');
+    },
+  );
+
   test(
     'history trimming retains fifty distinct items despite legacy backups',
     () async {

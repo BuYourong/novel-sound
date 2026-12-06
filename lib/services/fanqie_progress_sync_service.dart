@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import '../models/book_detail.dart';
 import '../models/fanqie_cloud_progress.dart';
 import '../models/shelf_identity.dart';
 
@@ -10,8 +11,15 @@ abstract interface class FanqieCloudTransport {
 
 abstract interface class FanqieProgressHistory {
   Future<Map<String, dynamic>?> historyEntry(String id);
+  Future<List<Map<String, dynamic>>> historyEntries();
   Future<void> mergeCloudProgress(List<Map<String, dynamic>> records);
+  Future<void> fillHistoryMetadata(List<Map<String, dynamic>> records);
 }
+
+typedef FanqieShelfMetadataLoader =
+    Map<String, dynamic>? Function(String bookId);
+typedef FanqieBookMetadataLoader =
+    Future<Map<String, dynamic>> Function(String bookId);
 
 class FanqiePullResult {
   const FanqiePullResult({
@@ -36,17 +44,22 @@ class FanqieProgressSyncService {
   FanqieProgressSyncService({
     required this.cloud,
     required this.history,
+    this.shelfMetadata,
+    this.bookMetadataLoader,
     this.retryDelay = const Duration(seconds: 20),
     this.reportInterval = const Duration(seconds: 30),
   });
 
   final FanqieCloudTransport cloud;
   final FanqieProgressHistory history;
+  final FanqieShelfMetadataLoader? shelfMetadata;
+  final FanqieBookMetadataLoader? bookMetadataLoader;
   final Duration retryDelay;
   final Duration reportInterval;
   final Map<String, Map<String, dynamic>> _pending = {};
   final Map<String, _LastReport> _lastSent = {};
   final Map<String, String> _lastSentSignature = {};
+  final Set<String> _requestedMetadata = {};
   bool _pulling = false;
   bool _retrying = false;
   DateTime? _lastFailureAt;
@@ -72,13 +85,111 @@ class FanqieProgressSyncService {
         )) {
           continue;
         }
-        records.add(progress.toHistoryRecord());
+        records.add(
+          _withDisplayMetadata(progress.toHistoryRecord(), local: local),
+        );
       }
+      await _fillDisplayMetadata(records);
       if (records.isNotEmpty) await history.mergeCloudProgress(records);
+      await _backfillHistoryMetadata();
       return FanqiePullResult(total: list.length, merged: records.length);
     } finally {
       _pulling = false;
     }
+  }
+
+  /// Fills only absent display fields. Shelf metadata is free and immediate;
+  /// detail requests are limited to the books that still need an identity.
+  Future<void> _fillDisplayMetadata(List<Map<String, dynamic>> records) async {
+    final missing = <Map<String, dynamic>>[];
+    for (final record in records) {
+      final bookId = record['id'].toString();
+      final shelf = shelfMetadata?.call(bookId);
+      _withDisplayMetadata(record, local: shelf);
+      if (_needsBookDetail(record) && !_requestedMetadata.contains(bookId)) {
+        missing.add(record);
+      }
+    }
+    if (missing.isEmpty || bookMetadataLoader == null) return;
+    var next = 0;
+    Future<void> worker() async {
+      while (true) {
+        final index = next++;
+        if (index >= missing.length) return;
+        final record = missing[index];
+        _requestedMetadata.add(record['id'].toString());
+        try {
+          final payload = await bookMetadataLoader!(record['id'].toString());
+          final detail = BookDetail.fromPayload(payload);
+          _withDisplayMetadata(
+            record,
+            local: {
+              'title': detail.title,
+              'cover': detail.cover,
+              'author': detail.author.name,
+            },
+            replacePlaceholder: true,
+          );
+        } catch (_) {
+          // Progress is still useful without metadata; retry after restart.
+        }
+      }
+    }
+
+    await Future.wait([
+      for (var i = 0; i < 4 && i < missing.length; i++) worker(),
+    ]);
+  }
+
+  static bool _needsBookDetail(Map<String, dynamic> record) =>
+      _missingTitle(record['title']) || _displayValue(record['cover']).isEmpty;
+
+  static bool _missingTitle(dynamic value) {
+    final title = _displayValue(value);
+    return title.isEmpty || const {'未知', '未知作品', '未知书籍'}.contains(title);
+  }
+
+  static String _displayValue(dynamic value) => value?.toString().trim() ?? '';
+
+  /// Repair cloud-created skeletons without touching their reading positions.
+  /// A small batch per pull bounds startup traffic for a large imported shelf.
+  Future<void> _backfillHistoryMetadata() async {
+    if (bookMetadataLoader == null) return;
+    final candidates = (await history.historyEntries())
+        .where((entry) {
+          if (entry['kind']?.toString() != 'book') return false;
+          if (ShelfIdentity.normalizeSource(
+                entry['source']?.toString() ?? ShelfIdentity.fanqie,
+              ) !=
+              ShelfIdentity.fanqie) {
+            return false;
+          }
+          if (entry['chapterId']?.toString().trim().isEmpty ?? true) {
+            return false;
+          }
+          if (!_needsBookDetail(entry)) return false;
+          return !_requestedMetadata.contains(entry['id'].toString());
+        })
+        .take(20)
+        .map(Map<String, dynamic>.from)
+        .toList();
+    if (candidates.isEmpty) return;
+    final missingFields = <String, List<String>>{
+      for (final entry in candidates)
+        entry['id'].toString(): [
+          for (final field in const ['title', 'cover', 'author'])
+            if (_displayValue(entry[field]).isEmpty) field,
+        ],
+    };
+    await _fillDisplayMetadata(candidates);
+    final resolved = <Map<String, dynamic>>[];
+    for (final entry in candidates) {
+      final added = missingFields[entry['id'].toString()]!.any(
+        (field) => _displayValue(entry[field]).isNotEmpty,
+      );
+      if (added) resolved.add(entry);
+    }
+    if (resolved.isNotEmpty) await history.fillHistoryMetadata(resolved);
   }
 
   Future<void> reportLocalProgress(
@@ -157,6 +268,31 @@ class FanqieProgressSyncService {
       _retrying = false;
     }
   }
+}
+
+/// Cloud progress contains only playback anchors. Keep display metadata from
+/// the local record so a newer cloud chapter does not erase the book identity.
+Map<String, dynamic> _withDisplayMetadata(
+  Map<String, dynamic> record, {
+  Map<String, dynamic>? local,
+  bool replacePlaceholder = false,
+}) {
+  for (final field in const ['title', 'cover', 'author']) {
+    final current = record[field];
+    final missing = field == 'title' && replacePlaceholder
+        ? FanqieProgressSyncService._missingTitle(current)
+        : current == null || '$current'.trim().isEmpty;
+    final value = local?[field];
+    if (missing && value is String && value.trim().isNotEmpty) {
+      if (field == 'title' &&
+          replacePlaceholder &&
+          {'未知', '未知作品', '未知书籍'}.contains(value.trim())) {
+        continue;
+      }
+      record[field] = value;
+    }
+  }
+  return record;
 }
 
 class _LastReport {

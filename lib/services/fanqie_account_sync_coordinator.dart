@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 
 import '../models/fanqie_cloud_progress.dart';
+import '../models/shelf_identity.dart';
 import 'api_client.dart';
 import 'app_log.dart';
 import 'fanqie_account_session.dart';
@@ -10,6 +11,7 @@ import 'fanqie_library_import_service.dart';
 import 'fanqie_progress_sync_service.dart';
 import 'library_store.dart';
 import 'platform_channel.dart';
+import 'shelf_store.dart';
 
 enum FanqieSyncAvailability { unsupported, signedOut, ready }
 
@@ -30,6 +32,8 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
       _progress = FanqieProgressSyncService(
         cloud: _ApiCloud(this),
         history: LibraryStore.instance,
+        shelfMetadata: _shelfMetadata,
+        bookMetadataLoader: _api.fanqieBookMetadata,
       );
     }
     _session.addListener(notifyListeners);
@@ -312,6 +316,20 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
       rethrow;
     }
   }
+}
+
+Map<String, dynamic>? _shelfMetadata(String bookId) {
+  if (!ShelfStore.instance.isReady) return null;
+  for (final record in ShelfStore.instance.records()) {
+    final item = record.item;
+    if (item.kind != 'book' ||
+        item.id != bookId ||
+        item.source != ShelfIdentity.fanqie) {
+      continue;
+    }
+    return {'title': item.title, 'cover': item.cover, 'author': item.author};
+  }
+  return null;
 }
 
 class _ApiCloud implements FanqieCloudTransport {

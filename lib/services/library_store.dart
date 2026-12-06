@@ -575,6 +575,43 @@ class LibraryStore implements ReaderStore, FanqieProgressHistory {
       mergeFanqie(records);
 
   @override
+  Future<List<Map<String, dynamic>>> historyEntries() async =>
+      historySnapshot();
+
+  /// Fills missing display metadata after cloud sync. Unlike a full merge,
+  /// this must never advance or replace the local reading position.
+  @override
+  Future<void> fillHistoryMetadata(List<Map<String, dynamic>> records) {
+    return _serialize(() async {
+      for (final incoming in records) {
+        // Snapshot records carry the physical box key in id; deriving it from
+        // contentId could target the legacy/unscoped duplicate instead.
+        final key = incoming['id']?.toString() ?? '';
+        if (key.isEmpty) continue;
+        final current = _historyRecord(_histBox.get(key), id: key);
+        if (current == null) continue;
+        var changed = false;
+        for (final field in const ['title', 'cover', 'author']) {
+          final oldValue = current[field]?.toString().trim() ?? '';
+          final newValue = incoming[field]?.toString().trim() ?? '';
+          final replacePlaceholder =
+              field == 'title' &&
+              const {'未知', '未知作品', '未知书籍'}.contains(oldValue) &&
+              !const {'未知', '未知作品', '未知书籍'}.contains(newValue);
+          if ((oldValue.isNotEmpty && !replacePlaceholder) ||
+              newValue.isEmpty) {
+            continue;
+          }
+          current[field] = incoming[field];
+          changed = true;
+        }
+        if (changed) await _histBox.put(key, current);
+      }
+      await _histBox.flush();
+    });
+  }
+
+  @override
   Future<Map<String, dynamic>?> historyEntry(String id) async {
     final entry = _histBox.get(id);
     return _historyRecord(entry, id: id);
