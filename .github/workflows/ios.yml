@@ -1,0 +1,88 @@
+name: iOS unsigned IPA
+on:
+  workflow_call:
+    inputs:
+      source_sha:
+        description: 'Exact release commit selected by release.yml'
+        required: true
+        type: string
+  workflow_dispatch:
+  push:
+    branches: [master]
+    paths: &ios_paths
+      - 'lib/**'
+      - 'ios/**'
+      - 'assets/**'
+      - 'third_party/**'
+      - 'prebuilt/core/**'
+      - 'pubspec.*'
+      - 'scripts/*ios*'
+      - 'scripts/prepare_core.cjs'
+      - '.github/workflows/ios.yml'
+  pull_request:
+    paths: *ios_paths
+permissions:
+  contents: read
+concurrency:
+  # Keep each release build independent of PR/push checks and other releases.
+  group: ios-${{ github.workflow }}-${{ inputs.source_sha && github.run_id || github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    name: Build unsigned IPA and launch iOS simulator
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      - name: Verify Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+      - name: Resolve locked dependencies
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+      - name: Build device IPA and simulator App
+        run: |
+          set -o pipefail
+          mkdir -p build/validation/ios
+          bash scripts/build_ios.sh 2>&1 | tee build/validation/ios/build.log
+      - name: Install and launch the actual App in an existing iOS simulator
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          python3 scripts/smoke_ios_launch.py 2>&1 | tee build/validation/ios/smoke.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        id: ipa
+        with:
+          name: fqapp-ios-unsigned
+          path: |
+            dist/*.ipa
+            dist/*.ipa.sha256
+          if-no-files-found: error
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ios-validation
+          path: |
+            build/validation/ios/
+            ios/Podfile.lock
+          if-no-files-found: ignore
+      - name: Write validation summary
+        env:
+          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+        run: |
+          printf '[未签名 IPA artifact](%s)\n\n' "$IPA_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf '真机仅编译与链接通过，运行验证为模拟器。未验证真机签名、安装和业务交互。\n' >> "$GITHUB_STEP_SUMMARY"
+          cat build/validation/ios/validation.json >> "$GITHUB_STEP_SUMMARY"

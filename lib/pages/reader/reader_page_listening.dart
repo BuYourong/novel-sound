@@ -12,12 +12,13 @@ extension _ReaderPageListening on _ReaderPageState {
   /// [readAheadMs] 取句，净滞后约 130ms。
   static const int crossCueHoldMs = 200;
 
-  void _toggleAutoTurn() {
+  void _toggleAutoTurn({bool keepControls = false}) {
     if (_autoTurnTimer != null) {
       _stopAutoTurn();
       return;
     }
-    _setControlsVisible(false);
+    _autoTurnKeepsControls = keepControls;
+    if (!keepControls) _setControlsVisible(false);
     _autoTurnTimer = Timer.periodic(
       Duration(seconds: _preferences.autoTurnSeconds),
       (_) => _autoTurnStep(),
@@ -28,6 +29,7 @@ extension _ReaderPageListening on _ReaderPageState {
   void _stopAutoTurn() {
     _autoTurnTimer?.cancel();
     _autoTurnTimer = null;
+    _autoTurnKeepsControls = false;
     if (mounted) _setState(() {});
   }
 
@@ -209,6 +211,7 @@ extension _ReaderPageListening on _ReaderPageState {
 
   void _autoTurnStep() {
     if (!mounted) return _stopAutoTurn();
+    if (_controlsVisible) return;
     if (_loading || !_progressReady || _changingChapter) return;
     if (_index == widget.chapters.length - 1) {
       final atEnd = _paged

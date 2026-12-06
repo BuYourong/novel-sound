@@ -91,6 +91,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
   /// seconds; any tap or drag stops it. See
   /// .agents/notes/implemented/feature/2026-09-11-reader-paragraph-bubble.md
   Timer? _autoTurnTimer;
+  bool _autoTurnKeepsControls = false;
 
   /// 听书跟随翻页: the audio page is narrating this chapter, so land on the
   /// page holding the estimated playback position. Instant jumps — the
