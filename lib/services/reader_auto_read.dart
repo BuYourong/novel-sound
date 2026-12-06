@@ -144,18 +144,21 @@ class ReaderAutoReadEngine extends ChangeNotifier {
   bool get isRunning => _active && !_paused;
 
   /// Starts a new cycle, or resumes when currently paused.
-  void start() {
+  ///
+  /// [paused] lets a host arm automatic reading while its controls or a
+  /// settings route still own the foreground.
+  void start({bool paused = false}) {
     _throwIfDisposed();
     if (_active) {
-      if (_paused) resume();
+      if (_paused && !paused) resume();
       return;
     }
 
     _generation++;
     _active = true;
-    _paused = false;
+    _paused = paused;
     _resetCycle();
-    _startScheduling();
+    if (!_paused) _startScheduling();
     notifyListeners();
   }
 
@@ -214,13 +217,14 @@ class ReaderAutoReadEngine extends ChangeNotifier {
   }
 
   void _onTick(Duration elapsed) {
-    if (_disposed || !isRunning || _eink || _dispatching) return;
+    if (_disposed || !isRunning || _eink) return;
 
     if (!_readCanAdvance()) {
       // Time spent waiting for the reader or a page load is discarded.
       _lastTickElapsed = elapsed;
       return;
     }
+    if (_dispatching) return;
 
     if (_pendingPixels == 0) {
       final delta = elapsed - _lastTickElapsed;
@@ -261,9 +265,9 @@ class ReaderAutoReadEngine extends ChangeNotifier {
     if (_disposed) return;
 
     final isCurrent = generation == _generation && isRunning && !_eink;
-    if (shouldContinue &&
-        generation == _generation &&
-        _pendingPixels == pixels) {
+    if (shouldContinue && _pendingPixels == pixels) {
+      // A pause changes the generation but preserves its pixel batch. Once the
+      // host consumed that batch, resuming must not dispatch the same pixels.
       _pendingPixels = 0;
     }
     if (error != null) {

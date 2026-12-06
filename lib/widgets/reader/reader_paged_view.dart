@@ -90,6 +90,13 @@ class ReaderPagedView extends StatefulWidget {
   /// Seam color for [ReaderAutoReadPageMode.cover]. Null follows the theme.
   final Color? autoReadAccentColor;
 
+  /// Paints the complete text-free page background under auto-read previews.
+  ///
+  /// The returned widget must fill its constraints and include the normal base
+  /// color, custom image/overlay, and any texture. Preview text is painted
+  /// transparently above it, so an opaque result also masks the outgoing page.
+  final WidgetBuilder? autoReadBackgroundBuilder;
+
   /// 滑动直翻：开启后 PageView 不跟随手指（无翻页过渡预览/动画），改为检测
   /// 水平滑动越过阈值时直接翻页（见 [_wrapSwipe]）。仅分页模式有意义。
   final bool instantSwipe;
@@ -127,6 +134,7 @@ class ReaderPagedView extends StatefulWidget {
     this.autoReadNextPage,
     this.autoReadNextSpec,
     this.autoReadAccentColor,
+    this.autoReadBackgroundBuilder,
     this.instantSwipe = false,
     required this.backgroundColor,
     this.bookmarkedPages = const {},
@@ -1069,6 +1077,11 @@ class ReaderPagedViewState extends State<ReaderPagedView>
   Widget _buildAutoReadPreview(Widget current) {
     final progress = _einkMode ? null : widget.autoReadProgress;
     final next = progress == null ? null : _buildAutoReadNextSurface();
+    final background =
+        progress != null &&
+            widget.autoReadPageMode == ReaderAutoReadPageMode.scroll
+        ? _buildAutoReadBackground()
+        : null;
     return _AutoReadPreview(
       progress: progress,
       mode: widget.autoReadPageMode,
@@ -1078,6 +1091,7 @@ class ReaderPagedViewState extends State<ReaderPagedView>
       next: next == null
           ? const SizedBox.shrink()
           : RepaintBoundary(child: next),
+      background: background,
       showNext: next != null,
     );
   }
@@ -1087,22 +1101,64 @@ class ReaderPagedViewState extends State<ReaderPagedView>
     final current = widget.pageIndex;
     if (current >= 0 && current + 1 < pages.length) {
       final nextIndex = current + 1;
-      return _buildTurnPage(
-        pages[nextIndex],
-        widget.layout.spec,
-        bookmarked: widget.bookmarkedPages.contains(nextIndex),
+      return _buildAutoReadPageSurface(
+        _buildPageForeground(
+          pages[nextIndex],
+          widget.layout.spec,
+          bookmarked: widget.bookmarkedPages.contains(nextIndex),
+        ),
       );
     }
     if (!widget.hasNextChapter && widget.endPage != null) {
-      return ColoredBox(color: widget.backgroundColor, child: widget.endPage!);
+      return _buildAutoReadPageSurface(widget.endPage!);
     }
     final nextPage = widget.autoReadNextPage;
     final nextSpec = widget.autoReadNextSpec;
     if (nextPage != null && nextSpec != null) {
-      return _buildTurnPage(nextPage, nextSpec, bookmarked: false);
+      return _buildAutoReadPageSurface(
+        _buildPageForeground(nextPage, nextSpec, bookmarked: false),
+      );
     }
     return null;
   }
+
+  Widget _buildAutoReadBackground() {
+    final backgroundBuilder = widget.autoReadBackgroundBuilder;
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(child: ColoredBox(color: widget.backgroundColor)),
+        if (backgroundBuilder != null)
+          Positioned.fill(
+            child: IgnorePointer(child: backgroundBuilder(context)),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildAutoReadPageSurface(Widget content) => Stack(
+    fit: StackFit.expand,
+    children: [
+      Positioned.fill(child: _buildAutoReadBackground()),
+      Positioned.fill(child: content),
+    ],
+  );
+
+  Widget _buildPageForeground(
+    ReaderTextPage page,
+    ReaderLayoutSpec spec, {
+    required bool bookmarked,
+    Color? bookmarkColor,
+  }) => _withBookmark(
+    ReaderPageContent(
+      page: page,
+      spec: spec,
+      imageProviderFactory: widget.imageProviderFactory,
+    ),
+    bookmarked: bookmarked,
+    color: bookmarkColor,
+    textInset: spec.horizontalPadding,
+  );
 
   /// 章节内卷页的覆盖层：去页卷到目标页上。
   Widget _buildCurlOverlay() {
@@ -1335,15 +1391,11 @@ class ReaderPagedViewState extends State<ReaderPagedView>
     Color? bookmarkColor,
   }) => ColoredBox(
     color: widget.backgroundColor,
-    child: _withBookmark(
-      ReaderPageContent(
-        page: page,
-        spec: spec,
-        imageProviderFactory: widget.imageProviderFactory,
-      ),
+    child: _buildPageForeground(
+      page,
+      spec,
       bookmarked: bookmarked,
-      color: bookmarkColor,
-      textInset: spec.horizontalPadding,
+      bookmarkColor: bookmarkColor,
     ),
   );
 }
@@ -1354,6 +1406,7 @@ class _AutoReadPreview extends StatelessWidget {
   final Color accentColor;
   final Widget current;
   final Widget next;
+  final Widget? background;
   final bool showNext;
 
   const _AutoReadPreview({
@@ -1362,6 +1415,7 @@ class _AutoReadPreview extends StatelessWidget {
     required this.accentColor,
     required this.current,
     required this.next,
+    required this.background,
     required this.showNext,
   });
 
@@ -1388,7 +1442,15 @@ class _AutoReadPreview extends StatelessWidget {
               Positioned.fill(
                 child: Transform.translate(
                   offset: Offset(0, -pixels),
-                  child: current,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      Positioned.fill(
+                        child: background ?? const SizedBox.expand(),
+                      ),
+                      Positioned.fill(child: current!),
+                    ],
+                  ),
                 ),
               ),
               if (active)

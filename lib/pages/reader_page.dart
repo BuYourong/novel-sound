@@ -243,13 +243,17 @@ class _ReaderPageState extends State<ReaderPage>
   @visibleForTesting
   Color get debugEffectiveBackgroundColor => _effectiveBackgroundColor;
 
+  bool _autoReadDisposed = false;
+  late final VoidCallback _autoReadChangedListener = _onAutoReadChanged;
+  late final VoidCallback _autoReadEinkListener = _onAutoReadEinkChanged;
+
   late final ReaderAutoReadEngine _autoRead = ReaderAutoReadEngine(
     vsync: this,
-    viewportHeight: () => _chapterLayout?.spec.viewport.height ?? 0,
+    viewportHeight: _autoReadViewportHeight,
     canAdvance: _canAutoReadAdvance,
     onAdvance: _advanceAutoRead,
     onDiscretePage: _autoReadDiscretePage,
-  )..addListener(_onAutoReadChanged);
+  )..addListener(_autoReadChangedListener);
 
   Future<void> _onReplacementChanged() async {
     if (!mounted || _loading || _error != null) return;
@@ -390,7 +394,7 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void initState() {
     super.initState();
-    einkModeNotifier.addListener(_onAutoReadEinkChanged);
+    einkModeNotifier.addListener(_autoReadEinkListener);
     DramaFeaturePreferences.instance.enabled.addListener(_onDramaChanged);
     _chrome = AnimationController(
       vsync: this,
@@ -529,6 +533,9 @@ class _ReaderPageState extends State<ReaderPage>
 
   @override
   void dispose() {
+    _autoReadDisposed = true;
+    einkModeNotifier.removeListener(_autoReadEinkListener);
+    _autoRead.removeListener(_autoReadChangedListener);
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);
     if (isWindowsDesktop) {
       DesktopShellState.clearReaderChrome(_desktopShellOwner);
@@ -563,8 +570,6 @@ class _ReaderPageState extends State<ReaderPage>
     ++_replacementGeneration;
     _unregisterFairMemoryFlush?.call();
     _unregisterFairMemoryFlush = null;
-    einkModeNotifier.removeListener(_onAutoReadEinkChanged);
-    _autoRead.removeListener(_onAutoReadChanged);
     _autoRead.dispose();
     _autoReadProgress.dispose();
     WidgetsBinding.instance.removeObserver(this);

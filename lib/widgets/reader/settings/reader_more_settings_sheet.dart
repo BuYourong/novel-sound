@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../../services/linux_platform.dart';
-import '../../../services/reader_auto_read_speed.dart';
 import '../../../services/reader_preferences.dart';
 import '../../app_ui/app_ui_scope.dart';
 import '../reader_tap_zone_sheet.dart';
@@ -195,7 +194,6 @@ class _ReaderMoreSettingsSheetState
           value: value.continuousReading,
           onChanged: (on) => _apply((p) => p.copyWith(continuousReading: on)),
         ),
-        _autoTurnSecondsRow(),
         ReaderSettingsSwitchRow(
           label: '无动画翻页',
           value: _noAnimation,
@@ -484,22 +482,6 @@ class _ReaderMoreSettingsSheetState
       ],
     );
   }
-
-  Widget _autoTurnSecondsRow() => ReaderSettingsRow(
-    label: '自动翻页',
-    child: ReaderSettingsChipRow(
-      children: [
-        for (final seconds in readerAutoReadSpeedLevels)
-          ReaderSettingsChip(
-            key: ValueKey('reader-auto-turn-$seconds'),
-            label: '$seconds秒',
-            selected: value.autoTurnSeconds == seconds,
-            onTap: () =>
-                _apply((current) => current.copyWith(autoTurnSeconds: seconds)),
-          ),
-      ],
-    ),
-  );
 
   Widget _columnModeRow() => ReaderSettingsRow(
     label: '页面分栏',

@@ -478,7 +478,10 @@ extension _ReaderPagePreferences on _ReaderPageState {
         onBrightnessEnd: () => unawaited(_savePreferences()),
         onFollowSystem: _followSystemBrightness,
         autoTurnActive: _autoRead.isActive,
-        onAutoTurn: _toggleAutoTurn,
+        onRoute: _trackAutoReadPanelRoute,
+        onAutoTurn: _autoRead.isActive
+            ? () => _setControlsVisible(false)
+            : _toggleAutoTurn,
         einkOverride: einkModeNotifier.value,
         oledOverride: oledActive(),
         onTextReplacement: _showTextReplacement,

@@ -1,18 +1,30 @@
 part of '../reader_page.dart';
 
 extension _ReaderPageAutoRead on _ReaderPageState {
-  void _toggleAutoTurn() {
+  void _trackAutoReadPanelRoute(TransitionRoute<dynamic> route) {
+    if (!_autoReadPanelRoutes.add(route)) return;
+    // A route becomes current before the sheet finishes its reverse animation.
+    // Keep the bar hidden until that sheet's overlay entries are removed.
+    unawaited(
+      route.completed.then((_) {
+        if (!mounted || _autoReadDisposed) return;
+        _setState(() => _autoReadPanelRoutes.remove(route));
+      }),
+    );
+  }
+
+  void _toggleAutoTurn({bool keepControls = false}) {
     if (_autoRead.isActive) {
       _stopAutoTurn();
       return;
     }
     _closeSelectionBar(clearSelection: true);
     _clearLocationHighlight();
-    _setControlsVisible(false);
+    if (!keepControls) _setControlsVisible(false);
     _resetAutoRead();
     _autoRead.secondsPerPage = _preferences.autoTurnSeconds;
     _autoRead.eink = einkModeNotifier.value;
-    _autoRead.start();
+    _autoRead.start(paused: keepControls);
   }
 
   void _stopAutoTurn() {
@@ -34,14 +46,16 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   }
 
   void _onAutoReadChanged() {
+    if (!mounted || _autoReadDisposed) return;
     if (!_autoRead.isActive) _autoReadProgress.value = 0;
-    if (mounted) _setState(() {});
+    _setState(() {});
   }
 
   void _onAutoReadEinkChanged() {
+    if (!mounted || _autoReadDisposed) return;
     _resetAutoRead();
     _autoRead.eink = einkModeNotifier.value;
-    if (mounted) _setState(() {});
+    _setState(() {});
   }
 
   void _resetAutoRead() {
@@ -100,6 +114,14 @@ extension _ReaderPageAutoRead on _ReaderPageState {
     }
     _prepareAutoReadNextPage(layout.spec);
     return false;
+  }
+
+  double _autoReadViewportHeight() {
+    if (_paged) return _chapterLayout?.spec.viewport.height ?? 0;
+    if (_scrollController.hasClients) {
+      return _scrollController.position.viewportDimension;
+    }
+    return _chapterLayout?.spec.viewport.height ?? 0;
   }
 
   void _prepareAutoReadNextPage(ReaderLayoutSpec spec) {

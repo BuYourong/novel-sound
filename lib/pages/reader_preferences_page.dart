@@ -649,16 +649,7 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
                   ),
                 ),
               ),
-              _stepperRow(
-                label: '自动翻页间隔',
-                value: _value.autoTurnSeconds,
-                suffix: '秒',
-                min: readerAutoReadSpeedLevels.last,
-                max: readerAutoReadSpeedLevels.first,
-                onChanged: (value) => _apply(
-                  (preferences) => preferences.copyWith(autoTurnSeconds: value),
-                ),
-              ),
+              _autoTurnSpeedRow(),
               _switchRow(
                 '音量键翻页',
                 _value.volumeKeyTurn,
@@ -1003,6 +994,23 @@ class _ReaderPreferencesPageState extends State<ReaderPreferencesPage>
           value: value,
           onChanged: onChanged,
         );
+
+  Widget _autoTurnSpeedRow() => ReaderSettingsRow(
+    label: '自动翻页间隔',
+    child: ReaderSettingsChipRow(
+      children: [
+        for (final seconds in readerAutoReadSpeedLevels)
+          ReaderSettingsChip(
+            key: ValueKey('reader-pref-auto-turn-$seconds'),
+            label: '$seconds秒',
+            selected: _value.autoTurnSeconds == seconds,
+            onTap: () => _apply(
+              (preferences) => preferences.copyWith(autoTurnSeconds: seconds),
+            ),
+          ),
+      ],
+    ),
+  );
 
   Widget _sliderRow({
     required String label,

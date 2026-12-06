@@ -87,6 +87,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
   DateTime? _readerTonesAttempt;
 
   final _autoReadProgress = ValueNotifier<double>(0);
+  final _autoReadPanelRoutes = <TransitionRoute<dynamic>>{};
   bool _autoReadCommitting = false;
   int _autoReadRevision = 0;
   int? _autoReadNextIndex;
