@@ -31,11 +31,11 @@ import '../services/app_theme.dart';
 import '../services/app_theme_style.dart';
 import '../services/app_style_tokens.dart';
 import '../services/audio_preferences.dart';
+import '../services/platform_capabilities.dart';
 import '../models/audio_extra.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/desktop_platform.dart';
 import '../services/linux_platform.dart' show isLinuxDesktop;
-import '../services/native_player.dart';
 import '../services/player_layout_preferences.dart';
 import '../services/player_preferences.dart';
 import '../services/book_open_preferences.dart';
@@ -189,21 +189,24 @@ class _SettingsPageState extends State<SettingsPage> {
       SettingsCategory(
         icon: SettingsCategoryIcons.listening,
         title: '听书',
-        subtitle: '默认音色、默认倍速、后台播放与系统朗读',
+        subtitle: supportsSystemTts ? '默认音色、默认倍速、后台播放与系统朗读' : '默认音色、默认倍速与后台播放',
         items: [
           _defaultVoiceItem(),
           _defaultRateItem(),
           _backgroundAudioItem(),
           if (!isMediaDesktop) _audioRateEngineItem(),
-          SettingsItem(
-            icon: CupertinoIcons.mic,
-            title: '系统朗读',
-            subtitle: '选择 TTS 引擎与语速，支持本地书',
-            onTap: (context, _) => Navigator.push(
-              context,
-              MaterialPageRoute(builder: (_) => const SystemTtsSettingsPage()),
+          if (supportsSystemTts)
+            SettingsItem(
+              icon: CupertinoIcons.mic,
+              title: '系统朗读',
+              subtitle: '选择 TTS 引擎与语速，支持本地书',
+              onTap: (context, _) => Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => const SystemTtsSettingsPage(),
+                ),
+              ),
             ),
-          ),
         ],
       ),
       if (!isLinuxDesktop && DramaFeaturePreferences.visible)
@@ -213,7 +216,6 @@ class _SettingsPageState extends State<SettingsPage> {
           subtitle: '播放',
           items: [
             _muteWhenColdStartItem(),
-            if (!isMediaDesktop) _floatingWindowItem(),
             if (!isMediaDesktop) _videoDecoderItem(),
           ],
         ),
@@ -735,44 +737,6 @@ class _SettingsPageState extends State<SettingsPage> {
   }
 
   // ── 阅读 ──────────────────────────────────────────────────────────────
-
-  /// issue #19 第 3 条：点书跳过详情页，直接按上次进度进阅读器（小说/漫画）。
-  /// 切后台悬浮窗播放（#24，默认关）：开启且已授予悬浮窗权限时，切到
-  /// 后台或锁屏用悬浮小窗继续播；关闭则切后台暂停（现有行为）。
-  /// 开启时若无权限，先打开系统设置让用户授予，授予后回来再点一次。
-  SettingsItem _floatingWindowItem() => SettingsItem(
-    icon: CupertinoIcons.rectangle_on_rectangle,
-    title: '切后台悬浮窗播放',
-    rowBuilder: (context) => ValueListenableBuilder<bool>(
-      valueListenable: PlayerPreferences.floatingWindow,
-      builder: (context, value, _) => SettingsToggleRow(
-        icon: CupertinoIcons.rectangle_on_rectangle,
-        title: '切后台悬浮窗播放',
-        description: '切到后台或锁屏时用悬浮小窗继续播放，需要悬浮窗权限',
-        value: value,
-        // 系统授权页期间不能先把开关画成「开」；授权回来后才跟随偏好翻转。
-        optimistic: false,
-        onChanged: (enabled) => _setFloatingWindow(context, enabled),
-      ),
-    ),
-  );
-
-  Future<void> _setFloatingWindow(BuildContext context, bool enabled) async {
-    if (!enabled) {
-      await PlayerPreferences.setFloatingWindow(false);
-      return;
-    }
-    if (await NativePlayer.canDrawOverlays()) {
-      await PlayerPreferences.setFloatingWindow(true);
-      return;
-    }
-    await NativePlayer.requestOverlayPermission();
-    if (context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请在系统设置中允许“显示在其他应用的上层”，然后回来再开启')),
-      );
-    }
-  }
 
   /// 默认关＝现有行为（先进详情页）。听书/短剧与加载失败时仍停留在详情页。
   ///

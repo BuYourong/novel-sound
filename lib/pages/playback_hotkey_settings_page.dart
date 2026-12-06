@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import '../services/boss_key_service.dart';
 import '../services/playback_hotkey_preferences.dart';
 import '../services/playback_hotkey_service.dart';
+import '../services/platform_capabilities.dart';
 import '../widgets/settings/desktop_hotkey_recorder.dart';
 import '../widgets/settings/settings_archive_rows.dart';
 import 'settings_category_page.dart';
@@ -64,7 +65,9 @@ class _PlaybackHotkeySettingsPageState
               key: const ValueKey('settings-playback-hotkey-toggle'),
               icon: CupertinoIcons.playpause,
               title: '启用全局播放/暂停',
-              description: '在其他应用或窗口失焦时，切换最近播放的听书、系统朗读或视频；没有播放会话时不执行操作',
+              description: supportsSystemTts
+                  ? '在其他应用或窗口失焦时，切换最近播放的听书、系统朗读或视频；没有播放会话时不执行操作'
+                  : '在其他应用或窗口失焦时，切换最近播放的听书或视频；没有播放会话时不执行操作',
               value: prefs.enabled.value,
               optimistic: false,
               onChanged: _busy

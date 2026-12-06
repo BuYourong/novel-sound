@@ -69,6 +69,8 @@ jobs:
           test/proxy_startup_recovery_test.dart
           test/boss_key_test.dart test/settings_audio_rate_engine_test.dart
           test/audio_listening_boundaries_test.dart test/native_player_test.dart
+          test/audio_preferences_test.dart test/system_tts_test.dart
+          test/system_tts_settings_visual_test.dart test/reader_listen_capsule_test.dart
       - name: Restore matching release binaries
         id: bundle-cache
         uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
@@ -128,9 +130,29 @@ jobs:
           foreach ($file in @('fqapp.exe','fqapi_core.dll','libmpv-2.dll','data/app.so')) {
             if (-not (Test-Path "$src/$file")) { throw "Missing $file" }
           }
+          $plugins = Get-Content .flutter-plugins-dependencies -Raw | ConvertFrom-Json
+          if ($plugins.plugins.windows.name -contains 'flutter_tts') {
+            throw 'Windows still discovers flutter_tts'
+          }
+          if (Select-String -LiteralPath 'windows/flutter/generated_plugin_registrant.cc','windows/flutter/generated_plugins.cmake' -Pattern 'flutter_tts|FlutterTtsPlugin') {
+            throw 'Windows still registers or links flutter_tts'
+          }
+          if (Get-ChildItem -LiteralPath $src -Recurse -File -Filter flutter_tts_plugin.dll) {
+            throw 'Windows bundle contains flutter_tts_plugin.dll'
+          }
           Copy-Item LICENSE "$src/LICENSE.txt"
           Copy-Item WINDOWS.md "$src/使用说明.md"
           Compress-Archive -Path "$src/*" -DestinationPath 'fqapp-windows-x64-preview.zip'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $zip = [IO.Compression.ZipFile]::OpenRead((Resolve-Path 'fqapp-windows-x64-preview.zip'))
+          try {
+            if ($zip.Entries | Where-Object { $_.Name -ieq 'flutter_tts_plugin.dll' }) {
+              throw 'Portable ZIP contains flutter_tts_plugin.dll'
+            }
+            Write-Output 'Verified: Windows registration, CMake, release directory and portable ZIP exclude flutter_tts.'
+          } finally {
+            $zip.Dispose()
+          }
           Get-FileHash fqapp-windows-x64-preview.zip -Algorithm SHA256 | Format-List
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

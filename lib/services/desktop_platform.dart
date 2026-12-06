@@ -25,6 +25,7 @@ import '../widgets/desktop_login.dart';
 import 'desktop_media.dart';
 import 'app_log.dart';
 import 'platform_channel.dart';
+import 'platform_capabilities.dart';
 import 'linux_platform.dart';
 
 bool get isMediaDesktop =>
@@ -35,6 +36,9 @@ bool get isMediaDesktop =>
 
 bool get isMacOSDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.macOS;
+
+bool get isAndroidPlatform =>
+    !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
 bool get isWindowsDesktop =>
     !kIsWeb && defaultTargetPlatform == TargetPlatform.windows;
@@ -134,7 +138,7 @@ class DesktopPlatform with WindowListener {
   static final maximized = ValueNotifier<bool>(false);
   final _events = <String, StreamController<dynamic>>{};
   final _players = <int, _DesktopPlayer>{};
-  final _tts = FlutterTts();
+  late final _tts = FlutterTts();
   SMTCWindows? _smtc;
   String? _utterance;
   int _nextId = 1000000;
@@ -155,7 +159,7 @@ class DesktopPlatform with WindowListener {
     MediaKit.ensureInitialized();
     PlatformChannels.invoke = invoke;
     PlatformChannels.events = events;
-    initializeSpeech();
+    if (supportsSystemTts) initializeSpeech();
     if (isMacOSDesktop) {
       // The native runner shows its window even if a window-management plugin
       // call stalls. Keep that optional setup off the first-frame path.
@@ -242,6 +246,7 @@ class DesktopPlatform with WindowListener {
   /// 回调把 flutter_tts 的完成/失败翻成 `fqapp/system_tts_events` 的 `done` /
   /// `error`,与 Android 原生实现是同一份契约。
   void initializeSpeech() {
+    if (!supportsSystemTts) return;
     _tts.setCompletionHandler(() {
       final id = _utterance;
       if (id != null) {
@@ -347,7 +352,7 @@ class DesktopPlatform with WindowListener {
       }
       _players.clear();
       _utterance = null;
-      await _tts.stop();
+      if (supportsSystemTts) await _tts.stop();
       await _smtc?.disableSmtc();
       _readerTimer?.cancel();
       _readerAwake = _playerAwake = false;
@@ -526,6 +531,7 @@ class DesktopPlatform with WindowListener {
   }
 
   Future<dynamic> _speech(String method, Map args) async {
+    requireSystemTtsSupport();
     switch (method) {
       case 'engines':
         final voices = await _tts.getVoices;

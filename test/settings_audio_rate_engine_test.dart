@@ -67,6 +67,7 @@ void main() {
         expect(find.text('默认音色'), findsOneWidget);
         expect(find.text('默认倍速'), findsOneWidget);
         expect(find.text('听书变速引擎'), findsNothing);
+        expect(find.textContaining('系统朗读'), findsNothing);
         expect(
           tester.getTopLeft(find.text('默认倍速')).dy,
           greaterThan(tester.getTopLeft(find.text('默认音色')).dy),

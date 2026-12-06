@@ -1224,12 +1224,16 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('空书架给出「查看离线缓存」入口', (tester) async {
+    testWidgets('空书架给出「查看已缓存」入口', (tester) async {
       await tester.pumpWidget(_app());
       await tester.pumpAndSettle();
       expect(find.text('书架暂无书籍'), findsOneWidget);
       final entry = find.byKey(const Key('shelf-cached-books-button'));
       expect(entry, findsOneWidget);
+      expect(
+        find.descendant(of: entry, matching: find.text('查看已缓存')),
+        findsOneWidget,
+      );
       await tester.tap(entry);
       // 聚合视图直接挂在同一路由；给标签切换动画和存储读取各一次推进机会。
       for (var i = 0; i < 40; i++) {

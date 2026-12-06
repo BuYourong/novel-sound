@@ -60,6 +60,39 @@ void main() {
     LinuxPlatform.exitRetryDelay = const Duration(seconds: 2);
   });
 
+  test('Windows window close never creates or calls FlutterTts', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final messenger = binding.defaultBinaryMessenger;
+    const plugin = MethodChannel('flutter_tts');
+    const window = MethodChannel('window_manager');
+    final pluginCalls = <MethodCall>[];
+    final destroyed = Completer<void>();
+    messenger.setMockMethodCallHandler(plugin, (call) async {
+      pluginCalls.add(call);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(window, (call) async {
+      if (call.method == 'destroy') destroyed.complete();
+      return null;
+    });
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(plugin, null);
+      messenger.setMockMethodCallHandler(window, null);
+    });
+    DesktopPlatform.instance.onWindowClose();
+    await destroyed.future;
+    expect(pluginCalls, isEmpty);
+    const codec = StandardMethodCodec();
+    ByteData? callbackReply;
+    await messenger.handlePlatformMessage(
+      plugin.name,
+      codec.encodeMethodCall(const MethodCall('speak.onComplete')),
+      (reply) => callbackReply = reply,
+    );
+    expect(callbackReply, isNull);
+  }, skip: !Platform.isWindows);
+
   test('failed reader intent must not retain an awake vote', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.linux;
     addTearDown(() => debugDefaultTargetPlatformOverride = null);

@@ -628,6 +628,103 @@ void main() {
       },
     );
   }
+  nativeTest('recovery override and native error snapshot survive the bridge', (
+    tester,
+    player,
+  ) async {
+    player.decoderOverride = 'software';
+    await _createPlayer(tester, player);
+    expect(
+      calls.firstWhere((c) => c.method == 'create').arguments,
+      containsPair('decoderOverride', 'software'),
+    );
+    await _sendEvent({'playerId': 71, 'type': 'position', 'value': 7000});
+    await _sendEvent({
+      'playerId': 71,
+      'type': 'error',
+      'value': {
+        'message': 'Playback failed',
+        'errorCode': 4003,
+        'httpStatusCode': 206,
+        'positionMs': 24377,
+        'playWhenReady': false,
+        'playbackRate': 1.75,
+        'volume': 0.37,
+        'videoDecoderName': 'c2.mtk.hevc.decoder.hevc',
+        'isVideoDecoderError': true,
+        'decoder': {
+          'name': 'c2.mtk.hevc.decoder.hevc',
+          'isRecoverable': true,
+          'isTransient': false,
+          'codecErrorCode': 1100,
+          'diagnosticInfo':
+              'vendor failure https://cdn.invalid/video?key=secret',
+        },
+      },
+    });
+    await tester.pump();
+    final error = player.lastError! as NativePlaybackException;
+    expect(error.positionMs, 24377);
+    expect(player.position, const Duration(seconds: 7));
+    expect(error.playWhenReady, isFalse);
+    expect(error.playbackRate, 1.75);
+    expect(error.volume, 0.37);
+    expect(error.videoDecoderName, 'c2.mtk.hevc.decoder.hevc');
+    expect(error.isVideoDecoderError, isTrue);
+    final log = AppLog.instance.entries
+        .lastWhere((e) => e.tag == 'player-decoder')
+        .message;
+    expect(log, contains('"isRecoverable":true'));
+    expect(log, contains('"isTransient":false'));
+    expect(log, contains('"codecErrorCode":1100'));
+    expect(log, isNot(contains('cdn.invalid')));
+    expect(log, isNot(contains('key=secret')));
+  });
+
+  nativeTest(
+    'decoder release and surface events remain logged after owner retirement',
+    (tester, player) async {
+      await _createPlayer(tester, player);
+      await player.dispose();
+      final offset = AppLog.instance.entries.length;
+      await _sendEvent({
+        'playerId': 71,
+        'type': 'decoderReleased',
+        'value': {
+          'name': 'c2.mtk.hevc.decoder.hevc',
+          'reason': 'player_dispose',
+          'nativeTimestampMs': 1796453798000,
+          'elapsedRealtimeMs': 123456,
+        },
+      });
+      await _sendEvent({
+        'playerId': 71,
+        'type': 'surface',
+        'value': {
+          'phase': 'destroyed',
+          'reason': 'player_dispose',
+          'surfaceId': '1234',
+          'generation': 8,
+          'requestedGeneration': 7,
+          'nativeTimestampMs': 1796453798001,
+        },
+      });
+      await tester.pump();
+      final logs = AppLog.instance.entries
+          .skip(offset)
+          .where((e) => e.tag == 'player-decoder')
+          .toList();
+      expect(logs, hasLength(2));
+      expect(logs.first.message, contains('"phase":"released"'));
+      expect(logs.first.message, contains('"reason":"player_dispose"'));
+      expect(logs.first.message, contains('1796453798000'));
+      expect(logs.last.message, contains('"phase":"destroyed"'));
+      expect(logs.last.message, contains('"surfaceId":"1234"'));
+      expect(logs.last.message, contains('"generation":8'));
+      expect(logs.last.message, contains('"requestedGeneration":7'));
+    },
+  );
+
   nativeTest('audio logs preserve native causes and frames while hiding media URLs', (
     tester,
     player,

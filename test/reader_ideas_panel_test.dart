@@ -20,7 +20,6 @@ ChapterIdeas _ideas({int count = 12}) => ChapterIdeas(
 Future<void> _pumpSheet(
   WidgetTester tester, {
   String? Function(int paraIndex)? quoteOf,
-  VoidCallback? onCompose,
   Future<BookCommentPage> Function(ParagraphIdeas, String?)? load,
 }) async {
   await tester.pumpWidget(
@@ -30,7 +29,6 @@ Future<void> _pumpSheet(
           ideas: _ideas(),
           preset: ReaderThemePreset.light,
           quoteOf: quoteOf,
-          onCompose: onCompose,
           loadComments:
               load ??
               (_, _) async => const BookCommentPage(
@@ -67,26 +65,6 @@ void main() {
       await _pumpSheet(tester, quoteOf: (_) => null);
 
       expect(find.byKey(const Key('reader-ideas-quote')), findsNothing);
-    });
-  });
-
-  group('段评发布入口', () {
-    testWidgets('pins the composer bar under the list and reports taps', (
-      tester,
-    ) async {
-      var taps = 0;
-      await _pumpSheet(tester, onCompose: () => taps++);
-
-      expect(find.byKey(const Key('reader-ideas-composer')), findsOneWidget);
-      expect(find.text('写段评…'), findsOneWidget);
-      await tester.tap(find.byKey(const Key('reader-ideas-composer')));
-      expect(taps, 1);
-    });
-
-    testWidgets('leaves the bar off for read-only callers', (tester) async {
-      await _pumpSheet(tester);
-
-      expect(find.byKey(const Key('reader-ideas-composer')), findsNothing);
     });
   });
 

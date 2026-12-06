@@ -278,7 +278,7 @@ extension _ReaderPageSelection on _ReaderPageState {
       view: view,
       safeArea: EdgeInsets.zero,
       underlined: underlined,
-      showListening: true,
+      showListening: _supportsReaderListening,
       showBookmark: true,
       showAi: _currentAiView?.aiEnabled == true,
       showIdeas: showIdeas,
@@ -292,7 +292,7 @@ extension _ReaderPageSelection on _ReaderPageState {
       child: ReaderParagraphMenu(
         underlined: underlined,
         paragraphScoped: selection.isWholeParagraph,
-        showListening: true,
+        showListening: _supportsReaderListening,
         showBookmark: true,
         maxWidth: (view.width - 20).clamp(0.0, double.infinity),
         showAi: _currentAiView?.aiEnabled == true,

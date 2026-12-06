@@ -69,40 +69,26 @@ void main() {
     expect(find.text('发条评论，和大家一起讨论'), findsOneWidget);
   });
 
-  testWidgets('八条评论时轨道内缩、头像居中且列表避开轨道', (tester) async {
+  testWidgets('长列表无轨道和输入框，评论行恢复全幅宽度', (tester) async {
     await _pumpSheet(
       tester,
-      load: (_, _) async => BookCommentPage(comments: _comments(8)),
-    );
-
-    final railFinder = find.byKey(const Key('reader-ideas-rail'));
-    expect(railFinder, findsOneWidget);
-    final rail = tester.getRect(railFinder);
-    expect(
-      rail.right,
-      closeTo(
-        tester.view.physicalSize.width / tester.view.devicePixelRatio - 12,
-        0.01,
-      ),
-    );
-
-    final firstAvatar = find.byKey(const ValueKey<int>(0));
-    expect(firstAvatar, findsOneWidget);
-    expect(tester.getCenter(firstAvatar).dx, closeTo(rail.center.dx, 0.01));
-    expect(tester.getTopLeft(firstAvatar).dy, greaterThanOrEqualTo(rail.top));
-
-    final list = tester.widget<ListView>(
-      find.byKey(const Key('reader-ideas-comments')),
-    );
-    expect(list.padding, const EdgeInsets.fromLTRB(16, 10, 44, 20));
-  });
-
-  testWidgets('短列表不画轨道', (tester) async {
-    await _pumpSheet(
-      tester,
-      load: (_, _) async => BookCommentPage(comments: _comments(3)),
+      load: (_, _) async => BookCommentPage(comments: _comments(12)),
     );
 
     expect(find.byKey(const Key('reader-ideas-rail')), findsNothing);
+    expect(find.byKey(const Key('reader-ideas-composer')), findsNothing);
+    expect(find.byKey(const Key('reader-ideas-composer-icon')), findsNothing);
+    expect(find.text('写段评…'), findsNothing);
+
+    final listFinder = find.byKey(const Key('reader-ideas-comments'));
+    final list = tester.widget<ListView>(listFinder);
+    expect(list.padding, const EdgeInsets.fromLTRB(16, 10, 16, 20));
+
+    final firstRowFinder = find.byKey(const ValueKey((0, 'c0')));
+    expect(firstRowFinder, findsOneWidget);
+    expect(
+      tester.getSize(firstRowFinder).width,
+      closeTo(tester.getSize(listFinder).width - 32, 0.01),
+    );
   });
 }
