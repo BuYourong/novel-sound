@@ -46,15 +46,46 @@
 
 移除手机路径中的分类多色分支、档案分类外框及装饰编号、关于独立紫色与重复介绍，移除本轮可见的非网格间距。Windows 的原配色、双栏与原组件默认值保留；直接分类之外的子页不继承本轮标记。没有删除设置入口或修改测试、版本、依赖与锁文件。
 
-模拟器收尾记录待本轮最后路径完成后填写。
+MuMu 中枚举出的 `com.fqapp.fqapp.mod.debug`、`com.fqapp.fqapp.mod` 均已卸载，复查 `pm list packages fqapp` 无输出。删除本轮设备临时布局文件 `/sdcard/settings-polish-window.xml`，移除仓库中的诊断截屏 `current-diagnostic.png`；短视口的两张旧异常截图已由无重影原图替换，不保留失败截图作为验收证据。
+
+还原原 MuMu 分辨率预设 `tablet.1`（1600×900、240dpi，原自定义字段也恢复），清除 Android 尺寸与密度覆盖；重启后实测物理画布 **900×1600、240dpi**、无覆盖。自动旋转恢复1、用户旋转恢复0，窗口/转场动画恢复0.5，动画时长与字体倍率恢复原未设值。最终关闭实例，并核验 Android 与播放器进程均已停止。命令及回读见 [清理记录](paths/cleanup.txt)。未修改宿主机显示缩放。
 
 ## 真实路径验证记录
 
 2026-12-07，MuMu Android 12 实例 `QA-PR503`（`127.0.0.1:16384`），正常显示900×1600、240dpi。经典浅色使用跟随系统（系统浅色），档案浅色显式浅色；深色矩阵 OLED 关闭，OLED 抽查开启；墨水屏独立选择。每套完整矩阵均从「我的→应用设置」进入，逐一打开十类。
 
 - Android 短剧开启时，浅色可见入口 **27**，深色为 **28**（多 OLED）；截图核对外观5/6、阅读5、听书5、短剧2、网络1、功能2、数据4、同步1、核心库1、关于1。代理与两项桌面快捷键仍不出现在 Android。全部功能副标题、状态及当前值保留。
-- 两套首页均为搜索＋十类平铺行；同一屏只有主题强调色与中性色。四套关于均无裁切、独立紫色块或重复概述。档案去外壳后，开关、当前值与说明仍对齐。OLED 画布为纯黑；墨水屏黑白且切换动画禁用、OLED 隐藏。
-- 路径截图索引与最终清理结果待补。
+- 两套首页均为搜索＋十类平铺行；设置控件与分类图标只使用当前主题强调色与中性色，Logo、赞赏码保留原图片资产。四套关于均无裁切、独立紫色块或重复概述。档案去外壳后，开关、当前值与说明仍对齐。OLED 画布为纯黑；墨水屏黑白且切换动画禁用、OLED 隐藏。
+- 经典、档案浅色均实际执行「功能设置→关闭短剧→返回首页→外观→数据→再开启短剧」：首页十类变九类，外观5项变4项（播放页布局隐藏），数据4项变3项（短剧离线缓存隐藏），短剧分类的2项同时隐藏；其余入口保持，故 **27→23→27**。振动反馈仍为开启。下表为这三个状态各页面的原图，未用静态计数替代点击验证。
+
+| 外观 / 状态 | 首页 | 外观设置 | 数据管理 | 功能开关 |
+| --- | --- | --- | --- | --- |
+| 经典 / 开启 | [十类](paths/drama-classic-on-home.png) | [5项](paths/drama-classic-on-appearance.png) | [4项](paths/drama-classic-on-data.png) | [开启](paths/drama-classic-on-features.png) |
+| 经典 / 关闭 | [九类](paths/drama-classic-off-home.png) | [4项](paths/drama-classic-off-appearance.png) | [3项](paths/drama-classic-off-data.png) | [关闭](paths/drama-classic-off-features.png) |
+| 经典 / 恢复开启 | [十类恢复](paths/drama-classic-restored-home.png) | [5项恢复](paths/drama-classic-restored-appearance.png) | [4项恢复](paths/drama-classic-restored-data.png) | [恢复开启](paths/drama-classic-restored-features.png) |
+| 档案 / 开启 | [十类](paths/drama-archive-on-home.png) | [5项](paths/drama-archive-on-appearance.png) | [4项](paths/drama-archive-on-data.png) | [开启](paths/drama-archive-on-features.png) |
+| 档案 / 关闭 | [九类](paths/drama-archive-off-home.png) | [4项](paths/drama-archive-off-appearance.png) | [3项](paths/drama-archive-off-data.png) | [关闭](paths/drama-archive-off-features.png) |
+| 档案 / 恢复开启 | [十类恢复](paths/drama-archive-restored-home.png) | [5项恢复](paths/drama-archive-restored-appearance.png) | [4项恢复](paths/drama-archive-restored-data.png) | [恢复开启](paths/drama-archive-restored-features.png) |
+
+短视口重新使用 MuMu 原生分辨率与 Android 横向画布 **900×600、320dpi** 拍摄，不使用窗口缩放或图片缩放；直接保存 ADB 原始 PNG。进入普通听书分类时「系统朗读」在屏外；返回首页输入副标题关键词 `TTS`，点击结果后未手动滚动分类页，页面自动滚动到完整目标行并出现强调色填充与描边。再点击目标进入原系统朗读页，返回及清空均恢复分类列表。旧的缩放重复画面已替换，以下六张均为900×600无重影原图。
+
+| 短视口真实路径 | 截图 |
+| --- | --- |
+| 普通打开听书分类，目标在屏外 | [未定位状态](paths/search-unscrolled-archive-short.png) |
+| 副标题搜索命中系统朗读 | [TTS 搜索结果](paths/search-tts-archive-short.png) |
+| 点击结果后自动滚动并高亮 | [目标完整可见](paths/search-target-archive-short.png) |
+| 点击目标进入原子页 | [系统朗读无引擎空状态](paths/system-tts-short.png) |
+| 返回后恢复分类 | [返回列表](paths/search-return-list-archive-short.png) |
+| 重新搜索并清空后恢复分类 | [清空列表](paths/search-cleared-archive-short.png) |
+
+| 其他条件与搜索路径 | 截图 |
+| --- | --- |
+| 墨水屏搜索与可见高亮 | [搜索](paths/search-tts-archive-eink.png) / [定位](paths/search-target-archive-eink.png) |
+| 常规视口原子页、返回与清空 | [原系统朗读页](paths/system-tts-original.png) / [返回](paths/search-return-list-archive.png) / [清空](paths/search-cleared-archive.png) |
+| OLED 仅深色可见且可搜索定位 | [深色搜索](paths/oled-search-dark.png) / [定位高亮](paths/oled-target-dark.png) / [浅色无结果](paths/oled-hidden-light.png) |
+| 主题选择器当前值及菜单 | [档案浅色菜单](paths/archive-theme-menu-light.png) |
+
+短剧、搜索与条件显示验证完成后，执行上述全部卸载、还原、重启回读与关闭；最终状态记录见 [清理日志末尾](paths/cleanup.txt)。
 
 辅助检查：聚焦本轮10个 Dart 文件的 `flutter analyze --no-pub` 无问题；release APK 构建完成。未新增、修改或运行测试。上述检查不替代本报告的真实点击和渲染证据。
 
@@ -65,4 +96,4 @@
 - Windows 两栏不纳入本轮；仅通过差异隔离核对未改其路径。未在 iOS、Linux 或物理 Android 设备验收。
 - MuMu 没有 TTS 引擎，验证到原系统朗读页空状态，不代表实际语音输出已验证。
 - 未执行清空历史、备份恢复、核心替换、远程同步写入或付款；这些处理函数与目标地址保留，子页内部未修整。
-- 极端字体、横屏、刘海和全部屏幕尺寸未穷举；本报告以列明配置的 MuMu 实际渲染为边界。
+- 仅覆盖列明的常规竖屏与横向短视口；极端字体、其他横屏尺寸、刘海和全部屏幕尺寸未穷举。本报告以列明配置的 MuMu 实际渲染为边界。
