@@ -95,6 +95,7 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
     private val web = ReaderEpubWebView(context)
     private val appRoot = File(context.applicationInfo.dataDir).canonicalFile
     private val root = File(arguments["directory"]?.toString() ?: "").canonicalFile
+    @Volatile private var allowedPrivateAssets = readPrivateAssets(arguments["privateAssets"])
     private val sections = (arguments["sections"] as? List<*>)?.mapNotNull { (it as? Map<*, *>)?.get("path") as? String } ?: emptyList()
     private var section = (arguments["section"] as? Number)?.toInt()?.coerceIn(0, (sections.size - 1).coerceAtLeast(0)) ?: 0
     private var options = JSONObject(arguments["options"] as? Map<*, *> ?: emptyMap<Any, Any>())
@@ -208,6 +209,23 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
 
     private fun decorationKey(document: Prepared) = "${document.key}\u0000${document.revision}"
 
+    private fun readPrivateAssets(value: Any?): Set<String> {
+        if (value == null || value === JSONObject.NULL) return emptySet()
+        val paths = when (value) {
+            is JSONArray -> (0 until value.length()).map { value.get(it) }
+            is List<*> -> value
+            else -> throw IllegalArgumentException("privateAssets 必须是绝对路径列表")
+        }
+        return paths.map { item ->
+            val path = item as? String ?: throw IllegalArgumentException("privateAssets 路径必须是字符串")
+            val file = File(path)
+            require(file.isAbsolute) { "privateAssets 路径必须是绝对路径" }
+            val canonical = file.canonicalFile
+            require(canonical.path.startsWith(appRoot.path + File.separator)) { "privateAssets 必须位于应用私有目录" }
+            canonical.path
+        }.toSet()
+    }
+
     private fun projection(value: JSONObject): JSONObject? {
         val raw = value.optJSONObject("projection") ?: return null
         val result = JSONObject(raw.toString())
@@ -221,9 +239,12 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
             result.error("BAD_PREPARATION", "EPUB 章节或投影无效", null); return
         }
         val projection = projection(value) ?: run { result.error("BAD_PROJECTION", "缺少 EPUB 位置投影", null); return }
+        val assets = try { readPrivateAssets(value.opt("privateAssets")) } catch (error: Exception) {
+            result.error("BAD_PRIVATE_ASSETS", error.message, null); return
+        }
         cancelPending("SUPERSEDED", "EPUB 正文已更新", keepBoundary = boundaryTurn)
         section = nextSection; ready = false; layoutRevision = 0; lastPosition = null
-        latestDecorations.clear(); preparedWindow = null
+        latestDecorations.clear(); preparedWindow = null; allowedPrivateAssets = assets
         val current = Prepared(++epoch, section, value.getString("docKey"), value.opt("contentRevision") ?: 0,
             withViewport(value.getString("html")), projection, value.optInt("offset", 0))
         prepared = current
@@ -253,6 +274,9 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
         val active = documents.find { it.key == activeKey } ?: run { result.error("BAD_PREPARATION", "当前章节不在连续窗口中", null); return }
         val anchor = value.optJSONObject("anchor") ?: JSONObject().put("docKey", active.key).put("offset", 0).put("viewportY", 0)
         if (documents.none { it.key == anchor.optString("docKey") }) { result.error("BAD_PREPARATION", "连续章节锚点不在窗口中", null); return }
+        val assets = try { readPrivateAssets(value.opt("privateAssets")) } catch (error: Exception) {
+            result.error("BAD_PRIVATE_ASSETS", error.message, null); return
+        }
         val reuse = preparedWindow != null && bootedEpoch == prepared?.epoch
         if (reuse) {
             prepareTimeout?.let(handler::removeCallbacks); prepareTimeout = null
@@ -268,7 +292,7 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
         if (!reuse) layoutRevision = 0
         val window = PreparedWindow(epoch, documents.toList(), active.key, JSONObject(anchor.toString()),
             value.optBoolean("hasPrevious"), value.optBoolean("hasNext"), UUID.randomUUID().toString().replace("-", ""))
-        preparedWindow = window; prepared = active
+        preparedWindow = window; prepared = active; allowedPrivateAssets = assets
         latestDecorations.clear()
         for (document in documents) latestDecorations[decorationKey(document)] = JSONObject().put("name", "decorations")
             .put("docKey", document.key).put("contentRevision", document.revision).put("ranges", document.decorations)
@@ -534,7 +558,7 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
         val file = if (body != null) null else try {
             if (local && uri.encodedPath?.startsWith("/__reader_asset/") == true) {
                 val configured = File(Uri.decode(uri.encodedPath!!.removePrefix("/__reader_asset/"))).canonicalFile
-                if (!configured.path.startsWith(appRoot.path + File.separator)) return denied()
+                if (!configured.path.startsWith(appRoot.path + File.separator) || configured.path !in allowedPrivateAssets) return denied()
                 configured
             } else if (local && (path == "__reader_font/body" || path == "__reader_font/title")) {
                 val configured = File(options.optString(if (path.endsWith("title")) "titleFontPath" else "fontPath")).canonicalFile
@@ -571,6 +595,7 @@ private class ReaderEpubView(private val context: Context, messenger: BinaryMess
     override fun getView(): View = frame
     override fun dispose() {
         cancelPending("CLOSED", "EPUB 已关闭")
+        allowedPrivateAssets = emptySet()
         disposed = true
         handler.removeCallbacksAndMessages(null)
         channel.setMethodCallHandler(null)

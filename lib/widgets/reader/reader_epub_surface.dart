@@ -116,6 +116,7 @@ class ReaderEpubSurface extends StatefulWidget {
     required this.contentRevision,
     required this.preparedHtml,
     required this.projection,
+    this.privateAssets = const [],
     this.onEvent,
     this.decorations = const [],
     this.animationDurationMs = 300,
@@ -148,6 +149,7 @@ class ReaderEpubSurface extends StatefulWidget {
   final String docKey, preparedHtml;
   final int contentRevision, animationDurationMs;
   final Map<String, dynamic> projection;
+  final List<String> privateAssets;
   final List<Map<String, dynamic>> decorations;
   final ValueChanged<Map<String, dynamic>>? onEvent;
   final Map<String, dynamic> layoutOptions;
@@ -233,12 +235,14 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
     final options = _options(size);
     final optionsKey = jsonEncode(options);
     final joined = widget.windowDocuments.isNotEmpty;
-    final preparationKey = joined
-        ? jsonEncode([
-            for (final item in widget.windowDocuments)
-              [item['docKey'], item['contentRevision']],
-          ])
-        : '${widget.docKey}:${widget.contentRevision}';
+    final preparationKey = jsonEncode([
+      if (joined)
+        for (final item in widget.windowDocuments)
+          [item['docKey'], item['contentRevision']]
+      else
+        [widget.docKey, widget.contentRevision],
+      widget.privateAssets,
+    ]);
     final decorationsKey = jsonEncode(
       joined
           ? [
@@ -269,6 +273,7 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
       'section': widget.sectionIndex,
       'html': widget.preparedHtml,
       'projection': widget.projection,
+      'privateAssets': widget.privateAssets,
       'sourceLength': widget.projection['sourceLength'],
       'offset': widget.initialTextOffset,
       if (joined) ...{
@@ -376,11 +381,12 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
         case 'menu':
           widget.onMenu?.call();
         case 'image':
+          if ((data['actionUrl']?.toString() ?? '').isNotEmpty) return;
           final url = data['url']?.toString() ?? '';
           if (widget.onImageTap != null) {
             widget.onImageTap!(url);
           } else {
-            _showImage(url);
+            _showImage(url, svg: data['svg']?.toString());
           }
         case 'error':
           widget.onError?.call(data['message']?.toString() ?? 'EPUB排版失败');
@@ -389,25 +395,37 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
     _sync(size);
   }
 
-  void _showImage(String url) {
+  void _showImage(String url, {String? svg}) {
     final uri = Uri.tryParse(url);
-    if (uri == null || uri.host != 'reader.fqapp.invalid') return;
-    final root = Directory(widget.document.directory).absolute.path;
-    final privateAsset = uri.pathSegments.firstOrNull == '__reader_asset';
-    final image = privateAsset
-        ? File(uri.pathSegments.skip(1).join('/')).absolute
-        : File(
-            '$root${Platform.pathSeparator}${uri.pathSegments.join(Platform.pathSeparator)}',
-          ).absolute;
-    if (privateAsset) {
-      if (!ReaderAiFeaturesStore.instance
-          .scenesFor(widget.document.bookId)
-          .any((scene) => File(scene.path).absolute.path == image.path)) {
+    if (uri == null) return;
+    final Widget preview;
+    if (uri.scheme == 'data' &&
+        url.startsWith('data:image/svg+xml;') &&
+        svg != null &&
+        svg.isNotEmpty) {
+      preview = SvgPicture.string(svg, fit: BoxFit.contain);
+    } else {
+      if (uri.host != 'reader.fqapp.invalid') return;
+      final root = Directory(widget.document.directory).absolute.path;
+      final privateAsset = uri.pathSegments.firstOrNull == '__reader_asset';
+      final image = privateAsset
+          ? File(uri.pathSegments.skip(1).join('/')).absolute
+          : File(
+              '$root${Platform.pathSeparator}${uri.pathSegments.join(Platform.pathSeparator)}',
+            ).absolute;
+      if (privateAsset) {
+        if (!ReaderAiFeaturesStore.instance
+            .scenesFor(widget.document.bookId)
+            .any((scene) => File(scene.path).absolute.path == image.path)) {
+          return;
+        }
+      } else if (!image.path.startsWith('$root${Platform.pathSeparator}') ||
+          uri.pathSegments.contains('..')) {
         return;
       }
-    } else if (!image.path.startsWith('$root${Platform.pathSeparator}') ||
-        uri.pathSegments.contains('..')) {
-      return;
+      preview = image.path.toLowerCase().endsWith('.svg')
+          ? SvgPicture.file(image, fit: BoxFit.contain)
+          : Image.file(image, fit: BoxFit.contain);
     }
     showDialog<void>(
       context: context,
@@ -418,9 +436,7 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
               child: InteractiveViewer(
                 minScale: .5,
                 maxScale: 5,
-                child: image.path.toLowerCase().endsWith('.svg')
-                    ? SvgPicture.file(image, fit: BoxFit.contain)
-                    : Image.file(image, fit: BoxFit.contain),
+                child: preview,
               ),
             ),
             Positioned(
@@ -477,6 +493,7 @@ class _ReaderEpubSurfaceState extends State<ReaderEpubSurface> {
           creationParamsCodec: const StandardMessageCodec(),
           creationParams: {
             ...widget.document.toJson(),
+            'privateAssets': widget.privateAssets,
             'section': widget.sectionIndex,
             'offset': widget.initialTextOffset,
             'options': options,

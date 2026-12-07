@@ -115,7 +115,6 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         return;
       }
       final content = _chapterContent;
-      final chapter = _chapter;
       final offset = _ttsOffsetForParagraph(textId);
       // Capture data and source references before awaiting; the app session
       // never calls this State's cache/prefetch methods after the page leaves.

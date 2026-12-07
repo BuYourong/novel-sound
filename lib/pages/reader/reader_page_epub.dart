@@ -35,8 +35,9 @@ extension _ReaderPageEpub on _ReaderPageState {
       : _chapterLayout?.pages.length;
 
   Future<void> _loadEpubConfiguration() async {
-    if (!_isEpub || kIsWeb || defaultTargetPlatform != TargetPlatform.android)
+    if (!_isEpub || kIsWeb || defaultTargetPlatform != TargetPlatform.android) {
       return;
+    }
     _epubFeatures = await ReaderEpubLayoutPreferences.load(widget.bookId);
     try {
       _epubDocument = await ReaderEpubDocumentStore.instance.prepare(
@@ -104,8 +105,9 @@ extension _ReaderPageEpub on _ReaderPageState {
     if (uri?.scheme == 'file') {
       return 'https://reader.fqapp.invalid/__reader_asset/${Uri.encodeComponent(uri!.toFilePath())}';
     }
-    if (uri?.scheme == 'epub-resource')
+    if (uri?.scheme == 'epub-resource') {
       return 'https://reader.fqapp.invalid${uri!.path}';
+    }
     return value;
   }
 
@@ -139,8 +141,9 @@ extension _ReaderPageEpub on _ReaderPageState {
           if (cached != null &&
               cached.chapter.layout.spec == layout.spec &&
               cached.chapter.sceneRevision == _readerSceneRevision &&
-              (!current || identical(cached.chapter.layout, layout)))
+              (!current || identical(cached.chapter.layout, layout))) {
             return cached;
+          }
           final chapter = current
               ? active
               : await _loadJoinedChapter(index, layout.spec);
@@ -158,8 +161,9 @@ extension _ReaderPageEpub on _ReaderPageState {
             docKey: '${widget.bookId}:$id',
             revision: ++_epubContentRevision,
           );
-          if (generation == _epubWindowGeneration)
+          if (generation == _epubWindowGeneration) {
             _epubPreparedChapters[index] = result;
+          }
           return result;
         }(),
     ]);
@@ -177,6 +181,70 @@ extension _ReaderPageEpub on _ReaderPageState {
   String _epubColor(Color color) {
     final argb = color.toARGB32();
     return '#${(argb & 0xffffff).toRadixString(16).padLeft(6, '0')}${(argb >> 24 & 255).toRadixString(16).padLeft(2, '0')}';
+  }
+
+  List<String> _epubPrivateAssets(ReaderPreferences preferences) {
+    final store = ReaderHighlightRuleStore.instance;
+    final paths = <String>{
+      for (final scene in ReaderAiFeaturesStore.instance.scenesFor(
+        widget.bookId,
+      ))
+        scene.path,
+      for (final rule in [
+        ...store.effective(preferences.style),
+        ...ReaderCharacterStore.instance.generatedRules(),
+      ]) ...[
+        if (store.fontFamily(rule.config.text('fontPath')) != null)
+          rule.config.text('fontPath'),
+        if (store.image(rule.config.text('bgImage')) != null)
+          rule.config.text('bgImage'),
+      ],
+    };
+    return paths.toList()..sort();
+  }
+
+  Map<String, dynamic> _epubProjectionData(
+    _ReaderEpubPreparedChapter prepared,
+  ) {
+    final layout = prepared.chapter.layout;
+    return {
+      ...prepared.projection.toJson(),
+      'bubbles': [
+        for (final block in layout.blocks)
+          if (block.hasBubble && block.paraIndex != null)
+            () {
+              final count = block.bubbleCount!;
+              final metrics = ReaderBubbleMetrics.forFontSize(
+                layout.spec.textScaler.scale(layout.spec.bodyStyle.fontSize!),
+                variant: block.bubbleVariant ?? ParagraphBubbleVariant.plain,
+              ).forCount(count).configured();
+              return {
+                'start': layout.sourceOffsetForDisplay(block.start),
+                'end': layout.sourceOffsetForDisplay(
+                  block.end,
+                  bias: TextBoundaryBias.end,
+                ),
+                'paraIndex': block.paraIndex,
+                'count': count,
+                'label': count > ReaderBubbleMetrics.overflowThreshold
+                    ? '${ReaderBubbleMetrics.overflowThreshold}+'
+                    : '$count',
+                'asset':
+                    'https://reader.fqapp.invalid/__reader_flutter_asset/${metrics.asset}',
+                'width': metrics.width,
+                'height': metrics.height,
+                'textSize': metrics.textSize,
+                'gap': ReaderBubbleMetrics.gap,
+                'color': _epubColor(
+                  readerParagraphBubbleColor(
+                    _effectivePreset,
+                    textColor: layout.spec.bodyStyle.color,
+                  ),
+                ),
+              };
+            }(),
+      ],
+    };
   }
 
   List<Map<String, dynamic>> _epubDecorations(
@@ -255,7 +323,7 @@ extension _ReaderPageEpub on _ReaderPageState {
         );
       }
     } else {
-      for (final mark in chapter!.rangeUnderlines) {
+      for (final mark in chapter.rangeUnderlines) {
         add(
           layout.displayOffsetForSource(mark.start),
           layout.displayOffsetForSource(mark.end, bias: TextBoundaryBias.end),
@@ -290,13 +358,14 @@ extension _ReaderPageEpub on _ReaderPageState {
       );
     }
     final location = active ? _locationHighlight : null;
-    if (location != null)
+    if (location != null) {
       add(
         location.start,
         location.end,
         _effectivePreset.selectionAccentColor,
         type: 'location',
       );
+    }
     if (_preferences.dialogueHighlight) {
       for (final block in layout.blocks) {
         for (final range
@@ -370,8 +439,9 @@ extension _ReaderPageEpub on _ReaderPageState {
         final section = document.sections.indexWhere(
           (item) => item.chapterId == _chapter.itemId,
         );
-        if (section < 0)
+        if (section < 0) {
           return const Center(child: Text('原书章节与已保存目录不匹配，请重新导入'));
+        }
         return LayoutBuilder(
           builder: (context, constraints) {
             _epubViewport = constraints.biggest;
@@ -393,7 +463,10 @@ extension _ReaderPageEpub on _ReaderPageState {
                       docKey: prepared.docKey,
                       contentRevision: prepared.revision,
                       preparedHtml: projection.html,
-                      projection: projection.toJson(),
+                      projection: _epubProjectionData(prepared),
+                      privateAssets: _epubPrivateAssets(
+                        surfaceLayout.spec.preferences,
+                      ),
                       windowDocuments: _joined
                           ? [
                               for (final item in window.chapters)
@@ -404,7 +477,7 @@ extension _ReaderPageEpub on _ReaderPageState {
                                   'docKey': item.docKey,
                                   'contentRevision': item.revision,
                                   'html': item.projection.html,
-                                  'projection': item.projection.toJson(),
+                                  'projection': _epubProjectionData(item),
                                   'sourceLength': item.projection
                                       .toJson()['sourceLength'],
                                   'decorations': _epubDecorations(
@@ -422,7 +495,10 @@ extension _ReaderPageEpub on _ReaderPageState {
                       initialTextOffset: _keepChapterEndAnchor
                           ? -1
                           : layout.sourceOffsetForDisplay(_textOffset),
-                      initialViewportY: _epubPositionChapterId == _chapter.itemId ? _epubPosition?.viewportY ?? 0 : 0,
+                      initialViewportY:
+                          _epubPositionChapterId == _chapter.itemId
+                          ? _epubPosition?.viewportY ?? 0
+                          : 0,
                       preferences: _displayPreferences.copyWith(
                         pageMode: _effectivePageMode,
                       ),
@@ -461,8 +537,9 @@ extension _ReaderPageEpub on _ReaderPageState {
                       onPosition: (_) {},
                       onEvent: _onEpubEvent,
                       onError: (message) {
-                        if (mounted)
+                        if (mounted) {
                           _setState(() => _epubRenderError = message);
+                        }
                       },
                     ),
                   ),
@@ -555,8 +632,9 @@ extension _ReaderPageEpub on _ReaderPageState {
         )
         .firstOrNull;
     if (prepared == null ||
-        prepared.chapter.layout.spec != _chapterLayout?.spec)
+        prepared.chapter.layout.spec != _chapterLayout?.spec) {
       return;
+    }
     if (prepared.index != _index) {
       if (event['type'] == 'windowBoundary') {
         _setState(() => _epubProjectionLayout = null);
@@ -582,12 +660,20 @@ extension _ReaderPageEpub on _ReaderPageState {
       case 'position':
         _onEpubPosition(ReaderEpubPosition.fromJson(event));
       case 'windowBoundary':
-        if (_epubProjectionLayout != null)
+        if (_epubProjectionLayout != null) {
           _setState(() => _epubProjectionLayout = null);
+        }
       case 'boundary':
         unawaited(_pageBoundary(number('direction')));
       case 'link':
         unawaited(_openEpubLink(event['url']?.toString() ?? ''));
+      case 'image':
+        final actionUrl = event['actionUrl']?.toString() ?? '';
+        if (actionUrl.isNotEmpty) {
+          unawaited(_openEpubLink(actionUrl));
+        } else if (event['unsupportedClick'] == true) {
+          _showMessage('此图片的书内脚本操作暂不支持，可查看图片');
+        }
       case 'paragraphComment':
         unawaited(_showIdeas(focusParaIndex: number('paraIndex')));
       case 'selection':
@@ -655,8 +741,9 @@ extension _ReaderPageEpub on _ReaderPageState {
         if (point.dx < edge ||
             point.dy < edge ||
             point.dx > _epubViewport.width - edge ||
-            point.dy > _epubViewport.height - edge)
+            point.dy > _epubViewport.height - edge) {
           return;
+        }
         _syncKeepLight();
         final center =
             point.dx >= _epubViewport.width / 3 &&
@@ -669,7 +756,7 @@ extension _ReaderPageEpub on _ReaderPageState {
         }
         _handleTapZone(point, BoxConstraints.tight(_epubViewport));
       case 'doubleTap':
-        if (_doubleTapArmed)
+        if (_doubleTapArmed) {
           unawaited(
             _seekToTappedSentence(
               Offset.zero,
@@ -678,6 +765,7 @@ extension _ReaderPageEpub on _ReaderPageState {
               ),
             ),
           );
+        }
       case 'gesture':
         _epubGesture = event['active'] == true;
         if (_epubGesture) {
@@ -692,6 +780,9 @@ extension _ReaderPageEpub on _ReaderPageState {
   }
 
   Future<void> _openEpubLink(String raw) async {
+    if (raw.startsWith('epub-resource:')) {
+      raw = _epubMediaUrl(raw);
+    }
     final uri = Uri.tryParse(raw);
     if (uri == null || uri.host != 'reader.fqapp.invalid') {
       if (uri != null && resolveAppLink(raw) != null) {

@@ -87,6 +87,7 @@ extension _ReaderJoinedContent on _ReaderPageState {
           variant: variant,
         ),
         preset: _effectivePreset,
+        textColor: spec.bodyStyle.color,
         onTap: () => unawaited(
           _showIdeas(
             focusParaIndex: paraIndex,

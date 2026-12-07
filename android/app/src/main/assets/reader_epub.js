@@ -101,12 +101,9 @@
       next.push(...appendStyledText(wrapper,entry.node.data,entry.runs,styles));
     }
     entries=next;
-    if (off('title') && titleMetadata.element && Array.isArray(titleMetadata.pieces) && titleMetadata.pieces.length) {
+    if (off('title') && titleMetadata.element) {
       const element=elementMap().get(String(titleMetadata.element));
       if (element && element!==document.body) {
-        const removed=new Set(entries.filter(entry=>element.contains(entry.node)));
-        entries=entries.filter(entry=>!removed.has(entry));
-        titleRestore={element,children:Array.from(element.childNodes)};element.replaceChildren();
         element.style.setProperty('font-family',options.titleFontPath?'fq-reader-title':options.fontPath?'fq-reader-body':options.fontFamily||'sans-serif','important');
         element.style.setProperty('font-size',`${number(options.titleSize,options.fontSize||20)}px`,'important');
         element.style.setProperty('letter-spacing',`${number(options.titleLetterSpacing,0)}px`,'important');
@@ -118,13 +115,20 @@
         element.style.setProperty('margin-top',`${number(options.titleTop,0)}px`,'important');
         element.style.setProperty('margin-bottom',`${number(options.titleBottom,0)}px`,'important');
         if (options.titleHidden || titleMetadata.hidden) element.style.setProperty('display','none','important');
-        for (const piece of titleMetadata.pieces) {
-          const part=document.createElement('span'), text=String(piece.text||''), from=number(piece.start,0), to=number(piece.end,from);
-          for (const [key,value] of Object.entries(piece.style||{})) if(key!=='font-src')part.style.setProperty(key,String(value),'important');
-          part.style.setProperty('font-size',`${number(piece.scale,1)}em`,'important');
-          if (options.titleSeparate) part.style.setProperty('display','block','important');
-          element.appendChild(part);
-          entries.push(...appendStyledText(part,text,[{a:0,b:text.length,from,to,linear:text.length===to-from}],piece.styles||[]));
+        if (Array.isArray(titleMetadata.pieces) && titleMetadata.pieces.length) {
+          const removed=new Set(entries.filter(entry=>element.contains(entry.node)));
+          entries=entries.filter(entry=>!removed.has(entry));
+          titleRestore={element,children:Array.from(element.childNodes)};element.replaceChildren();
+          for (const [index,piece] of titleMetadata.pieces.entries()) {
+            const part=document.createElement('span'), text=String(piece.text||''), from=number(piece.start,0), to=number(piece.end,from);
+            for (const [key,value] of Object.entries(piece.style||{})) if(key!=='font-src')part.style.setProperty(key,String(value),'important');
+            part.style.setProperty('font-size',`${number(piece.scale,1)}em`,'important');
+            part.style.setProperty('display','block','important');
+            part.style.setProperty('margin-top',`${index?number(piece.gapBefore,0):0}px`,'important');
+            part.style.setProperty('margin-bottom','0','important');
+            element.appendChild(part);
+            entries.push(...appendStyledText(part,text,[{a:0,b:text.length,from,to,linear:text.length===to-from}],piece.styles||[]));
+          }
         }
       }
     }
@@ -166,6 +170,10 @@
     }
     return nearest;
   }
+  function containsSource(run, offset, bias) {
+    return run.from === run.to ? offset === run.from : bias === 'end'
+      ? offset > run.from && offset <= run.to : offset >= run.from && offset < run.to;
+  }
   function pointForSource(offset, bias) {
     offset = clamp(number(offset, 0), 0, sourceLength);
     let nearest = null, distance = Infinity;
@@ -179,10 +187,11 @@
       if (d < distance) { distance = d; nearest = [entry.node, offset < run.from ? run.a : run.b, run.a === run.b]; }
     }
     if (candidates.length) {
-      const exact = candidates.find(value => value.run.a === value.run.b && value.run.from <= offset && value.run.to >= offset);
-      const chosen = exact || (bias === 'end'
-        ? candidates.find(value => value.run.from < offset) || candidates[0]
-        : candidates.find(value => value.run.to > offset) || candidates[candidates.length - 1]);
+      const directional = candidates.filter(value => containsSource(value.run, offset, bias));
+      const text = candidates.filter(value => value.run.a < value.run.b);
+      const choose = values => bias === 'end' ? values[values.length - 1] : values[0];
+      const chosen = choose(text.filter(value => containsSource(value.run, offset, bias)))
+        || (offset === sourceLength ? text[text.length - 1] : null) || choose(directional) || choose(text) || choose(candidates);
       return [chosen.node, chosen.local, chosen.run.a === chosen.run.b];
     }
     return nearest;
@@ -206,8 +215,9 @@
     start = clamp(number(start, 0), 0, sourceLength); end = clamp(number(end, start), start, sourceLength);
     const result = [];
     if (start === end) {
-      const exact = entries.some(entry => entry.runs.some(run => start >= run.from && start <= run.to));
-      const image = media.find(item => start >= item.from && (start < item.to || item.from === item.to && start === item.from));
+      const exact = entries.some(entry => entry.runs.some(run => run.a < run.b && containsSource(run, start, 'start')));
+      const image = media.find(item => containsSource(item, start, 'start'))
+        || (start === sourceLength ? media.find(item => item.to === start) : null);
       if (!exact && image) { const rect = image.el.getBoundingClientRect(); return usable(rect) ? [rect] : []; }
       const point = pointForSource(start, 'start');
       if (point) {
@@ -582,14 +592,14 @@
         try{const url=new URL(raw,location.href);if(['http:','https:','epub-resource:'].includes(url.protocol))actionUrl=url.href;}catch(_){}
       }
     }
-    const imageEvent=()=>{
+    const imageEvent=(previewOnly=false)=>{
       if(!imageUrl){fail('EMPTY_IMAGE_URL','图片没有可预览的资源地址');return;}
-      send(Object.assign(payload,{type:'image',url:imageUrl,click:click||null,actionUrl,svg,unsupportedClick:!!click&&!actionUrl}));
+      send(Object.assign(payload,{type:'image',url:imageUrl,click:previewOnly?null:click||null,actionUrl:previewOnly?null:actionUrl,svg,unsupportedClick:!previewOnly&&!!click&&!actionUrl}));
     };
     if (image && options.imageClick !== false && way !== '3') {
-      if (way === '1' && type === 'tap') { imageEvent();return; }
+      if (way === '1' && type === 'tap') { imageEvent(true);return; }
       if (way === '4' && type === 'tap') return;
-      if (click && (way === '4' ? type === 'doubleTap' : type === 'tap')) {
+      if (way === '4' ? type === 'doubleTap' : type === 'tap' && (way === '0' || click)) {
         imageEvent();return;
       }
     }

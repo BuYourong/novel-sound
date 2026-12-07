@@ -976,6 +976,7 @@ class _ProjectionBuilder {
               bias: TextBoundaryBias.end,
             ),
             'top': piece.top,
+            'gapBefore': piece.gapBefore,
             'scale':
                 (piece.span.style?.fontSize ??
                     layout.spec.titleStyle.fontSize ??

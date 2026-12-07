@@ -7,11 +7,13 @@ class ReaderTitlePiece {
     required this.sourceStart,
     required this.top,
     required this.span,
+    this.gapBefore = 0,
   });
   final String text;
   final int sourceStart;
   final double top;
   final TextSpan span;
+  final double gapBefore;
 }
 
 List<int> _readerTitleCuts(String text, ReaderPreferences prefs) {
@@ -76,6 +78,7 @@ ReaderContentBlock _measureReaderTitle(
   final pieces = <ReaderTitlePiece>[];
   final lines = <ReaderTextLine>[];
   var y = spec.preferences.style.number('titleTopSpacing');
+  var gapBefore = 0.0;
   for (var i = 0; i + 1 < cuts.length; i++) {
     final raw = text.substring(cuts[i], cuts[i + 1]);
     final visible = raw.trim();
@@ -127,12 +130,13 @@ ReaderContentBlock _measureReaderTitle(
         sourceStart: sourceStart,
         top: y,
         span: span,
+        gapBefore: gapBefore,
       ),
     );
     y += painter.height;
     painter.dispose();
     if (i + 2 < cuts.length) {
-      y +=
+      gapBefore =
           _readerGlyphHeight(
             style.fontSize!,
             style.fontFamily,
@@ -140,6 +144,7 @@ ReaderContentBlock _measureReaderTitle(
           ) *
           spec.preferences.style.number('titleLineSpacingSub', 12) /
           10;
+      y += gapBefore;
     }
   }
   y += spec.preferences.style.number('titleBottomSpacing');

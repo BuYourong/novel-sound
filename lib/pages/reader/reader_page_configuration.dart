@@ -277,8 +277,10 @@ extension _ReaderPageConfiguration on _ReaderPageState {
       );
       unawaited(_savePreferences());
     }
-    if (previous.text('readThemeMode.v1') != settings.text('readThemeMode.v1'))
+    if (previous.text('readThemeMode.v1') !=
+        settings.text('readThemeMode.v1')) {
       _applyReaderTheme(settings.text('readThemeMode.v1'));
+    }
     _syncKeepLight();
     _syncVolumeKeyEnabled();
     _syncSystemBars();
@@ -502,8 +504,9 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     if (text == null ||
         text == paragraph.text ||
         !mounted ||
-        _chapter.itemId != chapterId)
+        _chapter.itemId != chapterId) {
       return;
+    }
     if (!identical(original, _chapterContent)) {
       _showMessage('正文已更新，请重新打开编辑');
       return;

@@ -61,6 +61,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
       variant: variant,
     ),
     preset: _effectivePreset,
+    textColor: _displayPreferences.effectiveTextColor,
     onTap: () => unawaited(
       _showIdeas(
         focusParaIndex: paraIndex,

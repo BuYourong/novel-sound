@@ -235,8 +235,9 @@ extension _ReaderPageAutoRead on _ReaderPageState {
   }
 
   double _autoReadViewportHeight() {
-    if (_nativeEpub)
+    if (_nativeEpub) {
       return _epubPosition?.viewportHeight ?? _epubViewport.height;
+    }
     if (_paged) return _chapterLayout?.spec.viewport.height ?? 0;
     if (_scrollController.hasClients) {
       return _scrollController.position.viewportDimension;
