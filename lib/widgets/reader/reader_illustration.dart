@@ -25,8 +25,8 @@ class ReaderIllustration extends StatefulWidget {
   final PosterCache? cacheManager;
   final bool allowFullscreen;
 
-  /// 章节正文插图在 Windows 上走 HEIC 桥；评论配图等缩略图显式传 false，
-  /// 保持原来的网络解码路径（这些图没有 HEIF 来源，也不需要 WIC 通道）。
+  /// 默认在 Windows 上为地址路径以 .heic 或 .heif 结尾的插图启用 WIC 解码。
+  /// 正文和评论配图共用此路径，评论缩略图沿用调用方指定的解码尺寸上限。
   final bool allowHeifBridge;
 
   /// Decode cap for the inline view. Defaults leave chapter illustrations at
