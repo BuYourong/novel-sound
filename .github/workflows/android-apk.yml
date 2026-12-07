@@ -563,10 +563,15 @@ jobs:
   # Flutter SDK and resolved package config -- so it runs here in
   # parallel and drops ~5.5 minutes off the wall clock of the apk job.
   #
-  # It is NOT a reduced suite: `flutter test` with no arguments is the same
-  # full run (2000+ tests) the apk job used to execute, and scripts/test_quick.sh
-  # documents that full run as the pre-handoff gate.
+  # It is NOT a reduced suite: the four round-robin shards dynamically partition
+  # every test/**/*_test.dart file (guarded for exact union equality, no skips
+  # or duplicates), covering the same full run as `scripts/test_quick.sh --all`.
   dart-gate:
+    name: dart-gate (shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -604,20 +609,86 @@ jobs:
           sudo apt-get install -y --no-install-recommends libsecret-1-0
 
       - name: Analyze
+        if: matrix.shard == 0
         run: flutter analyze --no-pub
 
       # Size is review context, not a quality gate. Even a reporting error
       # must not block the build; analysis and functional checks stay enforced.
       - name: Report source sizes (informational)
+        if: matrix.shard == 0
         continue-on-error: true
         run: bash scripts/check_line_budget.sh
+
+      # 动态按轮询将 test/ 下全部 *_test.dart 分入 4 片，并断言 4 片并集与
+      # 全量文件完全一致（无重复、无遗漏），确保新增测试文件不会悄悄漏跑。
+      - name: Select and verify test shard
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: '4'
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+
+          shard_index = int(os.environ['SHARD_INDEX'])
+          shard_total = int(os.environ['SHARD_TOTAL'])
+          if not (0 <= shard_index < shard_total):
+              raise SystemExit(f'Invalid shard {shard_index}/{shard_total}')
+
+          all_files = sorted(
+              p.as_posix()
+              for p in pathlib.Path('test').rglob('*_test.dart')
+              if p.is_file()
+          )
+          if not all_files:
+              raise SystemExit('No *_test.dart files discovered under test/')
+
+          buckets = [
+              [f for idx, f in enumerate(all_files) if idx % shard_total == s]
+              for s in range(shard_total)
+          ]
+          flattened = [f for bucket in buckets for f in bucket]
+          if len(flattened) != len(set(flattened)):
+              raise SystemExit('Duplicate test files detected across shards')
+          if set(flattened) != set(all_files) or len(flattened) != len(all_files):
+              missing = sorted(set(all_files) - set(flattened))
+              extra = sorted(set(flattened) - set(all_files))
+              raise SystemExit(f'Shard union mismatch: missing={missing} extra={extra}')
+          if len(all_files) >= shard_total and any(len(b) == 0 for b in buckets):
+              raise SystemExit(f'Empty shard bucket detected: {[len(b) for b in buckets]}')
+
+          mine = buckets[shard_index]
+          counts = [len(b) for b in buckets]
+          print(
+              f'Shard union guard OK: total={len(all_files)} files, '
+              f'per-shard={counts}, shard {shard_index}/{shard_total}={len(mine)} files'
+          )
+          ffi_in_shard = [
+              f for f in mine
+              if any(tok in f for tok in (
+                  'rust_host_integration_test.dart',
+                  'backend_service_test.dart',
+                  'backend_session_capability_test.dart',
+                  'linux_key_store_layout_test.dart',
+              ))
+          ]
+          print(f'Key FFI tests assigned to shard {shard_index}/{shard_total}: {ffi_in_shard}')
+
+          out_path = pathlib.Path(os.environ['RUNNER_TEMP']) / f'dart-test-shard-{shard_index}.nul'
+          out_path.write_bytes(b'\0'.join(f.encode('utf-8') for f in mine) + b'\0')
+          PY
 
       # --reporter compact prints progress ticks instead of one line per
       # passing test: passing tests whose names contain "failed"/"error"
       # (error-handling coverage) no longer look like failures in the log,
       # while failing tests still print their full exception and stack trace.
-      # --concurrency defaults to half the cores; it was pinned to 2 when this
-      # ran alongside native compilation in one runner. Here the suite owns
-      # the whole 4-vCPU machine, so 4 keeps every core busy.
+      # --concurrency defaults to half the cores; each shard owns its own
+      # 4-vCPU runner, so 4 keeps every core busy.
       - name: Test
-        run: flutter test --no-pub --concurrency=4 --reporter compact
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+        run: |
+          mapfile -d '' -t shard_files < "$RUNNER_TEMP/dart-test-shard-${SHARD_INDEX}.nul"
+          printf 'Running shard %s/4 (%d test files)...\n' "$SHARD_INDEX" "${#shard_files[@]}"
+          test "${#shard_files[@]}" -gt 0
+          flutter test --no-pub --concurrency=4 --reporter compact "${shard_files[@]}"
