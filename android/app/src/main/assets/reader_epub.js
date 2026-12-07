@@ -691,7 +691,9 @@
       document.addEventListener('touchcancel',()=>{pointerDown=false;gesture(false);},{passive:true});
       document.addEventListener('click',event=>{const target=event.target instanceof Element?event.target:null;if(target&&target.closest('a[href]'))event.preventDefault();clearTimeout(clickTimer);clickTimer=setTimeout(()=>clickAt(event,'tap'),310);});
       document.addEventListener('dblclick',event=>{event.preventDefault();clearTimeout(clickTimer);clickAt(event,'doubleTap');});
-      savedOffset=clamp(number(value.offset,0),0,sourceLength);settle(number(value.offset,0),'prepare');
+      const offset = number(value.offset, 0);
+      savedOffset = offset < 0 ? -1 : clamp(offset, 0, sourceLength);
+      settle(savedOffset, 'prepare');
     }catch(error){busy=false;fail('PROJECTION_FAILED',error.message);}
   }
   function fragmentSource(fragment) {
