@@ -29,6 +29,7 @@ import '../widgets/home/home_design.dart';
 import '../widgets/settings/settings_archive_rows.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/settings/settings_home_list.dart';
+import '../widgets/settings/settings_presentation.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'about_page.dart';
 import 'core_library_page.dart';
@@ -363,15 +364,17 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
     } else {
-      body = SettingsScaffold(
-        title: '应用设置',
-        showBack: Navigator.of(context).canPop(),
-        body: SettingsHomeList(
-          categories: categories,
-          search: _search,
-          onSearchChanged: _searchChanged,
-          onOpen: (category, itemTitle) =>
-              _openCategory(context, category, itemTitle),
+      body = SettingsPresentation(
+        child: SettingsScaffold(
+          title: '应用设置',
+          showBack: Navigator.of(context).canPop(),
+          body: SettingsHomeList(
+            categories: categories,
+            search: _search,
+            onSearchChanged: _searchChanged,
+            onOpen: (category, itemTitle) =>
+                _openCategory(context, category, itemTitle),
+          ),
         ),
       );
     }

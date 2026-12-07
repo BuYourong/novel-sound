@@ -1,7 +1,9 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../pages/settings_category_page.dart';
 import '../home/home_design.dart';
+import 'settings_presentation.dart';
 
 /// The phone home and desktop sidebar search the same visible category rows.
 class SettingsHomeList extends StatelessWidget {
@@ -23,6 +25,7 @@ class SettingsHomeList extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
+    final polished = SettingsPresentation.of(context);
     final query = search.text.trim().toLowerCase();
     final results = <(SettingsCategory, SettingsItem?)>[];
     if (query.isNotEmpty) {
@@ -55,12 +58,19 @@ class SettingsHomeList extends StatelessWidget {
             decoration: InputDecoration(
               hintText: '搜索设置项...',
               hintStyle: TextStyle(color: palette.muted),
-              prefixIcon: Icon(Icons.search, color: palette.muted, size: 22),
+              prefixIcon: Icon(
+                polished ? LucideIcons.search : Icons.search,
+                color: palette.muted,
+                size: polished ? 20 : 22,
+              ),
               suffixIcon: search.text.isEmpty
                   ? null
                   : IconButton(
                       tooltip: '清空搜索',
-                      icon: const Icon(Icons.close, size: 20),
+                      icon: Icon(
+                        polished ? LucideIcons.x : Icons.close,
+                        size: 20,
+                      ),
                       onPressed: () {
                         search.clear();
                         onSearchChanged('');
@@ -68,7 +78,9 @@ class SettingsHomeList extends StatelessWidget {
                     ),
               filled: true,
               fillColor: palette.soft,
-              contentPadding: const EdgeInsets.symmetric(vertical: 14),
+              contentPadding: EdgeInsets.symmetric(
+                vertical: polished ? 12 : 14,
+              ),
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(28),
                 borderSide: BorderSide.none,
@@ -147,7 +159,12 @@ class SettingsCategoryRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final palette = HomePalette.of(context);
-    final color = palette.eink ? palette.ink : _categoryColor(category.title);
+    final polished = SettingsPresentation.of(context);
+    final color = polished
+        ? palette.accentText
+        : palette.eink
+        ? palette.ink
+        : _categoryColor(category.title);
     return Material(
       color: selected ? color.withValues(alpha: .07) : Colors.transparent,
       child: InkWell(
@@ -159,7 +176,10 @@ class SettingsCategoryRow extends StatelessWidget {
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 68),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+              padding: EdgeInsets.symmetric(
+                horizontal: 16,
+                vertical: polished ? 16 : 14,
+              ),
               child: Row(
                 children: [
                   Container(
@@ -167,9 +187,18 @@ class SettingsCategoryRow extends StatelessWidget {
                     height: 36,
                     decoration: BoxDecoration(
                       color: color.withValues(alpha: palette.dark ? .18 : .09),
-                      borderRadius: BorderRadius.circular(10),
+                      borderRadius: BorderRadius.circular(polished ? 8 : 10),
                     ),
-                    child: Icon(category.icon, size: 21, color: color),
+                    child: Icon(
+                      polished
+                          ? settingsPresentationIcon(
+                              category.title,
+                              category.icon,
+                            )
+                          : category.icon,
+                      size: polished ? 20 : 21,
+                      color: color,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
@@ -198,7 +227,11 @@ class SettingsCategoryRow extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  Icon(Icons.chevron_right, size: 22, color: palette.muted),
+                  Icon(
+                    polished ? LucideIcons.chevron_right : Icons.chevron_right,
+                    size: polished ? 20 : 22,
+                    color: palette.muted,
+                  ),
                 ],
               ),
             ),

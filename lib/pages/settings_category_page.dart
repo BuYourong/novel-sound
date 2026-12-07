@@ -1,32 +1,18 @@
-// Settings category container.
-//
-// Layout ported from Wenku8_Flutter (revision ebcd7f1) `lib/pages.dart`
-// SettingsPage._sectionEntry + ArchiveFeaturePage option lists:
-//   ArchiveFeaturePage(title, code) with a ContentPanel of dividers.
-//
-// Mechanical substitutions:
-// - `AppControls.toggle` / `GlassSettingMenu` are provided by fqapp's ported
-//   settings components (`lib/widgets/wenku/glass_controls.dart`,
-//   `setting_menu.dart`) through `SettingsToggleRow` /
-//   `GlassSettingMenu`.
-// - `ArchiveFeaturePage` -> `SettingsArchivePage`, which renders the same
-//   header but omits the back button when the nearest Navigator has no route
-//   to pop (the Windows two-pane shell).
-// - The page keeps fqapp's `SettingsCategory` / `SettingsItem` data model so
-//   the Windows two-pane [DesktopSettingsBody] keeps working unchanged.
-// - `rowBuilder` is an fqapp addition: settings rows whose control is a
-//   full-width `GlassSettingMenu` cannot be expressed as a trailing widget.
-//   It renders exactly the upstream row shape inside the shared panel.
+// One category inventory and existing controls, with a flat mobile shell.
+// Windows retains the archive/classic panels from Wenku8_Flutter ebcd7f1.
 
 import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:flutter/rendering.dart';
-import 'package:material_ui/material_ui.dart' show Theme;
+import 'package:material_ui/material_ui.dart' show Theme, Divider;
 
 import '../services/app_style_tokens.dart';
 import '../services/drama_feature_preferences.dart';
+import '../services/desktop_platform.dart' show isWindowsDesktop;
+import '../widgets/home/home_design.dart';
 import '../widgets/settings/classic_settings_icons.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/settings/settings_scroll_anchor.dart';
+import '../widgets/settings/settings_presentation.dart';
 
 import '../widgets/settings/settings_archive_page.dart';
 import '../widgets/settings/settings_archive_rows.dart';
@@ -104,8 +90,7 @@ String settingsCategoryCode(String title) => switch (title) {
   _ => 'SYSTEM / SETTINGS',
 };
 
-/// The per-category settings page: archive masthead + one panel of setting
-/// rows, matching upstream `ArchiveFeaturePage` option lists.
+/// Category rows retain their callbacks and use the selected presentation.
 class SettingsCategoryPage extends StatefulWidget {
   final String title;
   final List<SettingsItem> items;
@@ -171,7 +156,7 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
     if (target is! RenderBox || !target.attached) return;
     final viewport = RenderAbstractViewport.maybeOf(target);
     if (viewport == null) return;
-    final inset = AppStyleTokens.of(context).isClassic
+    final inset = !isWindowsDesktop || AppStyleTokens.of(context).isClassic
         ? 12.0
         : archiveChromeInset(context) + 12;
     final position = _scroll.position;
@@ -207,6 +192,52 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
       );
     }
     final items = widget.itemsBuilder?.call(context) ?? widget.items;
+    if (!isWindowsDesktop) {
+      final classic = AppStyleTokens.of(context).isClassic;
+      final page = SettingsPresentation(
+        child: Builder(
+          builder: (context) {
+            final rows = [for (final item in items) _buildItem(item, context)];
+            final safe = MediaQuery.paddingOf(context);
+            return SettingsScaffold(
+              title: widget.title,
+              showBack: Navigator.of(context).canPop(),
+              body: ListView(
+                key: _listKey,
+                controller: _scroll,
+                padding: EdgeInsets.fromLTRB(
+                  16 + safe.left,
+                  12,
+                  16 + safe.right,
+                  24 + safe.bottom,
+                ),
+                children: [
+                  if (classic)
+                    SettingsGroupCard(children: rows)
+                  else
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        for (var index = 0; index < rows.length; index++) ...[
+                          if (index > 0)
+                            Divider(
+                              height: 0,
+                              thickness: 0,
+                              indent: 48,
+                              color: HomePalette.of(context).line,
+                            ),
+                          rows[index],
+                        ],
+                      ],
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+      return classic ? page : WenkuScope(entrance: false, child: page);
+    }
     if (AppStyleTokens.of(context).isClassic) {
       return SettingsScaffold(
         title: widget.title,
@@ -217,7 +248,7 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           children: [
             SettingsGroupCard(
-              children: [for (final item in items) _buildItem(item)],
+              children: [for (final item in items) _buildItem(item, context)],
             ),
           ],
         ),
@@ -241,7 +272,7 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
             ),
             children: [
               SettingsPanel(
-                children: [for (final item in items) _buildItem(item)],
+                children: [for (final item in items) _buildItem(item, context)],
               ),
             ],
           ),
@@ -250,35 +281,50 @@ class _SettingsCategoryPageState extends State<SettingsCategoryPage> {
     );
   }
 
-  Widget _buildItem(SettingsItem item) {
-    final row = _buildRow(item);
+  Widget _buildItem(SettingsItem item, BuildContext context) {
+    final row = _buildRow(item, context);
+    final highlight = isWindowsDesktop
+        ? Theme.of(context).colorScheme.primary
+        : HomePalette.of(context).accentText;
     return Container(
       key: _anchor.keyFor(item.title),
       decoration: BoxDecoration(
         color: item.title == _highlighted
-            ? Theme.of(context).colorScheme.primary.withValues(alpha: .14)
+            ? highlight.withValues(alpha: .14)
             : null,
-        borderRadius: BorderRadius.circular(10),
+        borderRadius: BorderRadius.circular(isWindowsDesktop ? 10 : 8),
         border: item.title == _highlighted
-            ? Border.all(color: Theme.of(context).colorScheme.primary)
+            ? Border.all(color: highlight)
             : null,
       ),
       child: row,
     );
   }
 
-  Widget _buildRow(SettingsItem item) {
+  Widget _buildRow(SettingsItem item, BuildContext context) {
     final rowBuilder = item.rowBuilder;
     if (rowBuilder != null) return rowBuilder(context);
     final trailing = item.trailingBuilder?.call(context) ?? item.trailing;
-    if (AppStyleTokens.of(context).isClassic) {
+    if (!isWindowsDesktop || AppStyleTokens.of(context).isClassic) {
       return SettingsRow(
-        icon: classicSettingsIcon(item.title, item.icon),
-        iconTile: true,
+        icon: isWindowsDesktop
+            ? classicSettingsIcon(item.title, item.icon)
+            : settingsPresentationIcon(item.title, item.icon),
+        iconTile: AppStyleTokens.of(context).isClassic,
         title: item.title,
-        subtitle: item.subtitle,
+        subtitle: !isWindowsDesktop && item.title == '主题风格'
+            ? null
+            : item.subtitle,
         trailing: trailing,
-        onTap: item.onTap == null ? null : () => item.onTap!(context, setState),
+        onTap: item.onTap == null
+            ? null
+            : () {
+                if (!isWindowsDesktop &&
+                    !AppStyleTokens.of(context).isClassic) {
+                  AppHaptics.play(context, HapticCue.action);
+                }
+                item.onTap!(context, setState);
+              },
       );
     }
     return SettingsLinkRow(
