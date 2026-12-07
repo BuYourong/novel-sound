@@ -235,13 +235,18 @@ MuMu serial `127.0.0.1:16384`。原设置：`screen_off_timeout=60000`，`accele
 
 最终正文 CSS 视口 `600×372`，原图矩形为 `(40,16)–(600,356)`；截图和 UI 树显示原图物理范围 `[60,540][900,1050]`，位于正文 `[0,516][900,1074]` 内。Hive 只解析上述固定书 ID，未输出其他书记录；运行事件摘录为 `media-runtime-selected-events.json`，DOM 读数为 `media-return-runtime.json`。本次三方结果证明新包纯图 `2/2`、源偏移 `4` 与第 8 章往返恢复通过，不沿用旧包结论。
 
-### 3. 清理项（验收记录提交时）
+### 3. 清理项（最终确认）
 
 - 开始续接时只读核查：本机无其他工作区活动构建；Paseo 当前 host `srv_gaIDzX4nRAsm`（包含后台工作区）只有本会话 `e3dbc717-35da-47bb-855a-75521cdb279d` 活动。其他树历史 tester PID `2544` 与 Gradle daemon PID `15396` 保留，未终止。
-- 此次仅复用正确包进程 `3304` 和既有捕获服务，不构建、不重装、不改测试。此刻全局清理仍待收尾前再次核查 MuMu 使用归属，尚未将恢复灭屏、卸载或停机写成已执行。
+- 此次仅复用正确包进程 `3304` 和既有捕获服务，不构建、不重装、不改测试。验收记录先提交推送为 `03ec99283a4d3d69cd6e132304d46beaee607ced`，当时将清理如实标记为待核查；以下记录随后已实际执行的清理。
+- `2026-12-08 02:32（UTC+08:00）` 收尾前再次查询 Paseo（包含后台工作区及近 12 小时 running／initializing／idle 代理），只有本会话；进程检查没有其他工作区活动构建或其他设备操作，仅有本工作区捕获服务。未发现隔壁继续使用 MuMu，执行最后使用者的全局清理。
+- 通过原临时 JDWP 通道调用 `WebView.setWebContentsDebuggingEnabled(false)`，返回明确为 `setWebContentsDebuggingEnabled(false) on onTouchEvent`，留证 `cleanup-webview-debug.txt`。随后 `/stop` 停止捕获服务，移除本轮 `tcp:9311`、`tcp:9314` ADB 转发；未使用 remove-all 或停止共享 ADB server。
+- 枚举设备用户，仅用户 `0`；完整包列表当时只含 `com.fqapp.fqapp.mod.debug`，旧包 `com.fqapp.fqapp` 已不存在。将灭屏超时 `1800000→60000` 并读回 `60000`，自动旋转仍为 `1`。卸载正确 debug 包返回 `Success`；再次读取完整包列表已无 fqapp，两个指定包均不存在。没有将旧包的“已不存在”误写为本轮卸载成功。
+- MuMu VM `0` 只执行一次 shutdown，读回 Android 与 VM 进程均停止后，再执行 `main close`。`02:34:30` 最终确认：`is_android_started=false,is_process_started=false,is_main=false`，主界面／设备／VM 进程与本轮捕获／JDI 进程均无残留；本轮 `9311–9314` 无监听，ADB 转发列表为空。其他树 tester PID `2544` 与 Gradle daemon PID `15396` 仍在，未终止；未关闭宿主后台服务或修改 CPU／内存配置。
+- 清理前已保存三份目标书 Hive 快照；实际状态见 `cleanup-before.json`、`cleanup-device.json`、`cleanup-shutdown.json`、`cleanup-confirmed.json`。证据及公共 Download 样书、图片保留。此次没有因其他工作区占用而留下的全局清理待办。
 
 ### 4. 遗留风险与阻塞
 
 - 本轮指定的严格锚点、反向文字跨章及新包媒体往返均已通过；继续保持 `reader-port-wip`，不动 `master`，不创建任何 PR（含草稿）。
 - 设备证据仅覆盖 MuMu；没有物理真机、冷启动位置恢复或 AI 真实提供商验收。本轮不新增、修改或运行测试，不扩大为 EPUB 全量移植已完成。
-- 临时 WebView 调试、捕获服务及端口转发、灭屏超时和 MuMu 安装数据仍待下述最终收尾记录确认。
+- 本轮设备清理已完成；应用安装数据已随卸载移除，后续设备验收需要重新安装和准备应用内样书／设置，本机证据可供复查。
