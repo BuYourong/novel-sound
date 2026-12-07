@@ -1629,7 +1629,12 @@ class ReaderPageContent extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: EdgeInsets.fromLTRB(spec.paddingLeft, spec.pagePadding, spec.paddingRight, spec.pagePaddingBottom),
+      padding: EdgeInsets.fromLTRB(
+        spec.paddingLeft,
+        spec.pagePadding,
+        spec.paddingRight,
+        spec.pagePaddingBottom,
+      ),
       // Very short landscape windows can be smaller than one scaled text line.
       // Keep that line accessible instead of cropping it or dropping text.
       child: page.height > spec.pageHeight + .001

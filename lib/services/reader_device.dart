@@ -120,11 +120,24 @@ class ReaderDevice {
     }
   }
 
-  Future<void> configureReader({required int orientation, required bool bodyToCutout, required bool avoidCutout}) async {
+  Future<void> configureReader({
+    required int orientation,
+    required bool bodyToCutout,
+    required bool avoidCutout,
+  }) async {
     if (_closed) return;
-    try {await _channel.invokeMethod<void>('configureReader', {'orientation':orientation,'bodyToCutout':bodyToCutout,'avoidCutout':avoidCutout,'session':_session});}
-    on MissingPluginException { /* Desktop uses the existing window geometry. */ }
-    on PlatformException { /* Retry when the activity is resumed. */ }
+    try {
+      await _channel.invokeMethod<void>('configureReader', {
+        'orientation': orientation,
+        'bodyToCutout': bodyToCutout,
+        'avoidCutout': avoidCutout,
+        'session': _session,
+      });
+    } on MissingPluginException {
+      /* Desktop uses the existing window geometry. */
+    } on PlatformException {
+      /* Retry when the activity is resumed. */
+    }
   }
 
   Future<void> suspend() => _finish('suspend');

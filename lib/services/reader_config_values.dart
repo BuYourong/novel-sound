@@ -15,11 +15,16 @@ class ReaderConfigValues {
     return value is num && value.isFinite ? value.toDouble() : fallback;
   }
 
-  int integer(String key, [int fallback = 0]) => number(key, fallback.toDouble()).round();
-  bool flag(String key, [bool fallback = false]) => values[key] is bool ? values[key] as bool : fallback;
-  String text(String key, [String fallback = '']) => values[key] is String ? values[key] as String : fallback;
+  int integer(String key, [int fallback = 0]) =>
+      number(key, fallback.toDouble()).round();
+  bool flag(String key, [bool fallback = false]) =>
+      values[key] is bool ? values[key] as bool : fallback;
+  String text(String key, [String fallback = '']) =>
+      values[key] is String ? values[key] as String : fallback;
   List<String> strings(String key, [List<String> fallback = const []]) =>
-      values[key] is List ? (values[key] as List).whereType<String>().toList() : fallback;
+      values[key] is List
+      ? (values[key] as List).whereType<String>().toList()
+      : fallback;
 
   ReaderConfigValues update(Map<String, dynamic> changes) =>
       ReaderConfigValues(Map.unmodifiable({...values, ...changes}));
@@ -31,7 +36,9 @@ class ReaderConfigValues {
   );
 
   @override
-  bool operator ==(Object other) => other is ReaderConfigValues && jsonEncode(values) == jsonEncode(other.values);
+  bool operator ==(Object other) =>
+      other is ReaderConfigValues &&
+      jsonEncode(values) == jsonEncode(other.values);
 
   @override
   int get hashCode => jsonEncode(values).hashCode;

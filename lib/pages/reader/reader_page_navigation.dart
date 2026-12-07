@@ -201,7 +201,9 @@ extension _ReaderPageNavigation on _ReaderPageState {
       return;
     }
     final current = _chapterLayout;
-    if (current == null || !identical(replacement, _replacement) || sceneRevision != _layoutSceneRevision) {
+    if (current == null ||
+        !identical(replacement, _replacement) ||
+        sceneRevision != _layoutSceneRevision) {
       _showMessage('正文已更新，请重新查找');
       return;
     }

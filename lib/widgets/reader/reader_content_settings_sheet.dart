@@ -92,8 +92,9 @@ class _ReaderContentEditorState extends State<_ReaderContentEditor> {
       ),
     );
     controller.dispose();
-    if (result != null)
+    if (result != null) {
       await change(() => ReaderContentConfig.saveGlobal({key: result}));
+    }
   }
 
   @override
