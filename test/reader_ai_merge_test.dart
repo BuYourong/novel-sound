@@ -455,7 +455,10 @@ class _Bookmarks extends ReaderBookmarkStore {
   Future<List<ReaderBookmark>> loadBook(String bookId) async =>
       entries.where((mark) => mark.bookId == bookId).toList();
   @override
-  Future<void> add(ReaderBookmark mark) async {
+  Future<void> add(ReaderBookmark mark, {bool preserveExisting = false}) async {
+    if (preserveExisting && entries.any((entry) => entry.key == mark.key)) {
+      return;
+    }
     entries.removeWhere((entry) => entry.key == mark.key);
     entries.add(mark);
     changes.value++;

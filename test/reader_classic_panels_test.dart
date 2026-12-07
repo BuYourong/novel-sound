@@ -2399,7 +2399,13 @@ class _PanelStore extends ReaderBookmarkStore {
   }
 
   @override
-  Future<void> add(ReaderBookmark record) async {
+  Future<void> add(
+    ReaderBookmark record, {
+    bool preserveExisting = false,
+  }) async {
+    if (preserveExisting && records.any((entry) => entry.key == record.key)) {
+      return;
+    }
     records.removeWhere((entry) => entry.key == record.key);
     records.add(record);
     changes.value++;

@@ -213,7 +213,12 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     super.didChangeDependencies();
     final scaler = MediaQuery.textScalerOf(context);
     // Uniform row height keeps current positioning and fast scrolling exact.
-    _rowExtent = math.max(48, scaler.scale(20) + scaler.scale(16) + 18);
+    _rowExtent = math.max(
+      48,
+      (scaler.scale(15) * 1.3).ceilToDouble() +
+          (scaler.scale(12) * 1.3).ceilToDouble() +
+          20,
+    );
     _positionCurrent();
   }
 
@@ -614,6 +619,8 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
           builder: (context, constraints) {
             final compact =
                 constraints.maxHeight < 400 || constraints.maxWidth < 340;
+            final hideIdentity = constraints.maxHeight < 260;
+            final hideSummary = constraints.maxHeight < 180;
             return Column(
               children: [
                 _topBar(),
@@ -635,9 +642,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                       ),
                       child: Column(
                         children: [
-                          _bookIdentity(compact),
+                          if (!hideIdentity) _bookIdentity(compact),
                           _tabBar(),
-                          _summary(),
+                          if (!hideSummary) _summary(),
                           Expanded(
                             child: TabBarView(
                               controller: _tabs,

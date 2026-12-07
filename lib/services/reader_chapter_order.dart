@@ -11,18 +11,28 @@ class ReaderChapterOrder {
   static const _key = 'reader_reversed_books_v1';
   final _reversed = <String>{};
   final _listeners = <String, Set<Future<void> Function()>>{};
+  bool _loaded = false;
   Future<void>? _loading;
   Future<void> _writes = Future<void>.value();
 
-  Future<void> load() => _loading ??= _load();
+  Future<void> load() {
+    if (_loaded) return Future<void>.value();
+    return _loading ??= _load();
+  }
 
   Future<void> _load() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _reversed.addAll(prefs.getStringList(_key) ?? const []);
+      final raw = prefs.get(_key);
+      _reversed.clear();
+      if (raw is List) {
+        _reversed.addAll(raw.whereType<String>());
+      }
+      _loaded = true;
     } catch (_) {
+      // Fall back to source order when SharedPreferences is unavailable.
+    } finally {
       _loading = null;
-      rethrow;
     }
   }
 

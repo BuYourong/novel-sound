@@ -1,5 +1,4 @@
 import 'platform_channel.dart';
-import 'reader_chapter_order.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -148,9 +147,7 @@ class BookTxtExport extends ValueNotifier<BookTxtExportState> {
 
     final List<Chapter> chapters;
     try {
-      final source = await directoryLoader(bookId).timeout(timeout);
-      await ReaderChapterOrder.instance.load();
-      chapters = ReaderChapterOrder.instance.chapters(bookId, source);
+      chapters = await directoryLoader(bookId).timeout(timeout);
     } catch (_) {
       if (_alive(job)) {
         value = const BookTxtExportState(message: '导出失败：目录获取失败，请检查网络后重试');

@@ -25,11 +25,15 @@ class ReaderTocPreferences extends ChangeNotifier {
   }
 
   Future<void> _read() async {
-    final preferences = await SharedPreferences.getInstance();
-    _useReplace = preferences.getBool(_replaceKey) ?? false;
-    _loadWordCount = preferences.getBool(_wordCountKey) ?? false;
-    _loaded = true;
-    notifyListeners();
+    try {
+      final preferences = await SharedPreferences.getInstance();
+      _useReplace = preferences.getBool(_replaceKey) ?? false;
+      _loadWordCount = preferences.getBool(_wordCountKey) ?? false;
+      _loaded = true;
+      notifyListeners();
+    } catch (_) {
+      // Fall back to defaults when SharedPreferences is unavailable.
+    }
   }
 
   Future<void> setUseReplace(bool value) => _save(_replaceKey, value);

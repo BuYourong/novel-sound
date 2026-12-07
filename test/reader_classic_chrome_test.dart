@@ -1522,22 +1522,41 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
-  testWidgets('经典自动翻页在菜单内高亮，可关闭并保留阅读位置', (tester) async {
+  testWidgets('经典自动翻页通过浮层激活与停止并保留阅读位置', (tester) async {
     final store = AppThemeStyleStore();
     addTearDown(store.dispose);
     await store.select(AppThemeStyle.classic);
     await _mountReader(tester, store);
     await _openControls(tester);
+    int page() =>
+        tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex;
+    final initialPage = page();
     final entry = find.byKey(const ValueKey('reader-auto-turn-entry'));
     await tester.tap(entry);
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.byKey(const ValueKey('reader-page-surface')));
     await tester.pumpAndSettle();
-    bool active() => tester
-        .widget<ReaderClassicControls>(find.byType(ReaderClassicControls))
-        .autoTurnActive;
-    expect(active(), isTrue);
-    await tester.tap(entry);
+    expect(
+      find.byKey(const ValueKey('reader-auto-read-sheet')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .widget<ReaderPagedView>(find.byType(ReaderPagedView))
+          .autoReadProgress,
+      isNotNull,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-auto-read-stop')));
     await tester.pumpAndSettle();
-    expect(active(), isFalse);
+    expect(find.byKey(const ValueKey('reader-auto-read-sheet')), findsNothing);
+    await _openControls(tester);
+    expect(
+      tester
+          .widget<ReaderClassicControls>(find.byType(ReaderClassicControls))
+          .autoTurnActive,
+      isFalse,
+    );
+    expect(page(), initialPage);
     await tester.pumpWidget(const SizedBox.shrink());
   });
 
@@ -2010,7 +2029,10 @@ class _Bookmarks extends ReaderBookmarkStore {
       entries.where((mark) => mark.bookId == bookId).toList();
 
   @override
-  Future<void> add(ReaderBookmark mark) async {
+  Future<void> add(ReaderBookmark mark, {bool preserveExisting = false}) async {
+    if (preserveExisting && entries.any((entry) => entry.key == mark.key)) {
+      return;
+    }
     entries.removeWhere((entry) => entry.key == mark.key);
     entries.add(mark);
     changes.value++;

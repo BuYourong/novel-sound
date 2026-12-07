@@ -300,7 +300,7 @@ extension _ReaderToc on _ReaderPageState {
   }
 
   Future<void> _showDirectory() async {
-    _stopAutoTurn();
+    _pauseAutoTurn();
     _readerPanelOpen = true;
     _setControlsVisible(false);
     Set<String> cachedIds = {};
@@ -345,5 +345,6 @@ extension _ReaderToc on _ReaderPageState {
     if (selected is ReaderUnderline || selected is ReaderRangeUnderline) {
       await _openTocUnderline(selected);
     }
+    if (mounted) _resumeAutoReadAfterMenu();
   }
 }
