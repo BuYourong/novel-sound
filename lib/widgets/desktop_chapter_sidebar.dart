@@ -23,8 +23,10 @@ class DesktopChapterSidebar extends StatefulWidget {
     this.collapseTooltip = '收起目录',
     this.onCollapse,
     this.showBorder = true,
+    this.content,
   });
 
+  final Widget? content;
   final double width;
   final String chapterUnit;
   final List<Chapter> chapters;
@@ -126,142 +128,149 @@ class _DesktopChapterSidebarState extends State<DesktopChapterSidebar> {
         ),
         child: Material(
           color: Colors.transparent,
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
-                child: Row(
-                  children: [
-                    Text(
-                      '目录',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                        color: ink,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        '共 ${widget.chapters.length} ${widget.chapterUnit}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 11.5, color: muted),
-                      ),
-                    ),
-                    if (widget.onCollapse != null)
-                      IconButton(
-                        tooltip: widget.collapseTooltip,
-                        visualDensity: VisualDensity.compact,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 30,
-                          height: 30,
+          child:
+              widget.content ??
+              Column(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(14, 10, 8, 6),
+                    child: Row(
+                      children: [
+                        Text(
+                          '目录',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            color: ink,
+                          ),
                         ),
-                        padding: EdgeInsets.zero,
-                        hoverColor: effectiveHover,
-                        onPressed: widget.onCollapse,
-                        icon: Icon(
-                          LucideIcons.panel_left_close,
-                          size: 16,
-                          color: muted,
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            '共 ${widget.chapters.length} ${widget.chapterUnit}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11.5, color: muted),
+                          ),
                         ),
-                      ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
-                child: SizedBox(
-                  height: 34,
-                  child: TextField(
-                    controller: _searchCtrl,
-                    cursorColor: accent,
-                    style: TextStyle(fontSize: 12.5, color: ink),
-                    decoration: InputDecoration(
-                      hintText: '搜索目录',
-                      hintStyle: TextStyle(fontSize: 12.5, color: muted),
-                      isDense: true,
-                      filled: true,
-                      fillColor: effectiveInputFill,
-                      contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 0,
-                      ),
-                      prefixIcon: Icon(
-                        LucideIcons.search,
-                        size: 14,
-                        color: muted,
-                      ),
-                      prefixIconConstraints: const BoxConstraints.tightFor(
-                        width: 30,
-                        height: 34,
-                      ),
-                      suffixIcon: _query.isEmpty
-                          ? null
-                          : IconButton(
-                              tooltip: '清空',
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 28,
-                                height: 34,
-                              ),
-                              icon: Icon(LucideIcons.x, size: 13, color: muted),
-                              onPressed: () {
-                                _searchCtrl.clear();
-                                setState(() => _query = '');
-                              },
+                        if (widget.onCollapse != null)
+                          IconButton(
+                            tooltip: widget.collapseTooltip,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints.tightFor(
+                              width: 30,
+                              height: 30,
                             ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: border),
-                      ),
-                      focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: accent, width: 1.2),
-                      ),
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
-                        borderSide: BorderSide(color: border),
+                            padding: EdgeInsets.zero,
+                            hoverColor: effectiveHover,
+                            onPressed: widget.onCollapse,
+                            icon: Icon(
+                              LucideIcons.panel_left_close,
+                              size: 16,
+                              color: muted,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+                    child: SizedBox(
+                      height: 34,
+                      child: TextField(
+                        controller: _searchCtrl,
+                        cursorColor: accent,
+                        style: TextStyle(fontSize: 12.5, color: ink),
+                        decoration: InputDecoration(
+                          hintText: '搜索目录',
+                          hintStyle: TextStyle(fontSize: 12.5, color: muted),
+                          isDense: true,
+                          filled: true,
+                          fillColor: effectiveInputFill,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 0,
+                          ),
+                          prefixIcon: Icon(
+                            LucideIcons.search,
+                            size: 14,
+                            color: muted,
+                          ),
+                          prefixIconConstraints: const BoxConstraints.tightFor(
+                            width: 30,
+                            height: 34,
+                          ),
+                          suffixIcon: _query.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: '清空',
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints.tightFor(
+                                    width: 28,
+                                    height: 34,
+                                  ),
+                                  icon: Icon(
+                                    LucideIcons.x,
+                                    size: 13,
+                                    color: muted,
+                                  ),
+                                  onPressed: () {
+                                    _searchCtrl.clear();
+                                    setState(() => _query = '');
+                                  },
+                                ),
+                          enabledBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: border),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: accent, width: 1.2),
+                          ),
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(8),
+                            borderSide: BorderSide(color: border),
+                          ),
+                        ),
+                        onChanged: (value) =>
+                            setState(() => _query = value.trim()),
                       ),
                     ),
-                    onChanged: (value) => setState(() => _query = value.trim()),
                   ),
-                ),
+                  Divider(height: 1, thickness: 1, color: border),
+                  Expanded(
+                    child: indices.isEmpty
+                        ? Center(
+                            child: Text(
+                              '未找到匹配章节',
+                              style: TextStyle(fontSize: 12.5, color: muted),
+                            ),
+                          )
+                        : ListView.builder(
+                            controller: _scroll,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 6,
+                            ),
+                            itemExtent: _rowExtent,
+                            itemCount: indices.length,
+                            itemBuilder: (context, index) {
+                              final i = indices[index];
+                              final selected = i == widget.currentIndex;
+                              return _ChapterRowTile(
+                                title: widget.chapters[i].title,
+                                selected: selected,
+                                eink: effectiveEink,
+                                ink: ink,
+                                accent: accent,
+                                hoverColor: effectiveHover,
+                                onTap: () => widget.onSelected(i),
+                              );
+                            },
+                          ),
+                  ),
+                ],
               ),
-              Divider(height: 1, thickness: 1, color: border),
-              Expanded(
-                child: indices.isEmpty
-                    ? Center(
-                        child: Text(
-                          '未找到匹配章节',
-                          style: TextStyle(fontSize: 12.5, color: muted),
-                        ),
-                      )
-                    : ListView.builder(
-                        controller: _scroll,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
-                          vertical: 6,
-                        ),
-                        itemExtent: _rowExtent,
-                        itemCount: indices.length,
-                        itemBuilder: (context, index) {
-                          final i = indices[index];
-                          final selected = i == widget.currentIndex;
-                          return _ChapterRowTile(
-                            title: widget.chapters[i].title,
-                            selected: selected,
-                            eink: effectiveEink,
-                            ink: ink,
-                            accent: accent,
-                            hoverColor: effectiveHover,
-                            onTap: () => widget.onSelected(i),
-                          );
-                        },
-                      ),
-              ),
-            ],
-          ),
         ),
       ),
     );

@@ -55,8 +55,10 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
     required this.book,
     required this.loader,
     this.onContentAvailable,
+    this.readingOrder,
   }) : super(const ChapterDownloadState());
 
+  final List<Chapter>? readingOrder;
   final ChapterCache cache;
   final CachedBook book;
   final Future<String> Function(Chapter chapter) loader;
@@ -80,8 +82,9 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
   }) async {
     if (_disposed || value.running) return;
     final job = ++_job;
-    final chapters = book.chapters
-        .skip(startIndex.clamp(0, book.chapters.length))
+    final ordered = readingOrder ?? book.chapters;
+    final chapters = ordered
+        .skip(startIndex.clamp(0, ordered.length))
         .take(count <= 0 ? 0 : count)
         .toList(growable: false);
     var completed = 0;
@@ -264,6 +267,7 @@ class WholeBookDownload {
     required Future<String> Function(Chapter chapter) loader,
     required int startIndex,
     required int count,
+    List<Chapter>? readingOrder,
   }) {
     // Only one whole-book batch at a time. The previous one is cancelled, not
     // disposed: a page still listening to it (the stack keeps the book the user
@@ -271,7 +275,12 @@ class WholeBookDownload {
     // readout that no longer moves. Cancelling reports it through the usual
     // terminal state, and the chapters it already wrote stay on disk.
     _active?.cancel();
-    final download = ChapterDownload(cache: cache, book: book, loader: loader);
+    final download = ChapterDownload(
+      cache: cache,
+      book: book,
+      loader: loader,
+      readingOrder: readingOrder,
+    );
     _active = download;
     // The batch is fire-and-forget: its page (or the next one) reads progress
     // from the notifier instead of awaiting the future.

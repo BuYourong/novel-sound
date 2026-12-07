@@ -21,6 +21,7 @@ enum ChapterCacheShell { home, reader }
 class ChapterCacheSheet extends StatefulWidget {
   final CachedBook book;
   final int currentIndex;
+  final List<Chapter>? readingOrder;
   final bool includeCurrentChapter;
   final ChapterCache cache;
   final Future<String> Function(Chapter) loader;
@@ -42,6 +43,7 @@ class ChapterCacheSheet extends StatefulWidget {
     super.key,
     required this.book,
     required this.currentIndex,
+    this.readingOrder,
     this.includeCurrentChapter = false,
     required this.cache,
     required this.loader,
@@ -80,6 +82,7 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
     _batch = ChapterDownload(
       cache: widget.cache,
       book: widget.book,
+      readingOrder: widget.readingOrder,
       loader: widget.loader,
       onContentAvailable: widget.onContentAvailable,
     )..addListener(_onBatchChanged);

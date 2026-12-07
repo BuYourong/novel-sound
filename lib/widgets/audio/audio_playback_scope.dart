@@ -482,7 +482,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
         title: book.title,
         cover: book.coverUrl,
         chapters: book.chapters,
-        startIndex: tts.index,
+        startIndex: tts.canonicalIndex,
       );
       try {
         final override = AudioPlaybackScope.startListeningOverride;
@@ -552,7 +552,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
                 title: book.title,
                 cover: book.coverUrl,
                 chapters: book.chapters,
-                startIndex: session.index,
+                startIndex: session.canonicalIndex,
                 localOnly: book.localOnly,
                 chapterLoader: book.textLoader,
               ),

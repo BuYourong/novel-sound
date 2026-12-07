@@ -120,12 +120,14 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         title: widget.title,
         coverUrl: widget.cover,
         chapters: widget.chapters,
-        startIndex: _index,
+        startIndex: widget.chapters.indexWhere(
+          (c) => c.itemId == chapter.itemId,
+        ),
         initialContent: content,
         replacementSnapshot: snapshot,
         replacementStore: _replacementStore,
-        displayResolver: (content, index) async {
-          final target = widget.chapters[index];
+        historyStore: _readerStore,
+        displayResolver: (content, target) async {
           final view = await AiReadingController.instance.viewFor(
             bookId: widget.bookId,
             chapterId: target.itemId,
@@ -203,7 +205,9 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _setState(() => _openingListening = true);
     _showMessage('正在开始播放…');
     final chapter = _chapter;
-    final chapterIndex = _index;
+    final chapterIndex = widget.chapters.indexWhere(
+      (c) => c.itemId == chapter.itemId,
+    );
     try {
       _stopAutoTurn();
       await _persistProgress();

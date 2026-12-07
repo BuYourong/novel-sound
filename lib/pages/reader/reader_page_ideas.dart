@@ -15,7 +15,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
     try {
       final ideas = await (loader ?? _defaultIdeas)(chapter.itemId);
       if (!mounted || generation != _loadGeneration) return;
-      if (chapter.itemId != widget.chapters[_index].itemId) return;
+      if (chapter.itemId != _chapters[_index].itemId) return;
       final cacheKey = '${widget.bookId}\u0000${chapter.itemId}';
       final previous = _ideasCache[cacheKey];
       _ideasCache[cacheKey] = (version: chapter.version, ideas: ideas);
@@ -129,7 +129,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
     // entry keeps the screenshot-matched resting height.
     final initialFactor = _ideasPanelFactor(anchor);
     _setControlsVisible(false);
-    final chapter = sourceChapter ?? widget.chapters[_index];
+    final chapter = sourceChapter ?? _chapters[_index];
     final replyLoader = _ideasReplyLoader(
       chapter,
       paraIndex: focusParaIndex,

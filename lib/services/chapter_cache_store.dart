@@ -68,6 +68,8 @@ class CachedBook {
           // Older catalogues restore an empty version; opening paragraph
           // comments resolves it from the online directory on demand.
           'version': chapter.version,
+          if (chapter.wordCount != null) 'wordCount': chapter.wordCount,
+          if (chapter.tag.isNotEmpty) 'tag': chapter.tag,
         },
     ],
   };
@@ -87,6 +89,10 @@ class CachedBook {
           title: value['title']?.toString() ?? '',
           volumeName: value['volumeName']?.toString() ?? '',
           version: value['version']?.toString() ?? '',
+          wordCount: value['wordCount'] is int && value['wordCount'] >= 0
+              ? value['wordCount'] as int
+              : null,
+          tag: value['tag']?.toString() ?? '',
         ),
       );
     }
@@ -350,6 +356,15 @@ class ChapterCacheStore implements ChapterCache {
     final record = book.toMap();
     final previous = box.get('book:${book.id}');
     if (previous is Map) {
+      final old = CachedBook.fromMap(previous);
+      final counts = {
+        for (final chapter in old?.chapters ?? <Chapter>[])
+          chapter.itemId: chapter.wordCount,
+      };
+      for (final row in record['chapters'] as List) {
+        final count = counts[row['itemId']];
+        if (row['wordCount'] == null && count != null) row['wordCount'] = count;
+      }
       for (final field in const [
         'cachedChapterIds',
         'cachedChapterCount',
@@ -367,6 +382,24 @@ class ChapterCacheStore implements ChapterCache {
     await box.put('book:${book.id}', record);
     await _sweepCatalogues(box, keepBook: book.id);
   });
+
+  Future<void> rememberWordCount(String bookId, String chapterId, int count) =>
+      _serializeCatalog((box) async {
+        final key = 'book:$bookId';
+        final raw = box.get(key);
+        if (raw is! Map || raw['chapters'] is! List) return;
+        final record = Map<String, dynamic>.from(raw);
+        record['chapters'] = [
+          for (final row in raw['chapters'] as List)
+            if (row is Map)
+              {
+                ...row,
+                if (row['itemId'] == chapterId && row['wordCount'] == null)
+                  'wordCount': count,
+              },
+        ];
+        await box.put(key, record);
+      });
 
   Future<void> _updateCatalogueAfterWrite({
     required String bookId,

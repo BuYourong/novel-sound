@@ -22,6 +22,7 @@ import '../services/book_open_preferences.dart';
 import '../services/catalogue_order_preferences.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/chapter_download.dart';
+import '../services/reader_chapter_order.dart';
 import '../services/connectivity_status.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
@@ -2108,10 +2109,15 @@ class _DetailPageState extends State<DetailPage> {
   /// of the batch, so resuming a download does not re-fetch them.
   Future<void> _startWholeBookDownload(ChapterCache cache) async {
     final cached = await cache.cachedChapterIds(_contentId);
+    await ReaderChapterOrder.instance.load();
+    final ordered = ReaderChapterOrder.instance.chapters(
+      _contentId,
+      _allChapters,
+    );
     if (!mounted) return;
     var startIndex = -1;
-    for (var i = 0; i < _allChapters.length; i++) {
-      if (!cached.contains(_allChapters[i].itemId)) {
+    for (var i = 0; i < ordered.length; i++) {
+      if (!cached.contains(ordered[i].itemId)) {
         startIndex = i;
         break;
       }
@@ -2120,7 +2126,7 @@ class _DetailPageState extends State<DetailPage> {
       _snack('已全部缓存');
       return;
     }
-    final count = _allChapters.length - startIndex;
+    final count = ordered.length - startIndex;
     _attachDownload(
       WholeBookDownload.start(
         cache: cache,
@@ -2135,6 +2141,7 @@ class _DetailPageState extends State<DetailPage> {
             (chapter) => ApiClient.instance.contentText(chapter.itemId),
         startIndex: startIndex,
         count: count,
+        readingOrder: ordered,
       ),
     );
   }

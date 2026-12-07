@@ -37,7 +37,7 @@ extension _ReaderJoinedContent on _ReaderPageState {
     int index,
     ReaderLayoutSpec spec,
   ) async {
-    final chapter = widget.chapters[index];
+    final chapter = _chapters[index];
     final ideasFuture = _joinedIdeas(chapter);
     final marksFuture = _joinedMarks(chapter);
     final loaded = await _chapterText(chapter);
@@ -191,13 +191,13 @@ extension _ReaderJoinedContent on _ReaderPageState {
         displayRevision: _aiRevision,
         aiView: _currentAiView,
       ),
-      chapterCount: widget.chapters.length,
+      chapterCount: _chapters.length,
       showParagraphBubbles: _preferences.showParagraphBubbles,
       loader: _loadJoinedChapter,
       onChapterComments: (index, chapter) => unawaited(
         _showIdeas(
           focusParaIndex: chapter.ideas.paragraphs.last.paraIndex,
-          sourceChapter: widget.chapters[index],
+          sourceChapter: _chapters[index],
           sourceIdeas: chapter.ideas,
         ),
       ),
