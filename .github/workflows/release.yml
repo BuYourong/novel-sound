@@ -462,7 +462,7 @@ jobs:
                 reason='iOS artifact 下载或校验失败（Download and verify optional iOS artifacts 步骤）'
               else
                 detail=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
-                  --jq '.jobs[] | select(.name | endswith("Build unsigned IPA and launch iOS simulator")) | .steps[]? | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\(.name) [\(.conclusion)]"' \
+                  --jq '.jobs[] | select((.name | startswith("ios / ")) or (.name | endswith("Build unsigned IPA and launch iOS simulator"))) | .name as $job | .steps[]? | select(.conclusion == "failure" or .conclusion == "cancelled" or .conclusion == "timed_out") | "\($job): \(.name) [\(.conclusion)]"' \
                   | paste -sd ';' -) || detail=''
                 reason="iOS job 结果为 $IOS_RESULT${detail:+；失败阶段：$detail}"
               fi
