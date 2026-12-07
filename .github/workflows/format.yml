@@ -32,7 +32,9 @@ jobs:
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（约 1.6 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
 
       - name: Resolve formatter and Dart language settings
         run: |

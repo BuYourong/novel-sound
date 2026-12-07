@@ -44,11 +44,17 @@ jobs:
           test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      # 实测（PR #619 run 47890973417）：在 3-vCPU / 7 GB 的 macos-15 runner 上
+      # 提前后台 boot 模拟器虽把烟测从 231s 降到 58s，但因内存/CPU 争抢导致
+      # Flutter 解压（83s -> 343s）与两次 Xcode 编译（327s -> 836s）严重退化，
+      # 总耗时反而从 ~11m 增至 22m，因此保持编译完成后再启动模拟器。
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（约 2 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
       - name: Resolve locked dependencies
         run: |
           flutter config --no-enable-swift-package-manager

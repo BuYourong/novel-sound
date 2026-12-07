@@ -71,7 +71,9 @@ jobs:
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（单架构约 2 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
       - name: Resolve dependencies
         run: flutter pub get --enforce-lockfile
       - name: Analyze and test desktop adapters

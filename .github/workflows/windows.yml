@@ -51,7 +51,9 @@ jobs:
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（约 1.8 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
       - name: Resolve dependencies on the official unmodified SDK
         run: flutter pub get --enforce-lockfile
       - name: Analyze application
@@ -73,34 +75,26 @@ jobs:
           test/system_tts_settings_visual_test.dart test/reader_listen_capsule_test.dart
           test/reader_illustration_heif_test.dart test/comment_image_decode_test.dart
           test/comment_reply_images_test.dart
-      - name: Restore matching release binaries
-        id: bundle-cache
-        uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            build/windows/x64/runner/Release
-          key: windows-3.47.9-rust1.99.1-${{ runner.arch }}-v2-${{ hashFiles('lib/**', 'pubspec.*', 'prebuilt/core/**', 'native/**', 'assets/**', 'windows/runner/**', 'windows/CMakeLists.txt', 'windows/flutter/CMakeLists.txt', 'third_party/**', 'scripts/prepare_windows_media.ps1', 'scripts/build_windows.ps1', '.github/workflows/windows.yml') }}
       - name: Verify native archive download recovery
-        if: steps.bundle-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./scripts/test_prepare_windows_media.ps1
+      # 只按 pubspec.lock 缓存 media_kit 依赖的 mpv/ANGLE 压缩包（prepare_windows_media.ps1
+      # 会校验 MD5 并在命中时跳过下载），不再缓存随 lib/** 每次失效的整套 Release 产物。
+      - name: Cache Windows media archives
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            build/windows/x64/mpv-dev-*.7z
+            build/windows/x64/ANGLE.7z
+          key: windows-media-archives-${{ runner.arch }}-${{ hashFiles('pubspec.lock') }}
       - name: Download and verify Windows media archives
-        if: steps.bundle-cache.outputs.cache-hit != 'true'
         shell: pwsh
         run: ./scripts/prepare_windows_media.ps1
       - name: Build Windows release
-        if: steps.bundle-cache.outputs.cache-hit != 'true'
         run: flutter build windows --release --target lib/main.dart
       - name: Verify Windows core proxy over real FFI
         shell: pwsh
         run: ./scripts/run_rust_host_tests.ps1
-      - name: Save verified-core release binaries
-        if: steps.bundle-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: |
-            build/windows/x64/runner/Release
-          key: ${{ steps.bundle-cache.outputs.cache-primary-key }}
       - name: Verify native decryption and access control
         shell: pwsh
         run: |
