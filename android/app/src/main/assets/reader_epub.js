@@ -394,12 +394,16 @@
   }
   function report(type, moving, id) {
     if (busy) return null;
-    const maxScroll = dimensions(), bounds = visibleBounds(); savedOffset = bounds[0]; renderPaint();
+    const maxScroll = dimensions(), bounds = visibleBounds();
+    // Keep the requested character across reflows; a page start only replaces it after navigation leaves that range.
+    if (options.embedded || savedOffset < bounds[0] || savedOffset >= bounds[1]) savedOffset = bounds[0];
+    renderPaint();
     return send({ type: type || 'position', offset: savedOffset, endOffset: bounds[1], pageIndex: page, pageCount: pages, textLength: sourceLength, sourceLength, contentHeight: contentHeight(), scroll: options.embedded ? clipTop : options.paged ? scrollX : scrollY, maxScroll, viewportHeight: height, viewportWidth: width, moving: !!moving, requestId: id || null });
   }
   function go(offset) {
     dimensions();
     if (options.embedded) return;
+    savedOffset = offset;
     if (offset < 0) { scrollTo(options.paged ? (pages - 1) * width : 0, options.paged ? 0 : dimensions()); return; }
     const rects = rectsFor(offset, offset), rect = rects.find(usable);
     if (rect) {

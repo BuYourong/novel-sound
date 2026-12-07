@@ -132,3 +132,56 @@ MuMu serial `127.0.0.1:16384`。原设置：`screen_off_timeout=60000`，`accele
 4. **冷启动与验收覆盖仍有限。** 本轮首次冷启动后端超时，重试成功，原因未确认；MuMu 不等于物理真机。纯 SVG 章末页、普通文字章最后一页与双向边界、选择／划线、内部链接、替换、TTS 跟随、自动阅读及其他组合未在本轮完整验收。16 张截图、相关代码存在和历史构建均不能抵消这些缺口。
 
 最终状态仍为 WIP；本轮不创建任何 PR，未推送。设备收尾已完成，实际结果及证据见本节“清理项”；功能未通过项仍需后续修复或补齐外部前置条件。
+
+## 2026-12-08 正确包回归与严格锚点结论（`313b34c8`，严格锚点不通过）
+
+### 1. 变更摘要
+
+- **修复归属。** 已推送的修复为 `313b34c81869b05c3a8ca31718c91738bc98c0a5`，只修改 `android/app/src/main/assets/reader_epub.js`（+3/−1）：`boot()` 保留负值章末哨兵 `-1`，并将规范化后的 `savedOffset` 传给首轮 `settle()`。`ReaderEpubPlugin.kt` 未改。本次续接没有再次修改实现、重建或安装 APK，只补本文件的验收记录；分支保持 `reader-port-wip`，不动 `master`。
+- **排除错包假阴性。** 先前“修复后仍进入第 6 章首屏”的回归实际使用了旧包 `com.fqapp.fqapp`，不能作为 `313b34c8` 修复失败的证据。本轮始终使用已核实的 `com.fqapp.fqapp.mod.debug`，版本 `1.0.207+212`（ARM64 split versionCode `2212`），包内 JS SHA-256 为 `932a30954afe0badcefdbbc7a7af734c8ea940a964db4fc2ed0c0fc6bdc39105`；沿用既有产物核验，没有重复构建。12 月 7 日修复前的原始失败仍保留为历史记录。
+- **本轮结论。** 正确包的反向文字跨章、纯图章 `2/2`／源偏移 `4` 与媒体章往返均通过，且补验了双图设置组合。`measure(3282,3283)` 已取得完整字符矩形；先加页眉、再加页脚后原目标落在下一页，严格锚点明确**不通过**，不再记为“缺少测量／未验证”。未新增、修改或运行测试，本轮不做 AI 验收，不创建任何 PR（含草稿）。
+
+### 2. 清理项
+
+- 开始操作前以及收尾时只读检查本机进程，未发现其他工作区的活动构建；本次续接没有启动应用构建。其他工作区遗留 `flutter_tester.exe` PID `2544` 和 Gradle daemon PID `15396` 均保留，未终止。
+- 收尾前多次查询 Paseo 当前 host `srv_gaIDzX4nRAsm`（包含后台工作区），活动代理只有本会话 `e3dbc717-35da-47bb-855a-75521cdb279d`；结合隔壁已明确释放资源的交接与进程检查，未发现其他工作区继续使用 MuMu，因此执行本轮全局清理。
+- 旧 DevTools 转发仍指向已退出 PID `4916`，本轮绑定正确包进程 `6353`。通过 JDWP 临时调用 `WebView.setWebContentsDebuggingEnabled(true)`，用 CDP 条件断点记录运行事件，没有修改包内代码或注入替代修复；收尾已调用 `false`，断开捕获服务，移除本轮 `9311`、`9313`、`9314` 转发。最终 `9311–9314` 无监听，ADB 无残留转发。
+- 终端时间 `2026-12-08 01:46–01:47（UTC+08:00）`，重新枚举唯一用户 `0` 及完整包列表，将灭屏超时 `1800000→60000`，读回 `60000`；自动旋转保持 `1`。`com.fqapp.fqapp.mod.debug` 与 `com.fqapp.fqapp` 分别卸载返回 `Success`，卸载后完整包列表无 fqapp。
+- MuMu VM `0` 只执行一次 `control --vmindex 0 shutdown`，确认停止后执行 `main close`。最终 `is_android_started=false`、`is_process_started=false`、`is_main=false`，主界面、设备与 VM 进程均退出；ADB 残留项为 `offline`。未关闭宿主后台服务或修改 CPU／内存配置。
+- 留存 `cleanup-before.json`、`cleanup-device.json`、`cleanup-shutdown.json`、`cleanup-confirmed.json`，以及卸载前的固定目标书 Hive 快照。两张过早抓取的转场截图 `dual-images-sixth-backward.png`、`dual-images-media-return-last.png` 不用于验收；采用后补的 `*-stable.png` 与对应 UI 树。
+
+### 3. 真实路径验证记录
+
+本节文件均位于 `%TEMP%/reader-port-evidence-20261208`；截图、原始事件、运行脚本与 Hive 快照留在本机，不提交到仓库。正确 debug 包的 8 章目标书 ID 为 `local_1796652020532619_7dc253ee`，与旧包／历史安装的书 ID 分开记录。章节 `section` 为从 0 开始的索引。原始事件为 `correct-package-runtime.jsonl`，带原始行号的摘录为 `runtime-selected-events.json`。
+
+| 路径 | 实际结果及结论 | 证据 |
+| --- | --- | --- |
+| 第 7 章首页反向进入未加载的第 6 章，无页眉页脚图 | 实际滑动跨章。`boot(offset=-1,savedOffset=-1,section=5)` → `settle(-1,prepare)` → `scheduleReflow(font,savedOffset=-1,busy=true)` → `settle(-1,font)`。首轮 `prepare` 被 generation 2 替代后仍保留章末目标，没有 `settle(0)` 抢占。最终 `ready/position` 为 `pageIndex=19,pageCount=20,offset=5563,endOffset=5798,scroll=maxScroll=11380`，截图显示 `锚点6-047/6-048`。**通过。** | 原始事件；`correct-sixth-backward.png/.xml` |
+| 双图组合反向文字跨章 | 从目录进入第 7 章 `1/2`，反向滑入第 6 章；`boot(-1)`、首轮 `settle(-1)` 均保留哨兵。首次 ready 后字体重排使用实际非负页首偏移 `5681`，最终仍为 `pageIndex=55,pageCount=56,offset=5681,endOffset=5798,scroll=maxScroll=32980`。稳定截图及 UI 树显示 `56/56`、`锚点6-048`。**通过。** | 原始事件；`dual-images-sixth-backward-stable.png/.xml` |
+| 纯图章与媒体往返 | 实际翻到第 7 章原图页，进入第 8 章首页后反向返回。无图及双图两种设置下，返回均为 `pageIndex=1,pageCount=2,offset=4,endOffset=5,scroll=maxScroll=580`；双图稳定画面中正文原图位于页眉／页脚图片之间。**纯图 `2/2`、媒体往返与源偏移 `4` 通过。** | 原始事件；`dual-images-media-return-stable.png/.xml`；`history-before-cleanup.json` |
+| 媒体持久化读数 | 复制正确包 `app_flutter/history.hive` 后只解析上述固定书 ID；完整扫描 `19557` 字节、`41` 帧且 CRC 有效。媒体返回记录保存 chapter `6`、`positionVersion=2,textOffset=4,position=maxScroll=580`；末次文字章记录为 chapter `5`、`textOffset=5681,position=maxScroll=32980`。这些是本轮真实保存结果，不扩大为冷启动恢复通过。 | `history-before-cleanup.hive/.json` |
+| 严格锚点定位及图片重排 | 先调用阅读器现有 `goTo(offset=3282)` 建立基线，确认目标可见；随后通过设置及系统文件选择器依次加入同一 `720×420` 图片，加入后未重新执行 goTo。正文 CSS 视口为 `600×993→600×692→600×372`，UI 树物理视口为 `[0,36][900,1526]→[0,516][900,1554]→[0,516][900,1074]`，页数 `20→29→56`。页眉单图目标完整可见；继续加页脚后目标在下一页。**严格锚点不通过。** | 下表；`strict-anchor-conclusion.json`；`both-images-reader-final.png/.xml` |
+
+`3282–3283` 映射到 `fq-epub-30` 文本节点中的字符“锚”（上下文“中文字与重新打开后的原文锚点”），线性源范围 `3203–3320`，节点内索引 `79`。判定采用字符的全部 `rects`，要求每个矩形四边完整位于正文视口；没有把“能映射”“纵向相交”或页首偏移本身当作通过依据。
+
+| 状态 | `measure(3282,3283)` 完整矩形（CSS px，left/top/right/bottom） | 正文视口（CSS px） | 结论 |
+| --- | --- | --- | --- |
+| 无图片基线，滚动 `6600` | `(30,234.5833,57,270.5833)`，`27×36`，仅 1 个矩形 | `[0,0]–[600,993]` | 完整可见 |
+| 页眉单图，滚动 `9600` | `(30,429.5833,57,465.5833)`，`27×36` | `[0,0]–[600,692]` | 完整可见 |
+| 页眉＋页脚，滚动 `18600`；关闭菜单并稳定后复测 | `(630,234.5833,657,270.5833)`，`27×36` | `[0,0]–[600,372]` | **不通过：left/right 均越过视口右侧，目标在下一页** |
+
+按 `devicePixelRatio=1.5` 和 WebView 屏幕原点 `(0,516)` 换算，失败字符完整矩形为物理坐标 `(945,867.875)–(985.5,921.875)`，正文物理视口右边界只有 `900`。运行事件同时显示：页眉后的页首为 `3144`，加入页脚后 `boot/settle` 用 `3144` 恢复，最终页首为 `3125`、可见源范围 `3125–3203`，原目标 `3282` 不在其中。这证明本轮连续两次图片重排没有保持原目标字符；不等于章末哨兵修复失败。完整测量分别见 `strict-baseline-positioned.json`、`header-only-anchor.json`、`both-images-anchor-final.json`。
+
+### 4. 遗留风险与阻塞
+
+1. **严格锚点已有明确失败证据，尚未修复。** 连续加入页眉、页脚图片时恢复目标随页首更新，原目标 `3282` 丢出正文视口；后续需要处理连续重排中锚点目标的保留，再在相同真实路径复验。本轮按最新步骤完成测量及结论记录，没有将其改写为通过。
+2. **验收未全过，继续 WIP。** 正确包的章末与媒体回归通过不能抵消严格锚点失败；不创建草稿 PR，不做 AI 验收，不宣称全量移植完成。历史 AI 凭据／能力路由、冷启动及其他未覆盖路径的缺口仍保留，未在本轮重测。
+3. **设备证据仅覆盖 MuMu。** 未运行物理真机验收。清理已完成，两个包及设备内安装数据已移除；后续复验需重新安装与准备样书、双图设置。本次文档变更留在工作树，未提交或推送。
+
+## 2026-12-08：严格锚点修复与重验（本轮）
+
+### 修复阶段
+
+- 根因已沿 JS → Dart → 下一次 boot 的真实偏移契约定位：`report()` 无条件将 `savedOffset` 替换成 `visibleBounds()[0]`；Dart `_onEpubPosition()` 保存这个页首，再传入下一轮 WebView prepare。因此页眉后目标从 `3282` 变为页首 `3144`，加入页脚时已经无法恢复原字符。
+- 本轮仅修改 `reader_epub.js`：`go(offset)` 记录明确请求的目标；`report()` 在该目标仍属于当前可见源范围时保留目标，只有离开范围后才以新页首更新。嵌入式路径继续使用原页首逻辑；没有改 boot 章末哨兵、媒体投影、纯图分页或 Kotlin。分页参考仍来自 `visibleBounds()` 与现有页码／滚动位置。
+- 未新增、修改或运行测试。`node --check` 与 `git diff --check` 通过；此处仅记录语法与补丁检查，功能结论待正确包的真实 MuMu 路径补齐。上节失败证据保留为修复前记录。
