@@ -443,6 +443,7 @@ ChapterContent parseChapterContent(
   String source, {
   String? baseUrl,
   dom.Element? parsedBody,
+  String? Function(String raw)? imageUrlResolver,
 }) {
   final blocks = <ChapterBlock>[];
   var pending = StringBuffer();
@@ -542,11 +543,28 @@ ChapterContent parseChapterContent(
         activeStartMs = null;
         return;
       }
-      if (tag == 'img') {
+      if (tag == 'img' || tag == 'image' && imageUrlResolver != null) {
         flush();
         String? url;
-        for (final key in ['data-src', 'data-original', 'src']) {
-          url = _chapterImageUrl(node.attributes[key], baseUrl: baseUrl);
+        for (final key in [
+          'data-src',
+          'data-original',
+          'src',
+          if (imageUrlResolver != null) ...['href', 'xlink:href'],
+        ]) {
+          final attribute =
+              node.attributes[key] ??
+              (imageUrlResolver == null
+                  ? null
+                  : node.attributes.entries
+                        .where((entry) => entry.key.toString() == key)
+                        .firstOrNull
+                        ?.value);
+          url = _chapterImageUrl(
+            attribute,
+            baseUrl: baseUrl,
+            imageUrlResolver: imageUrlResolver,
+          );
           if (url != null) break;
         }
         final alt = node.attributes['alt']?.trim() ?? '';
@@ -622,6 +640,7 @@ ChapterContent parseChapterContent(
       parsedBody?.innerHtml ?? source,
       baseUrl: baseUrl,
       includeImageAlt: true,
+      imageUrlResolver: imageUrlResolver,
     ),
   );
 }
@@ -692,11 +711,39 @@ ChapterTableBlock? _parseTable(dom.Element table) {
   ], headerRows: headers);
 }
 
-String? _chapterImageUrl(String? value, {String? baseUrl}) {
+String? _chapterImageUrl(
+  String? value, {
+  String? baseUrl,
+  String? Function(String raw)? imageUrlResolver,
+}) {
   final raw = value?.trim();
   if (raw == null || raw.isEmpty) return null;
   try {
+    final custom = imageUrlResolver?.call(raw);
+    if (custom != null) return _chapterImageUrl(custom);
     final uri = Uri.parse(raw);
+    if (uri.scheme == 'epub-resource') {
+      final path = uri.path;
+      if (uri.hasAuthority ||
+          uri.hasQuery ||
+          uri.hasFragment ||
+          !path.startsWith('/') ||
+          path.contains('\\') ||
+          path.contains('\u0000') ||
+          path
+              .substring(1)
+              .split('/')
+              .any(
+                (part) =>
+                    part.isEmpty ||
+                    part == '.' ||
+                    part == '..' ||
+                    part.contains(':'),
+              )) {
+        return null;
+      }
+      return Uri(scheme: 'epub-resource', path: path).toString();
+    }
     final resolved = uri.hasScheme
         ? uri
         : baseUrl != null
@@ -764,6 +811,7 @@ String normalizeChapterText(
   String source, {
   String? baseUrl,
   bool includeImageAlt = false,
+  String? Function(String raw)? imageUrlResolver,
 }) {
   final output = StringBuffer();
 
@@ -777,7 +825,11 @@ String normalizeChapterText(
         if (includeImageAlt) {
           String? url;
           for (final key in ['data-src', 'data-original', 'src']) {
-            url = _chapterImageUrl(node.attributes[key], baseUrl: baseUrl);
+            url = _chapterImageUrl(
+              node.attributes[key],
+              baseUrl: baseUrl,
+              imageUrlResolver: imageUrlResolver,
+            );
             if (url != null) break;
           }
           final alt = node.attributes['alt']?.trim() ?? '';

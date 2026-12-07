@@ -101,6 +101,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
       await _jumpToChapter(target, navigationGeneration: generation);
     }
     await WidgetsBinding.instance.endOfFrame;
+    if (_nativeEpub && !await _awaitEpubReady(scene.chapterId)) return;
     if (!mounted || generation != _readerNavigationGeneration) return;
     if (_chapter.itemId != scene.chapterId || _error != null) {
       _showMessage(_error != null ? '目标章节加载失败：$_error' : '插图章节暂时无法打开，请重试');
@@ -158,14 +159,14 @@ extension _ReaderPageConfiguration on _ReaderPageState {
         chapterIndex: _index,
         chapterCount: widget.chapters.length,
         pageIndex: _pageIndex,
-        pageCount: _chapterLayout?.pages.length,
+        pageCount: _readerPageCount,
         playerControl: player,
         onBack: () => Navigator.of(context).pop(),
         showProgress: !_controlsVisible,
       );
 
   Widget _readerPageProgressControl(ReaderThemePreset preset) {
-    final count = _chapterLayout?.pages.length ?? 1;
+    final count = _readerPageCount ?? 1;
     return Row(
       children: [
         Text('本章', style: TextStyle(color: preset.mutedTextColor)),
@@ -216,6 +217,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
       _isEpub = book?.format == 'epub';
       _bookAuthor = book?.author ?? _bookAuthor;
     }
+    await _loadEpubConfiguration();
     await ReaderCharacterStore.instance.load();
     final profile = await ReaderCharacterStore.instance.ensureProfile(
       bookName: widget.title,
@@ -355,7 +357,14 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     ),
   );
 
-  Future<void> _reloadReaderContentSettings() => _onReplacementChanged();
+  Future<void> _reloadReaderContentSettings() async {
+    if (_nativeEpub) {
+      final features = await ReaderEpubLayoutPreferences.load(widget.bookId);
+      if (!mounted) return;
+      _setState(() => _epubFeatures = features);
+    }
+    await _onReplacementChanged();
+  }
 
   Future<void> _readerFloatingAction(String action) async {
     switch (action) {

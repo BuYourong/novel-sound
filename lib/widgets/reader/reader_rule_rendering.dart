@@ -138,6 +138,132 @@ TextStyle _ruleTextStyle(
   );
 }
 
+/// Resolves the same matches and precedence as the Canvas renderer. Offsets
+/// remain local to [text]; the EPUB owner maps them to its canonical axis.
+/// Asset resolution accepts a local file path, never a Flutter font family.
+List<Map<String, dynamic>> resolveReaderRuleDecorations(
+  String text,
+  ReaderPreferences preferences, {
+  required bool title,
+  required int sourceStart,
+  String? documentText,
+  String Function(String localPath)? assetUrlResolver,
+  double scale = 1,
+}) {
+  if (text.isEmpty) return const [];
+  final config = preferences.style;
+  final night = preferences.themePreset.isDark;
+  final result = <Map<String, dynamic>>[];
+  if (!title && config.flag('underline')) {
+    final raw = night
+        ? config.values['underlineColorNight'] ?? '#ADADAD'
+        : config.values['underlineColor'] ?? '#3E3D3B';
+    result.add(
+      Map.unmodifiable({
+        'start': 0,
+        'end': text.length,
+        'type': 'readerUnderline',
+        'underline': true,
+        'underlineMode': 1,
+        'color': _readerRuleCssColor(
+          readerRuleColor(raw, preferences.effectiveTextColor).toARGB32(),
+        ),
+        'width': config.number('underlineHeight', 1).clamp(1, 20),
+        'offset': config.number('underlinePadding', 10).clamp(0, 20) - 10,
+        'fullWidth': config.flag('underlineExtend'),
+        'dashed':
+            config.flag('dottedLine') &&
+            preferences.themePreset != ReaderThemePreset.eink,
+        'dash': config.number('dottedBase', 6).clamp(1, 20),
+        'gap': config.number('dottedRatio', 6).clamp(1, 20),
+        'fontSize': preferences.fontSize * scale,
+        'lineHeight': preferences.lineHeight,
+        'baseline': 'font-descent',
+        'subtractRuleUnderlines': true,
+      }),
+    );
+  }
+  for (final match in _decorationMatches(
+    _matches(
+      text,
+      preferences,
+      title: title,
+      sourceStart: sourceStart,
+      documentText: documentText,
+    ),
+  )) {
+    final rule = match.rule;
+    final background = rule.color('bgColor', night);
+    final imagePath = rule.config.text('bgImage');
+    final image = ReaderHighlightRuleStore.instance.image(imagePath);
+    var mode = rule.config.integer('underlineMode');
+    final width = rule.config
+        .number('underlineWidth', 1)
+        .clamp(.1, 10)
+        .toDouble();
+    final svgPath = rule.config.text('underlineSvgPath');
+    if (mode == 5 &&
+        ReaderHighlightRuleStore.instance.svgPicture(svgPath, width: width) ==
+            null) {
+      mode = 1;
+    }
+    if (background == null && image == null && mode == 0) continue;
+    String? imageUrl;
+    if (image != null) {
+      imageUrl = assetUrlResolver?.call(imagePath);
+      if (imageUrl == null || imageUrl.isEmpty) {
+        throw StateError('规则背景图片缺少原书资源地址');
+      }
+    }
+    result.add(
+      Map.unmodifiable({
+        'start': match.start,
+        'end': match.end,
+        'type': 'ruleDecoration',
+        'ruleId': rule.id,
+        'character': match.character,
+        if (background != null)
+          'backgroundColor': _readerRuleCssColor(background),
+        if (imageUrl != null && image != null) ...{
+          'backgroundImage': imageUrl,
+          'imageWidth': image.width,
+          'imageHeight': image.height,
+          'imageFit': rule.config.integer('bgImageFit'),
+          'imageScale': rule.config.number('bgImageScale', 1).clamp(.1, 5),
+          'ninePatch': Map.unmodifiable({
+            for (final edge in ['Left', 'Right', 'Top', 'Bottom'])
+              edge.toLowerCase(): rule.config
+                  .number('np$edge', .1)
+                  .clamp(0, .49),
+          }),
+        },
+        'underlineMode': mode,
+        'color': _readerRuleCssColor(
+          rule.color('underlineColor', night) ??
+              rule.color('textColor', night) ??
+              preferences.effectiveTextColor.toARGB32(),
+        ),
+        'width': width,
+        'offset': rule.config.number('underlineOffset', 2).clamp(0, 20),
+        'dashed': mode == 2,
+        'dash': 8,
+        'gap': 5,
+        'doubleGap': 3,
+        'waveAmplitude': 3,
+        'waveStep': 6,
+        if (mode == 5) 'svgPath': svgPath,
+        'blocksFullLine': mode != 0,
+      }),
+    );
+  }
+  return List.unmodifiable(result);
+}
+
+String _readerRuleCssColor(int color) {
+  final argb = (color & 0xffffffff).toRadixString(16).padLeft(8, '0');
+  return '#${argb.substring(2)}${argb.substring(0, 2)}';
+}
+
 /// Decorations are painted beneath glyphs, without inserting placeholders or
 /// changing source offsets used by selection, narration and chapter anchors.
 void paintReaderRuleDecorations(

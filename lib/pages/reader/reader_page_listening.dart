@@ -285,7 +285,9 @@ extension _ReaderPageListening on _ReaderPageState {
       if (!quiet) _showMessage('找不到当前朗读句');
       return false;
     }
-    if (_paged) {
+    if (_nativeEpub) {
+      unawaited(_epubGoDisplayOffset(offset, onlyIfOutside: quiet));
+    } else if (_paged) {
       _pagedKey.currentState?.followOffset(offset);
     } else if (_scrollController.hasClients) {
       if (quiet) {
@@ -372,7 +374,10 @@ extension _ReaderPageListening on _ReaderPageState {
     return null;
   }
 
-  Future<void> _seekToTappedSentence(Offset globalPosition) async {
+  Future<void> _seekToTappedSentence(
+    Offset globalPosition, {
+    int? displayOffset,
+  }) async {
     _pauseAutoTurn();
     final layout = _chapterLayout;
     if (layout == null) return;
@@ -385,7 +390,8 @@ extension _ReaderPageListening on _ReaderPageState {
       _showMessage('正在听别的书');
       return;
     }
-    final offset = _marksScope?.geometry.chapterOffsetAt(globalPosition);
+    final offset =
+        displayOffset ?? _marksScope?.geometry.chapterOffsetAt(globalPosition);
     if (offset == null) return;
     // 双击 = 跳到点中段落的段首（官方行为）。段首毫秒按可靠性取：
     // ① 段落 `<span start_time>`；② 字幕轨里本段的第一个子片（升级版

@@ -411,7 +411,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           _chapterCache[chapter.itemId] ??
           loaded.text;
       final content = ChapterContent.fromCacheText(text);
-      if (content.withoutLeadingTitle(chapter.title).isEmpty) {
+      if (!_nativeEpub && content.withoutLeadingTitle(chapter.title).isEmpty) {
         throw const ApiException('本章暂无可显示正文，可切换下一章或从目录选择其他章节');
       }
       final replacement = await _replaceContent(content, chapter.title);

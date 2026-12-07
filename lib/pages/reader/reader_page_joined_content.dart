@@ -15,6 +15,11 @@ extension _ReaderJoinedContent on _ReaderPageState {
 
   void _scheduleJoinedAiRefresh() {
     if (!_joined) return;
+    if (_nativeEpub) {
+      _epubPreparedChapters.clear();
+      _epubProjectionLayout = null;
+      return;
+    }
     _joinedAiRefreshTimer?.cancel();
     _joinedAiRefreshTimer = Timer(const Duration(milliseconds: 250), () {
       if (!mounted) return;
@@ -42,7 +47,7 @@ extension _ReaderJoinedContent on _ReaderPageState {
     final marksFuture = _joinedMarks(chapter);
     final loaded = await _chapterText(chapter);
     final content = ChapterContent.fromCacheText(loaded.text);
-    if (content.withoutLeadingTitle(chapter.title).isEmpty) {
+    if (!_nativeEpub && content.withoutLeadingTitle(chapter.title).isEmpty) {
       throw ApiException('正文为空');
     }
     await _replacementStore.load();
@@ -133,7 +138,7 @@ extension _ReaderJoinedContent on _ReaderPageState {
     }
   }
 
-  void _onJoinedPosition(JoinedReaderPosition position) {
+  void _onJoinedPosition(JoinedReaderPosition position, {int? sourceOffset}) {
     if (!mounted || !_joined || !_progressReady || _changingChapter) return;
     final changed = position.index != _index;
     if (position.index != _index) {
@@ -165,7 +170,9 @@ extension _ReaderJoinedContent on _ReaderPageState {
         _layoutUnderlineRevision = ++_underlineRevision;
         _layoutSceneRevision = chapter.sceneRevision;
         if (chapter.sceneRevision != _readerSceneRevision) {
-          final oldOffset = chapter.layout.textOffsetAtScroll(position.scroll);
+          final oldOffset = sourceOffset == null
+              ? chapter.layout.textOffsetAtScroll(position.scroll)
+              : chapter.layout.displayOffsetForSource(sourceOffset);
           _savedPosition = {
             'chapterId': _chapter.itemId,
             'positionVersion': 2,
@@ -182,9 +189,11 @@ extension _ReaderJoinedContent on _ReaderPageState {
     _lastPosition = position.scroll;
     _lastMaxScroll = position.chapter.layout.maxScroll;
     if (_settingsPreviewSourceOffset == null) {
-      _textOffset = position.chapter.layout.textOffsetAtScroll(position.scroll);
+      _textOffset = sourceOffset == null
+          ? position.chapter.layout.textOffsetAtScroll(position.scroll)
+          : position.chapter.layout.displayOffsetForSource(sourceOffset);
     }
-    if (changed) unawaited(_persistProgress());
+    if (changed && sourceOffset == null) unawaited(_persistProgress());
   }
 
   Widget _buildJoinedContent(

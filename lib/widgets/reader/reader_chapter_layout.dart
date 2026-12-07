@@ -462,6 +462,27 @@ class _SourceBlock {
   int get end => start + text.length;
 }
 
+/// Read-only content coordinates, independent of Flutter line/page geometry.
+class ReaderSourceProjectionBlock {
+  const ReaderSourceProjectionBlock({
+    required this.sourceStart,
+    required this.sourceText,
+    required this.displayStart,
+    required this.displayText,
+    required this.sourceIndex,
+    required this.block,
+  });
+
+  final int sourceStart;
+  final String sourceText;
+  final int displayStart;
+  final String displayText;
+  final int? sourceIndex;
+  final ReaderContentBlock block;
+  int get sourceEnd => sourceStart + sourceText.length;
+  int get displayEnd => displayStart + displayText.length;
+}
+
 class ReaderChapterLayout {
   final ReaderLayoutSpec spec;
   final List<ReaderContentBlock> blocks;
@@ -471,6 +492,36 @@ class ReaderChapterLayout {
   final int legacyTextLength;
   final List<_SourceBlock> _sourceBlocks;
   final int sourceTextLength;
+
+  /// The existing source axis includes the synthetic title and media markers.
+  /// EPUB must use these coordinates rather than legacy/AI/TTS text offsets.
+  List<ReaderSourceProjectionBlock> get projectionSourceBlocks {
+    var cursor = 0;
+    final result = <ReaderSourceProjectionBlock>[];
+    for (final source in _sourceBlocks) {
+      while (cursor < blocks.length &&
+          blocks[cursor].start < source.displayStart) {
+        cursor++;
+      }
+      if (cursor >= blocks.length ||
+          blocks[cursor].start != source.displayStart ||
+          blocks[cursor].text.length != source.displayLength) {
+        throw StateError('Reader source/display block invariant failed');
+      }
+      final block = blocks[cursor++];
+      result.add(
+        ReaderSourceProjectionBlock(
+          sourceStart: source.start,
+          sourceText: source.text,
+          displayStart: source.displayStart,
+          displayText: block.text,
+          sourceIndex: source.sourceIndex,
+          block: block,
+        ),
+      );
+    }
+    return List.unmodifiable(result);
+  }
 
   /// Lazy, presentation-only ranges: toggling marks never reflows the text.
   late final Map<int, List<(int, int)>> dialogueRangesByBlock =
@@ -1016,7 +1067,7 @@ class ReaderChapterLayout {
     final metrics = ReaderBubbleMetrics.forFontSize(
       spec.textScaler.scale(style.fontSize!),
       variant: variant ?? ParagraphBubbleVariant.plain,
-    ).forCount(count);
+    ).forCount(count).configured();
     // The bubble's own left gap is inside the widget, so its placeholder
     // width has to include it. RenderParagraph wraps the WidgetSpan child in
     // an auto-scaling box (the same `scale` the indent placeholder uses), so

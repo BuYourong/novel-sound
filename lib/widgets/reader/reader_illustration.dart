@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +9,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../services/app_theme.dart';
 import '../../services/audio_floating_routes.dart';
 import '../../services/chapter_text_formatter.dart';
+import '../../services/imported_book_store.dart';
 import '../../services/poster_cache.dart';
 import '../../services/wic_heif_decoder.dart';
 import 'eink_image_provider.dart';
@@ -16,9 +18,28 @@ import 'heif_illustration_provider.dart';
 typedef ReaderImageProviderFactory =
     ImageProvider<Object> Function(ChapterImage image);
 
+class ReaderIllustrationBookScope extends InheritedWidget {
+  const ReaderIllustrationBookScope({
+    super.key,
+    required this.bookId,
+    required super.child,
+  });
+
+  final String bookId;
+
+  static String? bookIdOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<ReaderIllustrationBookScope>()
+      ?.bookId;
+
+  @override
+  bool updateShouldNotify(ReaderIllustrationBookScope oldWidget) =>
+      oldWidget.bookId != bookId;
+}
+
 class ReaderIllustration extends StatefulWidget {
   final ChapterImage image;
   final ReaderImageProviderFactory? providerFactory;
+  final String? bookId;
   final bool allowFullscreen;
 
   /// 章节正文插图在 Windows 上走 HEIC 桥；评论配图等缩略图显式传 false，
@@ -38,6 +59,7 @@ class ReaderIllustration extends StatefulWidget {
     super.key,
     required this.image,
     this.providerFactory,
+    this.bookId,
     this.allowFullscreen = true,
     this.allowHeifBridge = true,
     this.maxDecodeWidth,
@@ -60,6 +82,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   bool _stalled = false;
   bool _frameReady = false;
   Timer? _loadTimer;
+  String? _scopeBookId;
 
   /// Set when the last failure cannot be fixed by downloading again — no HEIF
   /// decoder on this system, bytes the decoder refuses, a closing window or a
@@ -71,6 +94,18 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final bookId = ReaderIllustrationBookScope.bookIdOf(context);
+    if (_scopeBookId != bookId) {
+      final previous = _resourceBookId;
+      _scopeBookId = bookId;
+      if (previous != _resourceBookId && _isEpubResource) {
+        _stalled = false;
+        _permanentFailure = null;
+        _provider = _createProvider();
+        ++_attempt;
+        _restartLoadTimer();
+      }
+    }
     if (!widget.allowFullscreen) {
       AudioFloatingRouteScope.configure(context, hidden: true);
     }
@@ -133,6 +168,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   bool get _usesHeifBridge =>
       widget.providerFactory == null &&
       _fileUri == null &&
+      !_isEpubResource &&
       widget.allowHeifBridge &&
       shouldUseHeifBridge(widget.image.url);
 
@@ -141,10 +177,22 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     return uri?.scheme == 'file' ? uri : null;
   }
 
+  bool get _isEpubResource =>
+      Uri.tryParse(widget.image.url)?.scheme == 'epub-resource';
+
+  String? get _resourceBookId => widget.bookId ?? _scopeBookId;
+
   ImageProvider<Object> _defaultProvider() {
     final url = widget.image.url;
     final maxWidth = widget.maxDecodeWidth ?? 2048;
     final maxHeight = widget.maxDecodeHeight ?? 4096;
+    if (_isEpubResource) {
+      return ResizeImage.resizeIfNeeded(
+        maxWidth,
+        maxHeight,
+        _EpubResourceImageProvider(_resourceBookId, url),
+      );
+    }
     final fileUri = _fileUri;
     if (fileUri != null) {
       return ResizeImage.resizeIfNeeded(
@@ -175,6 +223,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image.url != widget.image.url ||
         oldWidget.providerFactory != widget.providerFactory ||
+        oldWidget.bookId != widget.bookId ||
         oldWidget.allowHeifBridge != widget.allowHeifBridge ||
         oldWidget.maxDecodeWidth != widget.maxDecodeWidth ||
         oldWidget.maxDecodeHeight != widget.maxDecodeHeight) {
@@ -200,7 +249,8 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       // cache alone and so does this.
       if (!keepCachedBytes &&
           widget.providerFactory == null &&
-          _fileUri == null) {
+          _fileUri == null &&
+          !_isEpubResource) {
         if (usesHeifBridge) {
           // The HEIF path reads PosterCache directly, so drop that disk entry.
           await PosterCache.instance.removeFile(widget.image.url);
@@ -229,6 +279,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     final navigator = Navigator.of(context);
     final image = widget.image;
     final factory = widget.providerFactory;
+    final bookId = _resourceBookId;
     // 墨水屏：查看器也用白底黑字，黑底在墨水屏上是大块反色残影。
     final eink = einkModeNotifier.value;
     final chrome = eink ? Colors.white : Colors.black;
@@ -256,6 +307,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
                 child: ReaderIllustration(
                   image: image,
                   providerFactory: factory,
+                  bookId: bookId,
                   allowFullscreen: false,
                   allowHeifBridge: widget.allowHeifBridge,
                 ),
@@ -353,4 +405,50 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       ),
     ),
   );
+}
+
+class _EpubResourceImageProvider
+    extends ImageProvider<_EpubResourceImageProvider> {
+  const _EpubResourceImageProvider(this.bookId, this.url);
+
+  final String? bookId;
+  final String url;
+
+  @override
+  Future<_EpubResourceImageProvider> obtainKey(
+    ImageConfiguration configuration,
+  ) => Future.value(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _EpubResourceImageProvider key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(
+    codec: _loadCodec(key, decode),
+    scale: 1,
+    debugLabel: key.url,
+  );
+
+  Future<ui.Codec> _loadCodec(
+    _EpubResourceImageProvider key,
+    ImageDecoderCallback decode,
+  ) async {
+    final id = key.bookId;
+    if (id == null) {
+      throw const ReaderImageFailure('缺少EPUB书籍资源上下文', retryable: false);
+    }
+    final file = await ImportedBookStore.instance.epubResourceFile(id, key.url);
+    return decode(
+      await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes()),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _EpubResourceImageProvider &&
+      other.bookId == bookId &&
+      other.url == url;
+
+  @override
+  int get hashCode => Object.hash(bookId, url);
 }

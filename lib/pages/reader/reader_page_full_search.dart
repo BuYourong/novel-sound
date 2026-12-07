@@ -122,6 +122,7 @@ extension _ReaderPageFullSearch on _ReaderPageState {
     }
     // Wait for chapter restore before positioning the selected hit.
     await WidgetsBinding.instance.endOfFrame;
+    if (_nativeEpub && !await _awaitEpubReady(hit.chapterId)) return;
     if (!mounted ||
         generation != _readerNavigationGeneration ||
         _chapter.itemId != hit.chapterId) {
