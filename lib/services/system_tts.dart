@@ -196,8 +196,9 @@ class SystemTtsBook {
 
   Future<ChapterContent> load(int index, {BackendRequest? request}) async {
     final chapter = chapters[index];
+    // The reader loads the style store before creating this book. Narration
+    // only reads its edits, including after the reader page has closed.
     final styles = ReaderStyleStore.instance;
-    await styles.load();
     final edited = styles.chapterContentEdit(bookId, chapter.itemId);
     if (edited != null) return ChapterContent.fromCacheText(edited);
     if (index == startIndex) return initialContent;
