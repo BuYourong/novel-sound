@@ -524,9 +524,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       );
       if (cached != null &&
           cached.trim().isNotEmpty &&
-          !ChapterContent.fromCacheText(cached)
-              .withoutLeadingTitle(chapter.title)
-              .isEmpty) {
+          !ChapterContent.fromCacheText(
+            cached,
+          ).withoutLeadingTitle(chapter.title).isEmpty) {
         return cached;
       }
     } catch (_) {

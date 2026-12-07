@@ -804,8 +804,9 @@ String normalizeChapterText(
   for (final node in parseFragment(source).nodes) {
     append(node);
   }
-  return splitChapterParagraphs(_stripContentMarkers(output.toString()))
-      .join('\n');
+  return splitChapterParagraphs(
+    _stripContentMarkers(output.toString()),
+  ).join('\n');
 }
 
 /// Splits plain text from either the network or an existing offline cache.
