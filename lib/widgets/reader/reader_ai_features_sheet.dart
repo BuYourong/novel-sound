@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -7,8 +8,9 @@ import '../../pages/ai_reading/settings/ai_settings_page.dart';
 import '../../services/ai_reading/ai_client.dart';
 import '../../services/ai_reading/ai_request_foreground.dart';
 import '../../services/ai_reading/ai_settings.dart';
-import '../../services/native_player.dart';
 import '../../services/reader_ai_features.dart';
+import '../../services/reader_ai_narration.dart';
+import '../../services/reader_characters.dart';
 import '../ai_reading/ai_ui.dart';
 
 Future<void> showReaderAiFeaturesSheet(
@@ -22,6 +24,8 @@ Future<void> showReaderAiFeaturesSheet(
   required VoidCallback onPurify,
   required VoidCallback onChanged,
   int paragraphIndex = 0,
+  ReaderAiFeature? initialFeature,
+  ValueChanged<ReaderAiSceneImage>? onSceneSelected,
 }) => showModalBottomSheet<void>(
   context: context,
   isScrollControlled: true,
@@ -34,12 +38,14 @@ Future<void> showReaderAiFeaturesSheet(
     chapterTitle: chapterTitle,
     chapterText: chapterText,
     paragraphIndex: paragraphIndex,
+    initialFeature: initialFeature,
+    onSceneSelected: onSceneSelected,
     onPurify: onPurify,
     onChanged: onChanged,
   ),
 );
 
-enum _Page { home, scene, gallery, route }
+enum _Page { home, characters, scene, gallery, route }
 
 class _ReaderAiFeaturesSheet extends StatefulWidget {
   const _ReaderAiFeaturesSheet({
@@ -50,6 +56,8 @@ class _ReaderAiFeaturesSheet extends StatefulWidget {
     required this.chapterTitle,
     required this.chapterText,
     required this.paragraphIndex,
+    this.initialFeature,
+    this.onSceneSelected,
     required this.onPurify,
     required this.onChanged,
   });
@@ -60,6 +68,8 @@ class _ReaderAiFeaturesSheet extends StatefulWidget {
   final String chapterTitle;
   final String chapterText;
   final int paragraphIndex;
+  final ReaderAiFeature? initialFeature;
+  final ValueChanged<ReaderAiSceneImage>? onSceneSelected;
   final VoidCallback onPurify;
   final VoidCallback onChanged;
   @override
@@ -69,6 +79,7 @@ class _ReaderAiFeaturesSheet extends StatefulWidget {
 class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
   final _store = ReaderAiFeaturesStore.instance;
   final _settings = AiSettingsStore.instance;
+  final _narration = ReaderAiNarration.instance;
   _Page _page = _Page.home;
   ReaderAiFeature _feature = ReaderAiFeature.purify;
   bool _loaded = false;
@@ -76,22 +87,27 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
   String? _error;
   String? _message;
   String _source = '';
-  NativePlayer? _player;
   String? _audioPath;
-  bool _playing = false;
-  StreamSubscription<bool>? _playingSubscription;
-  StreamSubscription<Object>? _playerErrors;
+  ReaderAiRequestCancellation? _cancellation;
+  List<ReaderCharacter> _candidates = [];
+  double? _audioSeek;
 
   @override
   void initState() {
     super.initState();
     _source = widget.chapterText;
+    _narration.addListener(_narrationChanged);
+    if (widget.initialFeature != null) {
+      _feature = widget.initialFeature!;
+      _page = _feature == ReaderAiFeature.scene ? _Page.scene : _Page.home;
+    }
     _load();
   }
 
   Future<void> _load() async {
     try {
       await _store.load();
+      await _narration.load();
       _audioPath = _store.savedSpeechPath(
         bookId: widget.bookId,
         chapterId: widget.chapterId,
@@ -110,10 +126,13 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
 
   @override
   void dispose() {
-    _playingSubscription?.cancel();
-    _playerErrors?.cancel();
-    _player?.dispose();
+    _cancellation?.cancel();
+    _narration.removeListener(_narrationChanged);
     super.dispose();
+  }
+
+  void _narrationChanged() {
+    if (mounted) setState(() {});
   }
 
   Future<void> _openSettings() async {
@@ -184,16 +203,20 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
 
   Future<void> _run(ReaderAiFeature feature) async {
     if (_busy) return;
+    final cancellation = ReaderAiRequestCancellation();
     setState(() {
       _busy = true;
+      _cancellation = cancellation;
       _error = null;
       _message = null;
     });
     var confirmed = false;
     try {
-      if (!await _consent(feature) || !mounted) return;
+      if (!await _consent(feature) || !mounted || cancellation.isCancelled) {
+        return;
+      }
       await AiRequestForeground.ensureNotificationPermission();
-      if (!mounted) return;
+      if (!mounted || cancellation.isCancelled) return;
       while (true) {
         try {
           switch (feature) {
@@ -204,7 +227,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
               widget.onPurify();
               return;
             case ReaderAiFeature.characters:
-              final count = await _store.extractCharacters(
+              final candidates = await _store.generateCharacterCandidates(
                 bookId: widget.bookId,
                 bookName: widget.bookName,
                 bookAuthor: widget.bookAuthor,
@@ -212,10 +235,14 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
                 chapterTitle: widget.chapterTitle,
                 text: _source,
                 confirmedOverBudget: confirmed,
+                cancellation: cancellation,
               );
-              widget.onChanged();
               if (mounted) {
-                setState(() => _message = '已导入 $count 位人物，可在人物面板查看与编辑');
+                setState(() {
+                  _candidates = candidates.toList();
+                  _page = _Page.characters;
+                  _message = '已生成 ${candidates.length} 位人物候选，请逐条审阅后保存';
+                });
               }
             case ReaderAiFeature.scene:
               await _store.generateScene(
@@ -227,6 +254,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
                 paragraphIndex: widget.paragraphIndex,
                 text: _source,
                 confirmedOverBudget: confirmed,
+                cancellation: cancellation,
               );
               widget.onChanged();
               if (mounted) {
@@ -236,11 +264,16 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
                 });
               }
             case ReaderAiFeature.readAloud:
+              if (_narration.bookId == widget.bookId &&
+                  _narration.chapterId == widget.chapterId) {
+                await _narration.stop();
+              }
               final path = await _store.synthesizeSpeech(
                 bookId: widget.bookId,
                 chapterId: widget.chapterId,
                 text: _source,
                 confirmedOverBudget: confirmed,
+                cancellation: cancellation,
               );
               _audioPath = path;
               if (mounted) await _playSavedAudio();
@@ -259,36 +292,53 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
         }
       }
     } on AiNetworkException catch (error) {
-      if (mounted) setState(() => _error = '${error.message}（${error.code}）');
+      if (mounted) {
+        setState(() {
+          if (error.code == 'REQUEST_ABORTED') {
+            _message = '请求已停止；已发送的请求可能已产生用量，可在用量页查看';
+          } else {
+            _error = '${error.message}（${error.code}）';
+          }
+        });
+      }
     } catch (error) {
       if (mounted) setState(() => _error = '操作未完成：$error');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) {
+        setState(() {
+          _busy = false;
+          _cancellation = null;
+        });
+      }
     }
   }
 
   Future<void> _playSavedAudio() async {
     final path = _audioPath;
     if (path == null) return;
-    await _playingSubscription?.cancel();
-    await _playerErrors?.cancel();
-    await _player?.dispose();
-    if (!mounted) return;
-    final player = NativePlayer(audioOnly: true);
-    _player = player;
-    _playingSubscription = player.playingStream.listen((value) {
-      if (mounted) setState(() => _playing = value);
-    });
-    _playerErrors = player.errorStream.listen((error) {
-      if (mounted) setState(() => _error = '音频播放失败：$error');
-    });
-    await NativePlayer.pauseOthers(player);
-    await player.create(File(path).uri.toString(), '');
-    if (!mounted) {
-      await player.dispose();
-      return;
+    await _narration.playRecording(
+      path: path,
+      title: '${widget.bookName} · ${widget.chapterTitle}',
+      bookId: widget.bookId,
+      chapterId: widget.chapterId,
+    );
+  }
+
+  Future<void> _changeSource(String value) async {
+    if (value == _source) return;
+    if (_narration.bookId == widget.bookId &&
+        _narration.chapterId == widget.chapterId) {
+      await _narration.stop();
     }
-    await player.play();
+    if (!mounted) return;
+    setState(() {
+      _source = value;
+      _audioPath = _store.savedSpeechPath(
+        bookId: widget.bookId,
+        chapterId: widget.chapterId,
+        text: value,
+      );
+    });
   }
 
   Future<void> _editSource() async {
@@ -299,7 +349,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
       initial: _source,
       maxLines: 10,
     );
-    if (value != null && mounted) setState(() => _source = value);
+    if (value != null && mounted) await _changeSource(value);
   }
 
   Future<void> _generateScene() async {
@@ -315,7 +365,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
       );
       if (mounted) setState(() => _busy = false);
       if (value == null || !mounted) return;
-      setState(() => _source = value);
+      await _changeSource(value);
     }
     await _run(ReaderAiFeature.scene);
   }
@@ -358,7 +408,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
       icon: Icons.edit_outlined,
     ),
     Text(
-      '仅点击下方操作才会请求提供商。人物提取会合并到本书人物库，图像和音频保存于本机。',
+      '仅点击下方操作才会请求提供商。人物候选经你审阅保存后加入人物库，图像和音频保存于本机。',
       style: Theme.of(context).textTheme.bodySmall,
     ),
     const SizedBox(height: 10),
@@ -388,7 +438,21 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
         ),
       ],
     ),
-    if (_audioPath != null) _audioControls(),
+    if (_candidates.isNotEmpty)
+      _link(
+        '审阅人物候选',
+        '${_candidates.length} 位尚未保存',
+        () => setState(() => _page = _Page.characters),
+      ),
+    if (_audioPath != null && _narration.path != _audioPath)
+      OutlinedButton.icon(
+        onPressed: _busy || _narration.busy
+            ? null
+            : () => _audioAction(_playSavedAudio),
+        icon: const Icon(Icons.play_arrow),
+        label: const Text('播放本次正文的已保存语音'),
+      ),
+    if (_narration.path != null) _audioControls(),
     _heading('全局功能配置'),
     for (final feature in ReaderAiFeature.values)
       _link(
@@ -415,34 +479,154 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
         : '${provider.label} · ${selected.modelId}';
   }
 
-  Widget _audioControls() => Padding(
-    padding: const EdgeInsets.only(top: 10),
-    child: Row(
-      children: [
-        Expanded(
-          child: Text(
-            _playing ? '正在播放已保存的 AI 语音' : 'AI 语音已保存',
-            style: Theme.of(context).textTheme.bodySmall,
-          ),
+  Future<void> _audioAction(Future<void> Function() operation) async {
+    try {
+      await operation();
+    } catch (error) {
+      if (mounted) setState(() => _error = '音频播放失败：$error');
+    }
+  }
+
+  String _audioTime(Duration value) {
+    final seconds = value.inSeconds;
+    return '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}';
+  }
+
+  Widget _audioControls() {
+    final duration = _narration.duration.inMilliseconds;
+    final position = (_audioSeek?.round() ?? _narration.position.inMilliseconds)
+        .clamp(0, duration > 0 ? duration : 0);
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text('AI 朗读 · ${_narration.title}'),
+            Text('关闭面板后继续播放', style: Theme.of(context).textTheme.bodySmall),
+            Slider(
+              value: position.toDouble(),
+              max: duration > 0 ? duration.toDouble() : 1,
+              onChanged: duration > 0 && !_narration.busy
+                  ? (value) => setState(() => _audioSeek = value)
+                  : null,
+              onChangeEnd: duration > 0 && !_narration.busy
+                  ? (value) async {
+                      await _audioAction(
+                        () => _narration.seek(
+                          Duration(milliseconds: value.round()),
+                        ),
+                      );
+                      if (mounted) setState(() => _audioSeek = null);
+                    }
+                  : null,
+            ),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    '${_audioTime(Duration(milliseconds: position))} / ${duration > 0 ? _audioTime(_narration.duration) : '读取时长中'}',
+                  ),
+                ),
+                TextButton.icon(
+                  onPressed: _narration.busy
+                      ? null
+                      : () => _audioAction(_narration.toggle),
+                  icon: Icon(
+                    _narration.playing ? Icons.pause : Icons.play_arrow,
+                  ),
+                  label: Text(_narration.playing ? '暂停' : '播放'),
+                ),
+                IconButton(
+                  tooltip: '停止 AI 朗读',
+                  onPressed: _narration.busy
+                      ? null
+                      : () => _audioAction(_narration.stop),
+                  icon: const Icon(Icons.stop),
+                ),
+              ],
+            ),
+            if (_narration.error != null)
+              Text(
+                _narration.error!,
+                style: TextStyle(color: Theme.of(context).colorScheme.error),
+              ),
+          ],
         ),
-        TextButton.icon(
-          onPressed: () async {
-            try {
-              if (_playing) {
-                await _player?.pause();
-              } else {
-                await _playSavedAudio();
-              }
-            } catch (error) {
-              if (mounted) setState(() => _error = '音频播放失败：$error');
-            }
-          },
-          icon: Icon(_playing ? Icons.pause : Icons.play_arrow),
-          label: Text(_playing ? '暂停' : '播放'),
+      ),
+    );
+  }
+
+  Future<void> _reviewCandidate(ReaderCharacter candidate) async {
+    final value = await showModalBottomSheet<ReaderCharacter>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      builder: (_) => _CharacterCandidateEditor(candidate: candidate),
+    );
+    if (value == null || !mounted) return;
+    setState(() => _busy = true);
+    try {
+      await ReaderCharacterStore.instance.putCharacter(value);
+      widget.onChanged();
+      if (mounted) {
+        setState(() {
+          _candidates.remove(candidate);
+          _message = '已保存人物「${value.name}」';
+          _error = null;
+        });
+      }
+    } catch (error) {
+      if (mounted) {
+        setState(() {
+          final index = _candidates.indexOf(candidate);
+          if (index >= 0) _candidates[index] = value;
+          _error = '人物尚未保存：$error';
+        });
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  List<Widget> _characterCandidates() => [
+    const Text('逐条审阅后才会写入人物库。已有卡片的非空资料已保留，你可以在编辑页明确修改。'),
+    if (_candidates.isEmpty)
+      const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Text('没有待保存的人物候选'),
+      ),
+    for (final candidate in _candidates)
+      Card(
+        child: Column(
+          children: [
+            ListTile(
+              title: Text(candidate.name),
+              subtitle: Text(
+                '${candidate.id > 0 ? '更新已有卡片' : '新建人物卡片'}\n${candidate.displayIntro}',
+              ),
+              isThreeLine: true,
+            ),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.end,
+              children: [
+                TextButton(
+                  onPressed: _busy
+                      ? null
+                      : () => setState(() => _candidates.remove(candidate)),
+                  child: const Text('放弃候选'),
+                ),
+                TextButton.icon(
+                  onPressed: _busy ? null : () => _reviewCandidate(candidate),
+                  icon: const Icon(Icons.edit_outlined),
+                  label: const Text('审阅并编辑'),
+                ),
+              ],
+            ),
+          ],
         ),
-      ],
-    ),
-  );
+      ),
+  ];
 
   List<Widget> _sceneSettings() {
     final value = _store.scenePreferences(widget.bookId);
@@ -561,7 +745,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               InkWell(
-                onTap: () => _preview(image),
+                onTap: _busy ? null : () => _preview(image),
                 child: Image.file(
                   File(image.path),
                   height: 180,
@@ -577,17 +761,29 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
                 subtitle: Text(
                   '第 ${image.paragraphIndex + 1} 段后 · ${image.createdAt.toLocal().toString().substring(0, 16)}',
                 ),
-                onTap: () => _preview(image),
+                onTap: _busy ? null : () => _selectScene(image),
+                onLongPress: _busy ? null : () => _preview(image),
                 trailing: IconButton(
                   tooltip: '删除插图',
                   icon: const Icon(Icons.delete_outline),
-                  onPressed: () => _removeScene(image),
+                  onPressed: _busy ? null : () => _removeScene(image),
                 ),
               ),
             ],
           ),
         ),
     ];
+  }
+
+  void _selectScene(ReaderAiSceneImage image) {
+    final onSelected = widget.onSceneSelected;
+    if (!_store.scenePreferences(widget.bookId).hideSavedInText &&
+        onSelected != null) {
+      Navigator.of(context).pop();
+      onSelected(image);
+    } else {
+      unawaited(_preview(image));
+    }
   }
 
   Future<void> _preview(ReaderAiSceneImage image) => showDialog<void>(
@@ -665,7 +861,8 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
       _heading('全局 · ${_feature.label}'),
       Text(switch (_feature) {
         ReaderAiFeature.purify => '使用现有正文校对链路；可为净化单独选择聊天模型。',
-        ReaderAiFeature.characters => '使用 chat/completions 提取人物，再合并到本书人物库。',
+        ReaderAiFeature.characters =>
+          '使用 chat/completions 提取人物候选，逐条审阅保存到本书人物库。',
         ReaderAiFeature.scene =>
           '使用 images/generations；启用头像参考且存在匹配头像时使用 images/edits。需要图像模型。',
         ReaderAiFeature.readAloud => '使用 audio/speech 生成 MP3。需要支持语音合成的模型。',
@@ -765,6 +962,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
   Widget build(BuildContext context) {
     final title = switch (_page) {
       _Page.home => 'AI 功能设置',
+      _Page.characters => '审阅人物候选',
       _Page.scene => '本书场景插图',
       _Page.gallery => '本书插图库',
       _Page.route => _feature.label,
@@ -813,6 +1011,17 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
               ),
             ),
             if (_busy) const LinearProgressIndicator(),
+            if (_busy && _cancellation != null)
+              TextButton.icon(
+                onPressed: _cancellation!.isCancelled
+                    ? null
+                    : () {
+                        _cancellation!.cancel();
+                        setState(() => _message = '正在停止本次请求…');
+                      },
+                icon: const Icon(Icons.stop_circle_outlined),
+                label: const Text('停止本次请求'),
+              ),
             if (_error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 8, 20, 4),
@@ -845,6 +1054,7 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
                       ),
                       children: switch (_page) {
                         _Page.home => _home(),
+                        _Page.characters => _characterCandidates(),
                         _Page.scene => _sceneSettings(),
                         _Page.gallery => _gallery(),
                         _Page.route => _routeSettings(),
@@ -856,4 +1066,151 @@ class _ReaderAiFeaturesSheetState extends State<_ReaderAiFeaturesSheet> {
       ),
     );
   }
+}
+
+class _CharacterCandidateEditor extends StatefulWidget {
+  const _CharacterCandidateEditor({required this.candidate});
+  final ReaderCharacter candidate;
+
+  @override
+  State<_CharacterCandidateEditor> createState() =>
+      _CharacterCandidateEditorState();
+}
+
+class _CharacterCandidateEditorState extends State<_CharacterCandidateEditor> {
+  final _form = GlobalKey<FormState>();
+  late final _name = TextEditingController(text: widget.candidate.name);
+  late final _aliases = TextEditingController(
+    text: widget.candidate.aliases.join('、'),
+  );
+  late final _identity = TextEditingController(
+    text: widget.candidate.config.text('identity'),
+  );
+  late final _intro = TextEditingController(
+    text: widget.candidate.config.text('intro'),
+  );
+  late final _shortIntro = TextEditingController(
+    text: widget.candidate.config.text('shortIntro'),
+  );
+  late String _gender = widget.candidate.config.text('gender', 'unknown');
+  late String _role = widget.candidate.config.text('roleTag', 'unknown');
+
+  @override
+  void dispose() {
+    for (final controller in [
+      _name,
+      _aliases,
+      _identity,
+      _intro,
+      _shortIntro,
+    ]) {
+      controller.dispose();
+    }
+    super.dispose();
+  }
+
+  void _confirm() {
+    if (!_form.currentState!.validate()) return;
+    final aliases = _aliases.text
+        .split(RegExp('[，,、\n]+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toSet()
+        .toList();
+    Navigator.of(context).pop(
+      widget.candidate.copyWith({
+        'name': _name.text.trim(),
+        'aliasesJson': jsonEncode(aliases),
+        'gender': _gender,
+        'roleTag': _role,
+        'identity': _identity.text.trim(),
+        'intro': _intro.text.trim(),
+        'shortIntro': _shortIntro.text.trim(),
+      }),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => SizedBox(
+    height: MediaQuery.sizeOf(context).height * .88,
+    child: Form(
+      key: _form,
+      child: ListView(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.viewInsetsOf(context).bottom + 24,
+        ),
+        children: [
+          Text(
+            widget.candidate.id > 0 ? '审阅已有卡片更新' : '审阅新人物卡片',
+            style: Theme.of(context).textTheme.titleLarge,
+          ),
+          const SizedBox(height: 12),
+          TextFormField(
+            controller: _name,
+            decoration: const InputDecoration(labelText: '姓名'),
+            validator: (value) =>
+                value?.trim().isNotEmpty == true ? null : '请填写人物姓名',
+          ),
+          TextFormField(
+            controller: _aliases,
+            decoration: const InputDecoration(labelText: '别名，以顿号或逗号分隔'),
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _gender,
+            decoration: const InputDecoration(labelText: '性别'),
+            items: const [
+              DropdownMenuItem(value: 'unknown', child: Text('未知')),
+              DropdownMenuItem(value: 'male', child: Text('男')),
+              DropdownMenuItem(value: 'female', child: Text('女')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _gender = value);
+            },
+          ),
+          DropdownButtonFormField<String>(
+            initialValue: _role,
+            decoration: const InputDecoration(labelText: '角色定位'),
+            items: const [
+              DropdownMenuItem(value: 'unknown', child: Text('未知')),
+              DropdownMenuItem(value: 'male_lead', child: Text('男主角')),
+              DropdownMenuItem(value: 'female_lead', child: Text('女主角')),
+              DropdownMenuItem(value: 'important_support', child: Text('重要配角')),
+              DropdownMenuItem(value: 'general_support', child: Text('一般配角')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _role = value);
+            },
+          ),
+          TextFormField(
+            controller: _identity,
+            decoration: const InputDecoration(labelText: '身份'),
+          ),
+          TextFormField(
+            controller: _shortIntro,
+            decoration: const InputDecoration(labelText: '一句话简介'),
+            maxLines: 2,
+          ),
+          TextFormField(
+            controller: _intro,
+            decoration: const InputDecoration(labelText: '人物介绍'),
+            minLines: 3,
+            maxLines: 8,
+          ),
+          const SizedBox(height: 20),
+          FilledButton.icon(
+            onPressed: _confirm,
+            icon: const Icon(Icons.save_outlined),
+            label: const Text('确认并保存人物卡'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: const Text('返回，暂不保存'),
+          ),
+        ],
+      ),
+    ),
+  );
 }

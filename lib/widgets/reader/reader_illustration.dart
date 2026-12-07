@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:material_ui/material_ui.dart';
@@ -112,31 +113,46 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
 
   ImageProvider<Object> _createProvider() {
     final base =
-        widget.providerFactory?.call(widget.image) ?? _networkProvider();
+        widget.providerFactory?.call(widget.image) ?? _defaultProvider();
     // 墨水屏：包一层灰度抖动处理，彩色插图不再靠屏幕自己量化。
     if (einkModeNotifier.value) return EinkImageProvider(base);
     return base;
   }
 
-  /// 章节插图默认走 CachedNetworkImageProvider；只有 Windows 上、上游地址
+  /// 本地 file URI 直接读文件；网络插图默认走 CachedNetworkImageProvider。
+  /// 只有 Windows 上、上游地址
   /// 明确是 .heic/.heif 的插图改走 WIC 桥（Flutter 在 Windows 没有 HEIF
   /// 解码器）。调用方显式关闭 [ReaderIllustration.allowHeifBridge] 时始终
   /// 沿用原路径。
   /// Whether this illustration goes through the WIC bridge.
   ///
-  /// The same predicate [_networkProvider] uses to pick the provider. It cannot
+  /// The same predicate [_defaultProvider] uses to pick the provider. It cannot
   /// be read back off [_provider]: in e-ink mode that field holds the
   /// [EinkImageProvider] wrapper, and a failed HEIF image would then be retried
   /// as an ordinary one.
   bool get _usesHeifBridge =>
       widget.providerFactory == null &&
+      _fileUri == null &&
       widget.allowHeifBridge &&
       shouldUseHeifBridge(widget.image.url);
 
-  ImageProvider<Object> _networkProvider() {
+  Uri? get _fileUri {
+    final uri = Uri.tryParse(widget.image.url);
+    return uri?.scheme == 'file' ? uri : null;
+  }
+
+  ImageProvider<Object> _defaultProvider() {
     final url = widget.image.url;
     final maxWidth = widget.maxDecodeWidth ?? 2048;
     final maxHeight = widget.maxDecodeHeight ?? 4096;
+    final fileUri = _fileUri;
+    if (fileUri != null) {
+      return ResizeImage.resizeIfNeeded(
+        maxWidth,
+        maxHeight,
+        FileImage(File.fromUri(fileUri)),
+      );
+    }
     if (widget.allowHeifBridge && shouldUseHeifBridge(url)) {
       return HeifIllustrationProvider(
         url,
@@ -182,7 +198,9 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     try {
       // Injected providers own their own source; the original code left their
       // cache alone and so does this.
-      if (!keepCachedBytes && widget.providerFactory == null) {
+      if (!keepCachedBytes &&
+          widget.providerFactory == null &&
+          _fileUri == null) {
         if (usesHeifBridge) {
           // The HEIF path reads PosterCache directly, so drop that disk entry.
           await PosterCache.instance.removeFile(widget.image.url);

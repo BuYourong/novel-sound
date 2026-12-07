@@ -25,6 +25,8 @@ mixin _ReaderPageFields on State<ReaderPage> {
   TextReplacementResult? _replacement;
   AiChapterView? _aiView;
   int _aiRevision = -1;
+  int _readerSceneRevision = 0;
+  int _layoutSceneRevision = -1;
   bool _aiChangeRunning = false;
   bool _aiChangeQueued = false;
   bool _aiTemporaryOriginal = false;
@@ -57,7 +59,7 @@ mixin _ReaderPageFields on State<ReaderPage> {
   String? _error;
   ReaderPreferences _preferences = const ReaderPreferences();
   ReaderMenuSettings _menuSettings = const ReaderMenuSettings();
-  ReaderConfigValues _epubLayout = const ReaderConfigValues();
+  bool _narrationParagraphJumping = false;
   bool _isEpub = false;
   String _bookAuthor = '';
   Timer? _keepLightTimer;

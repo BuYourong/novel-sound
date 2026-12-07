@@ -30,6 +30,22 @@ enum ReaderAiFeature {
   final String label;
 }
 
+class ReaderAiRequestCancellation {
+  final _abort = Completer<void>();
+  Future<void> get abortTrigger => _abort.future;
+  bool get isCancelled => _abort.isCompleted;
+
+  void cancel() {
+    if (!_abort.isCompleted) _abort.complete();
+  }
+
+  void throwIfCancelled() {
+    if (isCancelled) {
+      throw const AiNetworkException('REQUEST_ABORTED', '请求已停止，未自动重试');
+    }
+  }
+}
+
 @immutable
 class ReaderAiFeatureRoute {
   const ReaderAiFeatureRoute({
@@ -194,8 +210,15 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
   Future<void> _writes = Future.value();
   Directory? _directory;
 
-  Future<void> load() => _loading ??= _load();
+  Future<void> load() =>
+      _loading ??= _load().catchError((Object error, StackTrace stack) {
+        _loading = null;
+        Error.throwWithStackTrace(error, stack);
+      });
   Future<void> _load() async {
+    final routes = <ReaderAiFeature, ReaderAiFeatureRoute>{};
+    final scenes = <ReaderAiSceneImage>[];
+    final speech = <String, ReaderConfigValues>{};
     await AiSettingsStore.instance.init();
     await ReaderStyleStore.instance.load();
     final sp = await SharedPreferences.getInstance();
@@ -205,35 +228,45 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       if (data is! Map) throw const FormatException('AI 功能配置格式无效');
       for (final feature in ReaderAiFeature.values) {
         if (data[feature.name] is Map) {
-          _routes[feature] = ReaderAiFeatureRoute.fromJson(data[feature.name]);
+          routes[feature] = ReaderAiFeatureRoute.fromJson(data[feature.name]);
         }
       }
     }
     final support = await getApplicationSupportDirectory();
-    _directory = await Directory(
+    final directory = await Directory(
       '${support.path}/reader_ai_features',
     ).create(recursive: true);
-    final index = File('${_directory!.path}/gallery.json');
+    final index = File('${directory.path}/gallery.json');
     if (await index.exists()) {
       final entries = jsonDecode(await index.readAsString());
       if (entries is! List) throw const FormatException('场景图库索引格式无效');
       for (final entry in entries) {
         final image = ReaderAiSceneImage.fromJson(entry);
-        if (image != null) _scenes.add(image);
+        if (image != null) scenes.add(image);
       }
     }
-    final speechIndex = File('${_directory!.path}/speech.json');
+    final speechIndex = File('${directory.path}/speech.json');
     if (await speechIndex.exists()) {
       final entries = jsonDecode(await speechIndex.readAsString());
       if (entries is! Map) throw const FormatException('AI 语音索引格式无效');
       for (final entry in entries.entries) {
         if (entry.key is String && entry.value is Map) {
-          _speech[entry.key as String] = ReaderConfigValues.fromJson(
+          speech[entry.key as String] = ReaderConfigValues.fromJson(
             entry.value,
           );
         }
       }
     }
+    _directory = directory;
+    _routes
+      ..clear()
+      ..addAll(routes);
+    _scenes
+      ..clear()
+      ..addAll(scenes);
+    _speech
+      ..clear()
+      ..addAll(speech);
   }
 
   ReaderAiFeatureRoute route(ReaderAiFeature feature) {
@@ -364,7 +397,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     );
   }
 
-  Future<int> extractCharacters({
+  Future<List<ReaderCharacter>> generateCharacterCandidates({
     required String bookId,
     required String bookName,
     required String bookAuthor,
@@ -372,6 +405,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     required String chapterTitle,
     required String text,
     bool confirmedOverBudget = false,
+    ReaderAiRequestCancellation? cancellation,
   }) async {
     _requireText(text);
     final candidates = await _run<List<Map<String, dynamic>>>(
@@ -381,6 +415,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       source: text,
       kind: AiRunKind.readerCharacters,
       confirmedOverBudget: confirmedOverBudget,
+      cancellation: cancellation,
       operation: (profile, key, model, timeout, abort, report) async {
         final response = await _chatClient.complete(
           profile: profile,
@@ -460,10 +495,46 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       bookAuthor: bookAuthor,
       latestBookUrl: bookId,
     );
-    return ReaderCharacterStore.instance.importCharacters(
-      profile.workKey,
-      candidates,
-    );
+    cancellation?.throwIfCancelled();
+    final existing = ReaderCharacterStore.instance.characters(profile.workKey);
+    return candidates
+        .map((candidate) {
+          final name = candidate['name'] as String;
+          final old =
+              existing.where((item) => item.name == name).firstOrNull ??
+              existing.where((item) => item.aliases.contains(name)).firstOrNull;
+          final values = <String, dynamic>{
+            ...candidate,
+            if (old != null) ...old.toJson(),
+            'workKey': profile.workKey,
+            'source': old?.config.text('source', 'manual') ?? 'ai',
+            'aliasesJson': jsonEncode(
+              {
+                ...?old?.aliases,
+                ...?(candidate['aliases'] as List<String>?),
+                if (old != null && old.name != name) name,
+              }.where((alias) => alias.trim().isNotEmpty).toList(),
+            ),
+          };
+          // Generated values fill gaps; an existing card remains the review base.
+          for (final field in [
+            'identity',
+            'intro',
+            'shortIntro',
+            'gender',
+            'roleTag',
+          ]) {
+            if (old == null ||
+                old.config.text(field).trim().isEmpty ||
+                old.config.text(field) == 'unknown') {
+              if (candidate.containsKey(field)) {
+                values[field] = candidate[field];
+              }
+            }
+          }
+          return ReaderCharacter(values);
+        })
+        .toList(growable: false);
   }
 
   Future<ReaderAiSceneImage> generateScene({
@@ -475,12 +546,13 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     required String text,
     int paragraphIndex = 0,
     bool confirmedOverBudget = false,
+    ReaderAiRequestCancellation? cancellation,
   }) async {
     _requireText(text);
     await load();
     final preferences = scenePreferences(bookId);
     final references = preferences.avatarReference
-        ? await _sceneReferences(bookName, bookAuthor, text)
+        ? await _sceneReferences(bookName, bookAuthor, text, cancellation)
         : const <Uint8List>[];
     final requestPath = references.isEmpty
         ? 'images/generations'
@@ -496,6 +568,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       kind: AiRunKind.readerScene,
       endpointPath: requestPath,
       confirmedOverBudget: confirmedOverBudget,
+      cancellation: cancellation,
       operation: (profile, key, model, timeout, abort, report) async {
         final fields = <String, dynamic>{
           'model': model,
@@ -583,6 +656,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     required String chapterId,
     required String text,
     bool confirmedOverBudget = false,
+    ReaderAiRequestCancellation? cancellation,
   }) async {
     _requireText(text);
     await load();
@@ -594,6 +668,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       source: text,
       kind: AiRunKind.readerReadAloud,
       confirmedOverBudget: confirmedOverBudget,
+      cancellation: cancellation,
       operation: (profile, key, model, timeout, abort, report) async {
         final bytes = await _send(
           endpoint(profile.baseUrl, 'audio/speech'),
@@ -687,6 +762,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     required String source,
     required AiRunKind kind,
     required bool confirmedOverBudget,
+    ReaderAiRequestCancellation? cancellation,
     String? endpointPath,
     required Future<T> Function(
       AiProviderProfile,
@@ -699,6 +775,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     operation,
   }) async {
     await load();
+    cancellation?.throwIfCancelled();
     final settings = AiSettingsStore.instance;
     final store = AiStore.instance;
     await store.init();
@@ -723,6 +800,13 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
       );
     }
     final foreground = await AiRequestForeground.acquire();
+    final aborts = <Future<void>>[
+      ?foreground.abortTrigger,
+      ?cancellation?.abortTrigger,
+    ];
+    final abort = aborts.isEmpty ? null : Future.any(aborts);
+    var aborted = cancellation?.isCancelled ?? false;
+    abort?.then((_) => aborted = true);
     AiBudgetReservation? reservation;
     var sent = false;
     try {
@@ -764,7 +848,9 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
         startedAt: started,
       );
       await store.putRun(run);
-      final gate = settings.device.deviceDisabled
+      final gate = aborted || (cancellation?.isCancelled ?? false)
+          ? const AiNetworkException('REQUEST_ABORTED', '请求已停止，未自动重试')
+          : settings.device.deviceDisabled
           ? const AiNetworkException('DEVICE_DISABLED', '本机已停用 AI 请求')
           : !settings.device.cloudConsent
           ? const AiNetworkException('NO_CONSENT', '尚未同意将正文发送给 AI 提供商')
@@ -790,9 +876,12 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
           key,
           model,
           Duration(seconds: settings.resolve(bookId).requestTimeoutSeconds),
-          foreground.abortTrigger,
+          abort,
           (value) => usage = value,
         );
+        if (aborted || (cancellation?.isCancelled ?? false)) {
+          throw const AiNetworkException('REQUEST_ABORTED', '请求已停止，未自动重试');
+        }
       } catch (error) {
         failure = error;
         if (error is AiNetworkException && error.usage != null) {
@@ -888,12 +977,14 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
     String bookName,
     String bookAuthor,
     String text,
+    ReaderAiRequestCancellation? cancellation,
   ) async {
     final characters = ReaderCharacterStore.instance;
     await characters.load();
     final key = ReaderCharacterProfile.keyFor(bookName, bookAuthor);
     final result = <Uint8List>[];
     for (final character in characters.characters(key)) {
+      cancellation?.throwIfCancelled();
       if (!character.enabled ||
           !{
             character.name,
@@ -911,7 +1002,7 @@ class ReaderAiFeaturesStore extends ChangeNotifier {
         bytes = await _send(
           uri,
           timeout: const Duration(seconds: 60),
-          abort: null,
+          abort: cancellation?.abortTrigger,
         );
       } else {
         final File? file;

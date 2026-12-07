@@ -83,7 +83,9 @@ extension _ReaderPageListening on _ReaderPageState {
   /// onto the wrong paragraph.
   (int, int)? _narrationLayoutRange(ReaderChapterLayout layout) {
     final session = ListeningSession.instance;
-    if (!session.matches(widget.bookId, _chapter.itemId)) return null;
+    if (!session.matchesBook(widget.bookId) ||
+        !session.matchesChapter(_chapter.itemId))
+      return null;
     // Keep highlighting on the same sentence as _addressToPlayback. Upstream
     // paragraph coordinates are a fallback when no current cue can be mapped.
     _ensureCueIndex(layout);

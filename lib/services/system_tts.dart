@@ -21,6 +21,7 @@ import 'listening_session.dart';
 import 'narration_sentence.dart';
 import 'native_player.dart';
 import 'ios_audio_session.dart';
+import 'reader_style_store.dart';
 
 class SystemTtsEngine {
   const SystemTtsEngine(this.package, this.label);
@@ -194,8 +195,12 @@ class SystemTtsBook {
   }
 
   Future<ChapterContent> load(int index, {BackendRequest? request}) async {
-    if (index == startIndex) return initialContent;
     final chapter = chapters[index];
+    final styles = ReaderStyleStore.instance;
+    await styles.load();
+    final edited = styles.chapterContentEdit(bookId, chapter.itemId);
+    if (edited != null) return ChapterContent.fromCacheText(edited);
+    if (index == startIndex) return initialContent;
     final loader = textLoader;
     if (localOnly) {
       if (loader == null) throw StateError('本地书籍正文不可用');

@@ -3,7 +3,7 @@ part of '../reader_page.dart';
 /// Full-book lookup uses the chapter cache/loader without changing the active
 /// chapter, history or progress. Only choosing a hit enters reader navigation.
 extension _ReaderPageFullSearch on _ReaderPageState {
-  Future<void> _showFullSearch() async {
+  Future<void> _showFullSearch({String initialQuery = ''}) async {
     if (widget.chapters.isEmpty) return;
     final generation = ++_readerNavigationGeneration;
     _pauseAutoTurn();
@@ -31,6 +31,7 @@ extension _ReaderPageFullSearch on _ReaderPageState {
         builder: (_) => ReaderFullSearchPanel(
           chapters: widget.chapters,
           preset: preset,
+          initialQuery: initialQuery,
           loadChapter: (chapter) async =>
               throw StateError('Search requires cancellation context'),
           loadChapterForSearch: (chapter, cancellation) async {

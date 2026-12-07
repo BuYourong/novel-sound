@@ -37,6 +37,7 @@ import '../widgets/reader/reader_listen_button.dart';
 import 'player_page.dart';
 import '../services/api_client.dart';
 import '../services/app_theme.dart';
+import '../services/app_links.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/chapter_request_tracker.dart';
 import '../services/ai_reading/ai_controller.dart';
@@ -67,12 +68,12 @@ import '../services/reader_history.dart';
 import '../services/audio_preferences.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/reader_preferences.dart';
-import '../services/reader_config_values.dart';
 import '../services/reader_menu_settings.dart';
 import '../services/reader_style_store.dart';
 import '../services/reader_highlight_rules.dart';
 import '../services/reader_content_config.dart';
 import '../services/reader_characters.dart';
+import '../services/reader_ai_features.dart';
 import '../widgets/reader/reader_character_sheet.dart';
 import '../widgets/reader/reader_ai_features_sheet.dart';
 import '../models/text_replacement_rule.dart';
@@ -552,8 +553,11 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void dispose() {
     _keepLightTimer?.cancel();
-    ReaderHighlightRuleStore.instance.removeListener(_onRuleConfigurationChanged);
+    ReaderHighlightRuleStore.instance.removeListener(
+      _onRuleConfigurationChanged,
+    );
     ReaderCharacterStore.instance.removeListener(_onRuleConfigurationChanged);
+    ReaderAiFeaturesStore.instance.removeListener(_onReaderAiFeaturesChanged);
     ReaderCharacterStore.instance.setActiveWork(null);
     _autoReadDisposed = true;
     _autoRead.removeListener(_autoReadChangedListener);

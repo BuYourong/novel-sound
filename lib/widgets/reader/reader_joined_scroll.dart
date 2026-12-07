@@ -22,6 +22,7 @@ class JoinedReaderChapter {
     this.underlines = const {},
     this.rangeUnderlines = const [],
     this.displayRevision = -1,
+    this.sceneRevision = 0,
     this.aiView,
   });
   final String text;
@@ -35,6 +36,7 @@ class JoinedReaderChapter {
   /// Content-derived AI display revision (mode + formal result + protection +
   /// custom rules). Used to decide whether a cached neighbor layout is stale.
   final int displayRevision;
+  final int sceneRevision;
 
   /// Travels with the content/layout so adopting a neighbor also adopts its
   /// chapter-specific snapshot, rather than reusing the previously read one.
@@ -50,6 +52,7 @@ class JoinedReaderChapter {
         underlines: underlines,
         rangeUnderlines: rangeUnderlines,
         displayRevision: displayRevision,
+        sceneRevision: sceneRevision,
         aiView: aiView,
       );
 }
@@ -107,6 +110,7 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
   int _restoreRevision = 0;
   double _pendingCorrection = 0;
   bool _refreshing = false;
+  bool _refreshQueued = false;
 
   List<int> get _indices => _chapters.keys.toList()..sort();
   JoinedReaderChapter? chapterAt(int index) => _chapters[index];
@@ -116,7 +120,8 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
 
   double _height(JoinedReaderChapter chapter) =>
       chapter.layout.contentHeight +
-      chapter.layout.spec.paddingTop + chapter.layout.spec.paddingBottom +
+      chapter.layout.spec.paddingTop +
+      chapter.layout.spec.paddingBottom +
       _endHeight(chapter);
 
   double _endHeight(JoinedReaderChapter chapter) =>
@@ -195,8 +200,13 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
         final textOffset = before!.chapter.layout.textOffsetAtScroll(
           before.scroll,
         );
+        final sourceOffset = before.chapter.layout.sourceOffsetForDisplay(
+          textOffset,
+        );
         _correctBy(
-          widget.chapter.layout.scrollForTextOffset(textOffset) +
+          widget.chapter.layout.scrollForTextOffset(
+                widget.chapter.layout.displayOffsetForSource(sourceOffset),
+              ) +
               before.scroll -
               before.chapter.layout.scrollForTextOffset(textOffset) -
               widget.controller.offset,
@@ -220,10 +230,14 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
           final textOffset = before.chapter.layout.textOffsetAtScroll(
             before.scroll,
           );
+          final sourceOffset = before.chapter.layout.sourceOffsetForDisplay(
+            textOffset,
+          );
+          final nextLayout = _chapters[before.index]!.layout;
           _correctBy(
             chapterStart(before.index) +
-                _chapters[before.index]!.layout.scrollForTextOffset(
-                  textOffset,
+                nextLayout.scrollForTextOffset(
+                  nextLayout.displayOffsetForSource(sourceOffset),
                 ) +
                 before.scroll -
                 before.chapter.layout.scrollForTextOffset(textOffset) -
@@ -236,10 +250,14 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
   }
 
   /// Loads already-cached neighboring chapters again and swaps only those
-  /// whose AI display revision changed. The visible chapter is owned by the
+  /// whose display or scene revision changed. The visible chapter is owned by the
   /// host through `didUpdateWidget`; this method never replaces it.
   Future<void> refreshChapters() async {
-    if (!mounted || _chapters.isEmpty || _refreshing) return;
+    if (!mounted || _chapters.isEmpty) return;
+    if (_refreshing) {
+      _refreshQueued = true;
+      return;
+    }
     _refreshing = true;
     try {
       final generation = _generation;
@@ -261,11 +279,18 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
           return;
         }
         if (index == widget.index) continue;
-        if (fresh.displayRevision == old.displayRevision) continue;
+        if (fresh.displayRevision == old.displayRevision &&
+            fresh.sceneRevision == old.sceneRevision) {
+          continue;
+        }
         _replaceChapter(index, fresh);
       }
     } finally {
       _refreshing = false;
+      if (_refreshQueued && mounted) {
+        _refreshQueued = false;
+        unawaited(refreshChapters());
+      }
     }
   }
 
@@ -288,9 +313,16 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
         final textOffset = before.chapter.layout.textOffsetAtScroll(
           before.scroll,
         );
+        final sourceOffset = before.chapter.layout.sourceOffsetForDisplay(
+          textOffset,
+        );
         _correctBy(
           chapterStart(index) +
-              chapter.layout.scrollForTextOffset(textOffset) -
+              chapter.layout.scrollForTextOffset(
+                chapter.layout.displayOffsetForSource(sourceOffset),
+              ) +
+              before.scroll -
+              before.chapter.layout.scrollForTextOffset(textOffset) -
               (before.start + before.scroll),
         );
       }

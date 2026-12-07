@@ -7,7 +7,15 @@ extension _ReaderPageProgress on _ReaderPageState {
     final spec = ReaderLayoutSpec(
       viewport: constraints.biggest,
       textScaler: MediaQuery.textScalerOf(context),
-      preferences: _displayPreferences.copyWith(pageMode: _effectivePageMode, style: _displayPreferences.style.update({'titleFontFamily': _titleFontFamily, '_removeSameTitle':ReaderStyleStore.instance.book(widget.bookId).flag('removeSameTitle',true)})),
+      preferences: _displayPreferences.copyWith(
+        pageMode: _effectivePageMode,
+        style: _displayPreferences.style.update({
+          'titleFontFamily': _titleFontFamily,
+          '_removeSameTitle': ReaderStyleStore.instance
+              .book(widget.bookId)
+              .flag('removeSameTitle', true),
+        }),
+      ),
       fontFamily: _displayPreferences.builtinSerifFont
           ? 'Home Serif'
           : _fontFamily ?? Theme.of(context).textTheme.bodyLarge?.fontFamily,
@@ -17,6 +25,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         _layoutIdeasRevision == _ideasRevision &&
         _layoutUnderlineRevision == _underlineRevision &&
         _layoutBubblesVisible == _preferences.showParagraphBubbles &&
+        _layoutSceneRevision == _readerSceneRevision &&
         _layoutDisplayRevision == _aiRevision) {
       return _chapterLayout!;
     }
@@ -33,6 +42,7 @@ extension _ReaderPageProgress on _ReaderPageState {
         _layoutIdeasRevision == _ideasRevision &&
         _layoutUnderlineRevision == _underlineRevision &&
         _layoutBubblesVisible == bubblesVisible &&
+        _layoutSceneRevision == _readerSceneRevision &&
         _layoutDisplayRevision == _aiRevision;
     final layoutChapter = _chapter;
     final layoutIdeas = _ideas;
@@ -43,6 +53,8 @@ extension _ReaderPageProgress on _ReaderPageState {
             content: _chapterContent,
             replacement: _replacement,
             spec: spec,
+            inlineImages: _readerSceneImages(_chapter.itemId),
+            inlineImageHeight: _readerSceneHeight,
             paragraphBubbles: bubblesVisible ? _ideas.bubbleCounts : const {},
             paragraphBubbleVariants: bubblesVisible
                 ? _ideas.bubbleVariants
@@ -61,6 +73,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     _layoutIdeasRevision = _ideasRevision;
     _layoutUnderlineRevision = _underlineRevision;
     _layoutBubblesVisible = bubblesVisible;
+    _layoutSceneRevision = _readerSceneRevision;
     _layoutDisplayRevision = _aiRevision;
     final initialRestore = _needsRestore;
     // Joined content preserves its visible anchor during layout. Restoring a

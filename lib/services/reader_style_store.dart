@@ -66,6 +66,13 @@ class ReaderStyleStore extends ChangeNotifier {
   ReaderConfigValues book(String id) =>
       _books[id] ?? const ReaderConfigValues();
 
+  String? chapterContentEdit(String bookId, String chapterId) {
+    final edits = book(bookId).values['chapterContentEdits'];
+    return edits is Map && edits[chapterId] is String
+        ? edits[chapterId] as String
+        : null;
+  }
+
   Future<void> load() => _loading ??= _load();
   Future<void> _load() async {
     final directory = await getApplicationSupportDirectory();

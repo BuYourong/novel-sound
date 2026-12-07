@@ -31,8 +31,16 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     final controller = AiReadingController.instance;
     while (true) {
       final storedSnapshot = _replacementStore.snapshot;
-      final snapshot = ReaderStyleStore.instance.book(widget.bookId).flag('useReplaceRule',true)
-          ? storedSnapshot : TextReplacementSnapshot(enabled:false,rules:storedSnapshot.rules,revision:storedSnapshot.revision);
+      final snapshot =
+          ReaderStyleStore.instance
+              .book(widget.bookId)
+              .flag('useReplaceRule', true)
+          ? storedSnapshot
+          : TextReplacementSnapshot(
+              enabled: false,
+              rules: storedSnapshot.rules,
+              revision: storedSnapshot.revision,
+            );
       final view = await controller.viewFor(
         bookId: widget.bookId,
         chapterId: chapterId,
@@ -48,13 +56,19 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           !mounted ||
           generation != _loadGeneration ||
           chapterId != _chapter.itemId) {
-        return ReaderContentConfig.transformReplacement(view.composition.replacement,ReaderStyleStore.instance.book(widget.bookId));
+        return ReaderContentConfig.transformReplacement(
+          view.composition.replacement,
+          ReaderStyleStore.instance.book(widget.bookId),
+        );
       }
       if (snapshot.revision != _replacementStore.snapshot.revision) continue;
       _aiView = view;
       _aiRevision = view.composition.displayRevision;
       _maybeAutoRequestAi(content, title, view);
-      return ReaderContentConfig.transformReplacement(view.composition.replacement,ReaderStyleStore.instance.book(widget.bookId));
+      return ReaderContentConfig.transformReplacement(
+        view.composition.replacement,
+        ReaderStyleStore.instance.book(widget.bookId),
+      );
     }
   }
 
@@ -327,6 +341,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
 
   Chapter get _chapter => widget.chapters[_index];
 
+  String? _editedChapterText(String chapterId) =>
+      ReaderStyleStore.instance.chapterContentEdit(widget.bookId, chapterId);
+
   ChapterCache get _diskCache =>
       widget.chapterCache ?? ChapterCacheStore.instance;
   CachedBook get _cachedBook => CachedBook(
@@ -389,15 +406,19 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       }
       if (!mounted || generation != _loadGeneration) return;
       // Cache updates may arrive while preferences/history are being read.
-      final text = _chapterCache[chapter.itemId] ?? loaded.text;
+      final text =
+          _editedChapterText(chapter.itemId) ??
+          _chapterCache[chapter.itemId] ??
+          loaded.text;
       final content = ChapterContent.fromCacheText(text);
       if (content.withoutLeadingTitle(chapter.title).isEmpty) {
         throw const ApiException('本章暂无可显示正文，可切换下一章或从目录选择其他章节');
       }
       final replacement = await _replaceContent(content, chapter.title);
       if (!mounted || generation != _loadGeneration) return;
-      if (_chapterCache[chapter.itemId] != null &&
-          _chapterCache[chapter.itemId] != text) {
+      final latestText =
+          _editedChapterText(chapter.itemId) ?? _chapterCache[chapter.itemId];
+      if (latestText != null && latestText != text) {
         await _load(startAtEnd: startAtEnd, chapterTurn: chapterTurn);
         return;
       }
@@ -460,6 +481,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     bool readDiskCache = true,
   }) async {
     final id = chapter.itemId;
+    await ReaderStyleStore.instance.load();
+    final edited = _editedChapterText(id);
+    if (edited != null) return (text: edited, fetched: false);
     final cached = _chapterCache.remove(id);
     if (cached != null) {
       _chapterCache[id] = cached;
@@ -509,6 +533,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   ) async {
     cancellation.throwIfCancelled();
     if (!mounted) throw StateError('Reader closed');
+    await ReaderStyleStore.instance.load();
+    cancellation.throwIfCancelled();
+    if (!mounted) throw StateError('Reader closed');
+    final edited = _editedChapterText(chapter.itemId);
+    if (edited != null) return (text: edited, fetched: false);
     // Imported books use their private files. A shared reader request already
     // owns its network slot, so neither path should wait for search pacing.
     if (!_usesChapterDiskCache ||
@@ -520,6 +549,8 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     final cached = await _readChapterDiskCache(chapter);
     cancellation.throwIfCancelled();
     if (!mounted) throw StateError('Reader closed');
+    final latestEdited = _editedChapterText(chapter.itemId);
+    if (latestEdited != null) return (text: latestEdited, fetched: false);
     if (cached != null &&
         revision == (_chapterCacheRevisions[chapter.itemId] ?? 0)) {
       _rememberChapter(chapter.itemId, cached);
@@ -569,7 +600,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }
 
   Future<void> _refreshCachedChapter(Chapter chapter) async {
-    if (widget.localOnly || ImportedBookStore.isLocalBookId(widget.bookId)) {
+    if (_editedChapterText(chapter.itemId) != null ||
+        widget.localOnly ||
+        ImportedBookStore.isLocalBookId(widget.bookId)) {
       return;
     }
     final pending = _chapterRefreshes[chapter.itemId];
@@ -586,10 +619,12 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }
 
   Future<void> _upgradeChapter(Chapter chapter) async {
+    if (_editedChapterText(chapter.itemId) != null) return;
     final revision = _chapterCacheRevisions[chapter.itemId] ?? 0;
     try {
       final text = await _fetchChapter(chapter);
       if (!mounted ||
+          _editedChapterText(chapter.itemId) != null ||
           revision != (_chapterCacheRevisions[chapter.itemId] ?? 0)) {
         return;
       }
@@ -604,6 +639,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
         catalogReady = false;
       }
       if (!mounted ||
+          _editedChapterText(chapter.itemId) != null ||
           revision != (_chapterCacheRevisions[chapter.itemId] ?? 0)) {
         return;
       }
@@ -614,6 +650,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       await update;
       if (!catalogReady ||
           !mounted ||
+          _editedChapterText(chapter.itemId) != null ||
           publishedRevision != (_chapterCacheRevisions[chapter.itemId] ?? 0) ||
           _chapterCache[chapter.itemId] != text) {
         return;
@@ -647,7 +684,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   // .agents/notes/implemented/bug-fix/2026-09-10-reader-illustrations.md
   Future<void> _onChapterContentAvailable(Chapter chapter, String text) async {
     // A cache hit must not invalidate an in-flight signature refresh.
-    if (!mounted || _chapterCache[chapter.itemId] == text) return;
+    if (!mounted ||
+        _editedChapterText(chapter.itemId) != null ||
+        _chapterCache[chapter.itemId] == text) {
+      return;
+    }
     final fetched = ChapterContent.fromCacheText(text);
     final cached = _chapterCache[chapter.itemId];
     final previous = cached == null
@@ -670,6 +711,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     final loadGeneration = _loadGeneration;
     final replacement = await _replaceContent(content, chapter.title);
     if (!mounted ||
+        _editedChapterText(chapter.itemId) != null ||
         generation != _replacementGeneration ||
         loadGeneration != _loadGeneration ||
         chapter.itemId != _chapter.itemId ||
@@ -718,8 +760,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     Chapter chapter, {
     bool readDiskCache = true,
   }) async {
+    final edited = _editedChapterText(chapter.itemId);
+    if (edited != null) return (text: edited, fetched: false);
     final revision = _chapterCacheRevisions[chapter.itemId] ?? 0;
     bool superseded() =>
+        _editedChapterText(chapter.itemId) != null ||
         revision != (_chapterCacheRevisions[chapter.itemId] ?? 0);
     String? text = readDiskCache ? await _readChapterDiskCache(chapter) : null;
     if (superseded()) return _latestChapterText(chapter);
@@ -758,6 +803,8 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }
 
   Future<_LoadedChapter> _latestChapterText(Chapter chapter) async {
+    final edited = _editedChapterText(chapter.itemId);
+    if (edited != null) return (text: edited, fetched: false);
     final cached = _chapterCache[chapter.itemId];
     return cached == null
         ? _loadChapterText(chapter)

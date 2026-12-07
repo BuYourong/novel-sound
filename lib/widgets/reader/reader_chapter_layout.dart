@@ -338,8 +338,8 @@ class ReaderContentBlock {
   final to = endPara == startPara ? from : _blockByParaId(layout, endPara);
   if (from == null || to == null) return null;
 
-  final fromSource = layout._sourceBlocks[from.index];
-  final toSource = layout._sourceBlocks[to.index];
+  final fromSource = layout._sourceBlockAtDisplayOffset(from.start);
+  final toSource = layout._sourceBlockAtDisplayOffset(to.start);
   final startInPara = _paraOffset(
     from,
     startParaOff,
@@ -495,6 +495,8 @@ class ReaderChapterLayout {
     Map<int, int> paragraphBubbles = const {},
     Map<int, ParagraphBubbleVariant> paragraphBubbleVariants = const {},
     Set<int> underlinedParagraphs = const {},
+    Map<int, List<ChapterImage>> inlineImages = const {},
+    double inlineImageHeight = .65,
     Widget Function(int paraIndex, int count, ParagraphBubbleVariant variant)?
     bubbleBuilder,
   }) {
@@ -550,7 +552,10 @@ class ReaderChapterLayout {
     var offset = 0;
     var legacyCursor = 0;
     var top = 0.0;
-    for (final element in [ChapterParagraph(title), ...body.blocks]) {
+    var generatedTextLength = 0;
+    var paragraphIndex = 0;
+    for (var elementIndex = 0; elementIndex < elements.length; elementIndex++) {
+      final element = elements[elementIndex];
       final sourceText = element.readerText;
       final originalIndex = sourceIndices[element];
       final transformed = originalIndex == null
@@ -570,7 +575,7 @@ class ReaderChapterLayout {
         ),
       );
       sourceOffset +=
-          sourceText.length + (blocks.isEmpty && sourceText.isEmpty ? 0 : 1);
+          sourceText.length + (elementIndex == 0 && sourceText.isEmpty ? 0 : 1);
       var legacyStart = legacyCursor;
       if (element is ChapterParagraph) {
         final found = legacyText.indexOf(sourceText, legacyCursor);
@@ -599,10 +604,10 @@ class ReaderChapterLayout {
       // used for identity starts at the first body paragraph. The title itself
       // must not take a textId: its ordinal fallback would be -(-1 + 1) = 0,
       // colliding with an upstream idx="0" on the first body paragraph.
-      final textId = element is ChapterParagraph && blockIndex > 0
+      final textId = element is ChapterParagraph && elementIndex > 0
           ? paragraphUnderlineId(
               paraIndex: paraIndex,
-              blockIndex: blockIndex - 1,
+              blockIndex: elementIndex - 1,
             )
           : null;
       final underlined =
@@ -636,8 +641,10 @@ class ReaderChapterLayout {
             )
           : _measureBlock(
               text,
-              documentText: ruleContexts[blockIndex]?.text ?? text,
-              ruleContextStart: ruleContexts[blockIndex]?.start ?? offset,
+              documentText: ruleContexts[elementIndex]?.text ?? text,
+              ruleContextStart: ruleContexts[elementIndex] == null
+                  ? offset
+                  : ruleContexts[elementIndex]!.start + generatedTextLength,
               index: blockIndex,
               start: offset,
               legacyStart: legacyStart,
@@ -657,6 +664,31 @@ class ReaderChapterLayout {
       offset += text.length + (block.isTitle && text.isEmpty ? 0 : 1);
       if (block.lines.isNotEmpty) {
         top += block.height + spec.spacingAfter(block);
+      }
+      // Paragraph actions count every body element except source images.
+      // Generated images affect layout only, never source indices or identities.
+      if (elementIndex > 0 && element is! ChapterImage) {
+        for (final image
+            in inlineImages[paragraphIndex] ?? const <ChapterImage>[]) {
+          final illustration = _measureImage(
+            image,
+            index: blocks.length,
+            start: offset,
+            legacyStart: (legacyStart + sourceText.length).clamp(
+              0,
+              legacyText.length,
+            ),
+            top: top,
+            spec: spec,
+            heightFraction: inlineImageHeight,
+          );
+          blocks.add(illustration);
+          final length = illustration.text.length + 1;
+          offset += length;
+          generatedTextLength += length;
+          top += illustration.height + spec.spacingAfter(illustration);
+        }
+        paragraphIndex++;
       }
     }
     final pages = _paginate(blocks, spec);
@@ -727,15 +759,20 @@ class ReaderChapterLayout {
     );
   }
 
+  _SourceBlock _sourceBlockAtDisplayOffset(int offset) =>
+      _sourceBlocks[_floorIndex(
+        _sourceBlocks.length,
+        (i) => _sourceBlocks[i].displayStart <= offset,
+      )];
+
   int sourceOffsetForDisplay(
     int offset, {
     TextBoundaryBias bias = TextBoundaryBias.start,
   }) {
-    final block =
-        _sourceBlocks[_floorIndex(
-          _sourceBlocks.length,
-          (i) => _sourceBlocks[i].displayStart <= offset,
-        )];
+    final block = _sourceBlockAtDisplayOffset(offset);
+    // Generated image placeholders belong to the preceding source paragraph's
+    // end, including paragraphs whose display text was removed by a rewrite.
+    if (offset > block.displayStart + block.displayLength) return block.end;
     final local = (offset - block.displayStart).clamp(0, block.displayLength);
     return (block.start + (block.map?.toSource(local, bias: bias) ?? local))
         .clamp(0, sourceTextLength);
@@ -751,11 +788,14 @@ class ReaderChapterLayout {
     );
     final block = _sourceBlocks[index];
     if (block.displayLength == 0) {
-      while (++index < blocks.length) {
-        if (blocks[index].text.isNotEmpty) return blocks[index].start;
+      while (++index < _sourceBlocks.length) {
+        final next = _sourceBlocks[index];
+        if (next.displayLength > 0) return next.displayStart;
       }
-      for (final previous in blocks.reversed) {
-        if (previous.text.isNotEmpty) return previous.end;
+      for (final previous in _sourceBlocks.reversed) {
+        if (previous.displayLength > 0) {
+          return previous.displayStart + previous.displayLength;
+        }
       }
       return 0;
     }
@@ -826,7 +866,7 @@ class ReaderChapterLayout {
       if (candidate.legacyStart > target) break;
       block = candidate;
     }
-    final raw = _sourceBlocks[block.index];
+    final raw = _sourceBlockAtDisplayOffset(block.start);
     return displayOffsetForSource(
       raw.start + (target - block.legacyStart).clamp(0, raw.text.length),
     );
@@ -836,12 +876,14 @@ class ReaderChapterLayout {
     if (offset <= 0) return 0;
     final block =
         blocks[_floorIndex(blocks.length, (i) => blocks[i].start <= offset)];
+    final raw = _sourceBlockAtDisplayOffset(block.start);
     return (block.legacyStart +
             (block.isImage
                 ? 0
-                : (sourceOffsetForDisplay(offset) -
-                          _sourceBlocks[block.index].start)
-                      .clamp(0, _sourceBlocks[block.index].text.length)))
+                : (sourceOffsetForDisplay(offset) - raw.start).clamp(
+                    0,
+                    raw.text.length,
+                  )))
         .clamp(0, legacyTextLength);
   }
 
@@ -1286,6 +1328,7 @@ class ReaderChapterLayout {
     required int legacyStart,
     required double top,
     required ReaderLayoutSpec spec,
+    double heightFraction = 1,
   }) {
     final ratio = image.aspectRatio;
     final usableRatio = ratio != null && ratio.isFinite && ratio > 0
@@ -1293,7 +1336,10 @@ class ReaderChapterLayout {
         : 3 / 4;
     // Reserve the full slot before loading. A decoded image never repaginates
     // the chapter or shifts saved text, and a tall image stays on one page.
-    final height = math.min(spec.pageHeight, spec.width / usableRatio);
+    final height = math.min(
+      spec.pageHeight * heightFraction,
+      spec.width / usableRatio,
+    );
     return ReaderContentBlock(
       index: index,
       text: '\uFFFC',
