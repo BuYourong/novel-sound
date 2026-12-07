@@ -845,21 +845,27 @@ class ReaderPreferences {
   static Future<ReaderPreferences> load() async {
     await _writes;
     final preferences = await SharedPreferences.getInstance();
-    if (!preferences.containsKey(_fontSizeKey) &&
-        !preferences.containsKey(_styleKey)) {
-      return const ReaderPreferences().normalized();
-    }
+    const defaults = ReaderPreferences();
+    final hasSavedLayout =
+        preferences.containsKey(_fontSizeKey) ||
+        preferences.containsKey(_styleKey);
     final rawPreset = preferences.get(_themePresetKey);
     final preset = ReaderThemePreset.values.firstWhere(
       (value) => value.name == rawPreset,
       orElse: () => ReaderThemePreset.light,
     );
     final snapshot = ReaderPreferences(
-      style: _readReaderStyle(preferences.getString(_styleKey)),
+      style: hasSavedLayout
+          ? _readReaderStyle(preferences.getString(_styleKey))
+          : defaults.style,
       fontSize: _number(preferences, _fontSizeKey) ?? defaultFontSize,
       fontWeight: (_number(preferences, _fontWeightKey) ?? 400).round(),
-      lineHeight: _number(preferences, _lineHeightKey) ?? 1.8,
-      paragraphSpacing: _number(preferences, _paragraphSpacingKey) ?? 12,
+      lineHeight:
+          _number(preferences, _lineHeightKey) ??
+          (hasSavedLayout ? 1.8 : defaults.lineHeight),
+      paragraphSpacing:
+          _number(preferences, _paragraphSpacingKey) ??
+          (hasSavedLayout ? 12 : defaults.paragraphSpacing),
       horizontalPadding: _number(preferences, _horizontalPaddingKey) ?? 20,
       themePreset: preset,
       customBackgroundColor: _number(
@@ -880,10 +886,12 @@ class ReaderPreferences {
       verticalPadding: _number(preferences, _verticalPaddingKey) ?? 16,
       titleSize:
           _number(preferences, _titleSizeKey) ??
-          (ReaderPreferences.snapFontSize(
-                _number(preferences, _fontSizeKey) ?? defaultFontSize,
-              ) +
-              2),
+          (hasSavedLayout
+              ? ReaderPreferences.snapFontSize(
+                      _number(preferences, _fontSizeKey) ?? defaultFontSize,
+                    ) +
+                    2
+              : defaults.titleSize),
       titleAlignment: ReaderTitleAlignment.values.firstWhere(
         (value) => value.name == preferences.get(_titleAlignmentKey),
         orElse: () => ReaderTitleAlignment.start,
