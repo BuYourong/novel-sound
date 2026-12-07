@@ -13,6 +13,7 @@ import 'package:xml/xml.dart';
 
 import '../models/media_item.dart';
 import 'chapter_text_formatter.dart';
+import 'reader_epub_document.dart';
 
 part 'imported_manifest_cache.dart';
 
@@ -354,6 +355,23 @@ class ImportedBookStore {
     }
     books.sort((a, b) => b.addedAt.compareTo(a.addedAt));
     return books;
+  }
+
+  /// The original EPUB is retained by current imports. Historical books that
+  /// predate source retention remain readable through the text engine.
+  Future<ReaderEpubDocument?> epubDocument(String id) async {
+    final record = await book(id);
+    if (record == null || record.format != 'epub') return null;
+    final source = File(
+      '${record.directory}${Platform.pathSeparator}source.epub',
+    );
+    if (!await source.exists()) return null;
+    return ReaderEpubDocumentStore.instance.prepareSource(
+      bookId: id,
+      source: source,
+      title: record.title,
+      chapterTitles: record.chapters.map((chapter) => chapter.title).toList(),
+    );
   }
 
   /// Deletes one imported book and its private directory.

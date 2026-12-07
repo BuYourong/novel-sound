@@ -30,7 +30,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     await _replacementStore.load();
     final controller = AiReadingController.instance;
     while (true) {
-      final snapshot = _replacementStore.snapshot;
+      final storedSnapshot = _replacementStore.snapshot;
+      final snapshot = ReaderStyleStore.instance.book(widget.bookId).flag('useReplaceRule',true)
+          ? storedSnapshot : TextReplacementSnapshot(enabled:false,rules:storedSnapshot.rules,revision:storedSnapshot.revision);
       final view = await controller.viewFor(
         bookId: widget.bookId,
         chapterId: chapterId,
@@ -46,13 +48,13 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
           !mounted ||
           generation != _loadGeneration ||
           chapterId != _chapter.itemId) {
-        return view.composition.replacement;
+        return ReaderContentConfig.transformReplacement(view.composition.replacement,ReaderStyleStore.instance.book(widget.bookId));
       }
       if (snapshot.revision != _replacementStore.snapshot.revision) continue;
       _aiView = view;
       _aiRevision = view.composition.displayRevision;
       _maybeAutoRequestAi(content, title, view);
-      return view.composition.replacement;
+      return ReaderContentConfig.transformReplacement(view.composition.replacement,ReaderStyleStore.instance.book(widget.bookId));
     }
   }
 

@@ -56,6 +56,12 @@ mixin _ReaderPageFields on State<ReaderPage> {
   double _lastMaxScroll = 0;
   String? _error;
   ReaderPreferences _preferences = const ReaderPreferences();
+  ReaderMenuSettings _menuSettings = const ReaderMenuSettings();
+  ReaderConfigValues _epubLayout = const ReaderConfigValues();
+  bool _isEpub = false;
+  String _bookAuthor = '';
+  Timer? _keepLightTimer;
+  String? _titleFontFamily;
   ReaderThemePreset _dayTheme = ReaderThemePreset.light;
   final ValueNotifier<bool> _controlsVisibility = ValueNotifier(false);
   bool get _controlsVisible => _controlsVisibility.value;

@@ -28,6 +28,7 @@ import '../../models/media_item.dart';
 import '../../services/ai_reading/ai_controller.dart';
 import '../../services/ai_reading/ai_models.dart';
 import '../../services/reader_preferences.dart';
+import '../../services/reader_menu_settings.dart';
 import '../app_ui/app_ui_scope.dart';
 import '../wenku/wenku_ui.dart';
 import 'reader_directory_fast_scroll.dart';
@@ -114,17 +115,23 @@ class ReaderDirectorySheet extends StatefulWidget {
     this.preset = ReaderThemePreset.light,
     this.embedded = false,
     this.currentProgress = 0,
+    this.menuSettings,
   });
 
   /// The classic book panel owns its header, tabs and bottom actions.
   final bool embedded;
   final double currentProgress;
+  final ReaderMenuSettings? menuSettings;
 
   @override
   State<ReaderDirectorySheet> createState() => _ReaderDirectorySheetState();
 }
 
 class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
+  String get _catalogStyle =>
+      widget.menuSettings?.text('readCatalogStyle') ?? 'card';
+  bool get _compactSide => _catalogStyle == 'compactSide';
+  bool get _dense => _catalogStyle == 'denseList' || _compactSide;
   final TextEditingController _searchController = TextEditingController();
   final ScrollController _scrollController = ScrollController();
   final FocusNode _searchFocus = FocusNode();
@@ -257,7 +264,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
         : classic
         ? scaler.scale(11) * 1.15 * 2 + 12
         : 0.0;
-    final extent = math.max(60.0, math.max(titleBudget, markerBudget));
+    final extent = _dense && !widget.embedded
+        ? math.max(48.0, math.max(scaler.scale(14) * 1.4 + 18, markerBudget))
+        : math.max(60.0, math.max(titleBudget, markerBudget));
     // Volume headers carry their own, tighter stride instead of borrowing the
     // chapter height: the embedded header closes with the same 0.5dp rule as
     // the chapter rows, so the first group no longer opens with a blank band.
@@ -273,7 +282,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
             : FontWeight.w700,
       ),
     ).height;
-    final volumeExtent = widget.embedded
+    final volumeExtent = _dense && !widget.embedded
+        ? math.max(40.0, volumeLabel + 14)
+        : widget.embedded
         ? math.max(48.0, volumeLabel + 16)
         : classic
         ? math.max(52.0, volumeLabel + 20)
@@ -498,7 +509,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
                       semanticChildCount: _rows.length,
                       slivers: [
                         SliverPadding(
-                          padding: classic
+                          padding: _dense
+                              ? EdgeInsets.zero
+                              : classic
                               ? const EdgeInsets.symmetric(vertical: 8)
                               : const EdgeInsets.fromLTRB(10, 4, 10, 12),
                           sliver: SliverGrid.builder(
@@ -507,11 +520,15 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
                             itemBuilder: (context, position) {
                               final row = _rows[position];
                               if (row.chapter case final index?) {
-                                return classic
+                                return _dense && !widget.embedded
+                                    ? _denseRow(context, index, preset)
+                                    : classic
                                     ? _classicRow(context, index, preset)
                                     : _row(context, index, preset);
                               }
-                              return classic
+                              return _dense && !widget.embedded
+                                  ? _denseVolumeRow(row.volume, preset)
+                                  : classic
                                   ? _classicVolumeRow(row.volume, preset)
                                   : _volumeRow(row.volume, preset);
                             },
@@ -525,6 +542,37 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
       ),
     );
     if (widget.embedded) return body;
+    if (_compactSide) {
+      return SafeArea(
+        child: Material(
+          key: const ValueKey('reader-directory-compact-side'),
+          color: preset.panelColor,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 4, 0),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        '目录 · ${widget.chapters.length} 章',
+                        style: TextStyle(color: preset.textColor, fontSize: 18),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭目录',
+                      onPressed: () => Navigator.pop(context),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(child: body),
+            ],
+          ),
+        ),
+      );
+    }
     return ReaderSettingsSheetFrame(
       preset: preset,
       title: classic ? '目录 · ${widget.chapters.length} 章' : '目录',
@@ -595,6 +643,106 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet> {
           ),
         Divider(height: 1, color: preset.borderColor),
       ],
+    );
+  }
+
+  Widget _denseRow(BuildContext context, int index, ReaderThemePreset preset) {
+    final chapter = widget.chapters[index];
+    final current = index == widget.currentIndex;
+    final cached = widget.cachedIds.contains(chapter.itemId);
+    final status = _statusFor(chapter);
+    return Material(
+      color: current
+          ? preset.accentColor.withValues(alpha: .10)
+          : Colors.transparent,
+      child: InkWell(
+        key: ValueKey('reader-directory-row-$index'),
+        onTap: () => Navigator.pop(context, index),
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              bottom: BorderSide(
+                color: preset.textColor.withValues(alpha: .08),
+              ),
+            ),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 32,
+                child: Text(
+                  '${index + 1}',
+                  style: TextStyle(fontSize: 11, color: preset.mutedTextColor),
+                ),
+              ),
+              Expanded(
+                child: Text(
+                  chapter.title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: current ? preset.accentColor : preset.textColor,
+                    fontWeight: current ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              if (status != null)
+                _statusWidget(preset, status)
+              else if (cached)
+                Icon(
+                  Icons.download_done,
+                  size: 16,
+                  color: preset.mutedTextColor,
+                )
+              else if (current)
+                Icon(Icons.bookmark, size: 16, color: preset.accentColor),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _denseVolumeRow(String name, ReaderThemePreset preset) {
+    final expanded = _query.isNotEmpty || _expandedVolumes.contains(name);
+    return Material(
+      color: preset.textColor.withValues(alpha: .04),
+      child: InkWell(
+        key: ValueKey('reader-volume-$name'),
+        onTap: _query.isNotEmpty
+            ? null
+            : () => setState(() {
+                if (!_expandedVolumes.add(name)) _expandedVolumes.remove(name);
+                _rebuildRows();
+              }),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: preset.mutedTextColor,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              Icon(
+                expanded ? Icons.expand_less : Icons.expand_more,
+                size: 18,
+                color: preset.mutedTextColor,
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 

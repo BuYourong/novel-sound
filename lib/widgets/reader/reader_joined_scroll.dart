@@ -116,7 +116,7 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
 
   double _height(JoinedReaderChapter chapter) =>
       chapter.layout.contentHeight +
-      chapter.layout.spec.verticalPadding * 2 +
+      chapter.layout.spec.paddingTop + chapter.layout.spec.paddingBottom +
       _endHeight(chapter);
 
   double _endHeight(JoinedReaderChapter chapter) =>

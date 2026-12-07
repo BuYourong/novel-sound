@@ -183,6 +183,7 @@ extension _ReaderBookPanel on _ReaderPageState {
               preset: preset,
               loadDetail: _loadReaderBookDetail,
               directory: ReaderDirectorySheet(
+                menuSettings: _menuSettings,
                 chapters: widget.chapters,
                 currentIndex: _index,
                 cachedIds: cachedIds,

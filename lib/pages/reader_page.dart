@@ -67,6 +67,23 @@ import '../services/reader_history.dart';
 import '../services/audio_preferences.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/reader_preferences.dart';
+import '../services/reader_config_values.dart';
+import '../services/reader_menu_settings.dart';
+import '../services/reader_style_store.dart';
+import '../services/reader_highlight_rules.dart';
+import '../services/reader_content_config.dart';
+import '../services/reader_characters.dart';
+import '../widgets/reader/reader_character_sheet.dart';
+import '../widgets/reader/reader_ai_features_sheet.dart';
+import '../models/text_replacement_rule.dart';
+import '../widgets/reader/reader_presets_sheet.dart';
+import '../widgets/reader/reader_advanced_style_sheet.dart';
+import '../widgets/reader/reader_configurable_tips.dart';
+import '../widgets/reader/reader_more_config_sheet.dart';
+import '../widgets/reader/reader_menu_settings_sheet.dart';
+import '../widgets/reader/reader_floating_rail.dart';
+import '../widgets/reader/reader_content_settings_sheet.dart';
+import '../widgets/reader/settings/reader_turn_settings.dart';
 import '../services/reader_auto_read.dart';
 import '../services/reader_tap_zones.dart';
 import '../services/reader_underline_store.dart';
@@ -125,6 +142,7 @@ part 'reader/reader_page_selection_overlay.dart';
 part 'reader/reader_page_chapter_loading.dart';
 part 'reader/reader_page_ideas.dart';
 part 'reader/reader_page_preferences.dart';
+part 'reader/reader_page_configuration.dart';
 part 'reader/reader_page_navigation.dart';
 part 'reader/reader_page_book_panel.dart';
 part 'reader/reader_page_full_search.dart';
@@ -533,6 +551,10 @@ class _ReaderPageState extends State<ReaderPage>
 
   @override
   void dispose() {
+    _keepLightTimer?.cancel();
+    ReaderHighlightRuleStore.instance.removeListener(_onRuleConfigurationChanged);
+    ReaderCharacterStore.instance.removeListener(_onRuleConfigurationChanged);
+    ReaderCharacterStore.instance.setActiveWork(null);
     _autoReadDisposed = true;
     _autoRead.removeListener(_autoReadChangedListener);
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);

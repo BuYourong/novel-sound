@@ -7,7 +7,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     final spec = ReaderLayoutSpec(
       viewport: constraints.biggest,
       textScaler: MediaQuery.textScalerOf(context),
-      preferences: _displayPreferences.copyWith(pageMode: _effectivePageMode),
+      preferences: _displayPreferences.copyWith(pageMode: _effectivePageMode, style: _displayPreferences.style.update({'titleFontFamily': _titleFontFamily, '_removeSameTitle':ReaderStyleStore.instance.book(widget.bookId).flag('removeSameTitle',true)})),
       fontFamily: _displayPreferences.builtinSerifFont
           ? 'Home Serif'
           : _fontFamily ?? Theme.of(context).textTheme.bodyLarge?.fontFamily,

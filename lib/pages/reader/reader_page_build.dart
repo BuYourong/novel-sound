@@ -10,16 +10,17 @@ extension _ReaderPageBuild on _ReaderPageState {
             ? _effectivePreset.backgroundColor
             : _effectiveBackgroundColor,
       ),
-      if (_displayPreferences.useCustomImage &&
-          _preferences.customImagePath.isNotEmpty)
-        ReaderCustomBackground(
-          path: _preferences.customImagePath,
+      if ((_displayPreferences.activeBackgroundType > 0 || _displayPreferences.useCustomImage) && _displayPreferences.activeBackgroundPath.isNotEmpty)
+        Opacity(
+          opacity: _displayPreferences.backgroundImageAlpha,
+          child: ReaderCustomBackground(
+          path: _displayPreferences.activeBackgroundPath,
           fallbackColor: _effectivePreset.backgroundColor,
           overlayMode: _preferences.customImageOverlayMode,
           overlayOpacity: _preferences.customImageOverlayOpacity,
           lightText: _preferences.customImageLightText,
           onError: _onCustomBackgroundImageError,
-        ),
+        )),
     ],
   );
 
@@ -450,10 +451,22 @@ extension _ReaderPageBuild on _ReaderPageState {
                         child: _buildReadingBackground(context),
                       ),
                     ),
+                    if (_controlsVisible)
+                      Positioned(right: 8, top: MediaQuery.paddingOf(context).top + 76,
+                        child: ReaderFloatingRail(settings: _menuSettings, style: _preferences.style, preset: preset,
+                          brightness: _preferences.brightness, followSystemBrightness: _preferences.followSystemBrightness,
+                          autoReadActive: _autoRead.isActive, chineseMode: ReaderContentConfig.global.integer('chineseConverterType'),
+                          onAction: (action) => unawaited(_readerFloatingAction(action)),
+                          onBrightnessChanged: _changeBrightness, onFollowSystemBrightness: _followSystemBrightness,
+                          onThemeSelected: _selectReaderTheme, onPageAnimSelected: _selectReaderAnimation,
+                          onChineseModeSelected: (mode) => unawaited(ReaderContentConfig.saveGlobal({'chineseConverterType': mode}).then((_) => _reloadReaderContentSettings())),
+                        )),
                     SafeArea(
                       child: Column(
                         children: [
-                          if (_preferences.readingInfoMode ==
+                          if (readerHasConfiguredTips(_preferences.style))
+                            _configuredTips(header: true)
+                          else if (_preferences.readingInfoMode ==
                               ReaderInfoMode.detailed)
                             GestureDetector(
                               onTap: _toggleControls,
@@ -524,7 +537,9 @@ extension _ReaderPageBuild on _ReaderPageState {
                               onListenFromPage: () =>
                                   unawaited(_openListening(fromPage: true)),
                               viewportChanges: _scrollController,
-                              footerBuilder: _preferences.showReadingInfo
+                              footerBuilder: readerHasConfiguredTips(_preferences.style)
+                                  ? (player) => _configuredTips(header: false, player: player)
+                                  : _preferences.showReadingInfo
                                   ? (player) => ListenableBuilder(
                                       listenable: _scrollController,
                                       builder: (context, _) => ReaderStatusBar(
@@ -930,6 +945,9 @@ extension _ReaderPageBuild on _ReaderPageState {
                     bookId: widget.bookId,
                     builder: (context, playback) => ReaderClassicControls(
                       key: const ValueKey('reader-classic-controls'),
+                      menuSettings: _menuSettings,
+                      onToolSelected: (tool) => unawaited(_selectReaderTool(tool)),
+                      progressControl: _menuSettings.text('progressBarBehavior', 'page') == 'page' ? _readerPageProgressControl(preset) : null,
                       preset: preset,
                       chapterIndex: _index,
                       chapterCount: widget.chapters.length,
@@ -943,9 +961,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                       onSeekEnd: (index) => unawaited(_jumpToChapter(index)),
                       onDirectory: _showDirectory,
                       onAppearance: _showAppearanceSettings,
-                      onSettings: () => _showAppearanceSettings(
-                        section: ReaderSettingsSection.operations,
-                      ),
+                      onSettings: () => _selectReaderTool(ReaderBottomTool.more),
                       onSearch: _loading || !_progressReady
                           ? null
                           : _showFullSearch,

@@ -104,6 +104,10 @@ extension _ReaderPageContent on _ReaderPageState {
                 _marksScope!.consumeMarkTap = false;
                 return;
               }
+              if (_openReaderCharacterAt(details.globalPosition)) return;
+              final edge = _menuSettings.integer('pageTouchClick').toDouble();
+              if (details.localPosition.dx < edge || details.localPosition.dy < edge || details.localPosition.dx > constraints.maxWidth-edge || details.localPosition.dy > constraints.maxHeight-edge) return;
+              _syncKeepLight();
               final position = details.localPosition;
               final center =
                   position.dx >= constraints.maxWidth / 3 &&
@@ -274,10 +278,10 @@ extension _ReaderPageContent on _ReaderPageState {
         key: const ValueKey('reader-paragraph-list'),
         controller: _scrollController,
         padding: EdgeInsets.fromLTRB(
-          spec.horizontalPadding,
-          spec.verticalPadding,
-          spec.horizontalPadding,
-          spec.verticalPadding + 32,
+          spec.paddingLeft,
+          spec.paddingTop,
+          spec.paddingRight,
+          spec.paddingBottom + 32,
         ),
         itemCount: layout.blocks.length + 1,
         // Exact extents let a distant saved text position restore in one frame;

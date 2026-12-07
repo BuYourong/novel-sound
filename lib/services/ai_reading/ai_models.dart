@@ -127,6 +127,9 @@ enum AiRunKind {
   trial,
   promptOptimize,
   probe,
+  readerCharacters,
+  readerScene,
+  readerReadAloud,
   recovered;
 
   static AiRunKind parse(Object? value) => switch (value) {
@@ -135,6 +138,9 @@ enum AiRunKind {
     'trial' => AiRunKind.trial,
     'promptOptimize' => AiRunKind.promptOptimize,
     'probe' => AiRunKind.probe,
+    'readerCharacters' => AiRunKind.readerCharacters,
+    'readerScene' => AiRunKind.readerScene,
+    'readerReadAloud' => AiRunKind.readerReadAloud,
     'recovered' => AiRunKind.recovered,
     _ => AiRunKind.formalFirst,
   };
