@@ -1,14 +1,18 @@
 name: Release
 
 # Rolling preview release: once a day at 16:00 UTC (00:00 Beijing time),
-# find the latest master commit whose Android, Windows, and Linux push
-# builds all succeeded and refresh the single "preview" prerelease unless
-# preview already points to that commit. Maintainers can also dispatch this
-# workflow manually: leave tag blank to force-refresh preview for the latest
-# all-green master commit, or provide an existing v* tag for a formal release
-# after its tag builds finish.
-# Assembly also attempts the shared iOS build; failure is reported
-# in the release notes and validation without blocking the other platforms.
+# resolve the latest master commit whose Android, Windows, and Linux builds are
+# all green (allowing an unchanged platform to reuse its latest green master
+# build when none of its watched paths changed since that commit, with per-
+# platform commit provenance explicitly recorded in the release notes and
+# VALIDATION.md) and refresh the single "preview" prerelease unless preview
+# already points to that commit. Maintainers can also dispatch this workflow
+# manually: leave tag blank to force-refresh preview, or provide an existing
+# v* tag for a formal single-commit release after its tag builds finish.
+# Assembly first reuses a passing ios.yml push run on the same commit when
+# available, falling back to the shared workflow_call iOS build otherwise; iOS
+# failure is reported in the release notes and validation without blocking the
+# other platforms.
 #
 # Re-running is safe: the preview release is rebuilt from scratch.
 
@@ -41,8 +45,12 @@ jobs:
       ready: ${{ steps.runs.outputs.ready }}
       sha: ${{ steps.runs.outputs.sha }}
       android_id: ${{ steps.runs.outputs.android_id }}
+      android_sha: ${{ steps.runs.outputs.android_sha }}
       windows_id: ${{ steps.runs.outputs.windows_id }}
+      windows_sha: ${{ steps.runs.outputs.windows_sha }}
       linux_id: ${{ steps.runs.outputs.linux_id }}
+      linux_sha: ${{ steps.runs.outputs.linux_sha }}
+      ios_id: ${{ steps.runs.outputs.ios_id }}
     env:
       GH_TOKEN: ${{ github.token }}
       # The first step runs before any checkout, so there is no git remote for
@@ -68,6 +76,7 @@ jobs:
             android_id=$(resolve_run android-apk.yml)
             windows_id=$(resolve_run windows.yml)
             linux_id=$(resolve_run linux.yml)
+            ios_id=$(resolve_run ios.yml)
             if [ -z "$android_id" ] || [ -z "$windows_id" ] || [ -z "$linux_id" ]; then
               echo "Builds not ready for $SHA on $INPUT_TAG (android=$android_id windows=$windows_id linux=$linux_id)."
               echo '::error::Wait for all three tag push builds to succeed, then dispatch again.'
@@ -77,8 +86,12 @@ jobs:
               echo "ready=true"
               echo "sha=$SHA"
               echo "android_id=$android_id"
+              echo "android_sha=$SHA"
               echo "windows_id=$windows_id"
+              echo "windows_sha=$SHA"
               echo "linux_id=$linux_id"
+              echo "linux_sha=$SHA"
+              echo "ios_id=$ios_id"
             } >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -86,6 +99,7 @@ jobs:
           python3 - <<'PY'
           import json
           import os
+          import re
           import subprocess
           import sys
 
@@ -108,29 +122,86 @@ jobs:
                   raise SystemExit(proc.returncode)
               return json.loads(proc.stdout)
 
-          workflows = {
-              'android_id': 'android-apk.yml',
-              'windows_id': 'windows.yml',
-              'linux_id': 'linux.yml',
+          def glob_to_regex(pattern):
+              parts = ['^']
+              i = 0
+              n = len(pattern)
+              while i < n:
+                  if pattern[i:i + 3] == '**/':
+                      parts.append('(?:.*/)?')
+                      i += 3
+                  elif pattern[i:i + 2] == '**':
+                      parts.append('.*')
+                      i += 2
+                  elif pattern[i] == '*':
+                      parts.append('[^/]*')
+                      i += 1
+                  elif pattern[i] == '?':
+                      parts.append('[^/]')
+                      i += 1
+                  else:
+                      parts.append(re.escape(pattern[i]))
+                      i += 1
+              parts.append('$')
+              return re.compile(''.join(parts))
+
+          # Must match each workflow's push.paths so an earlier green build is
+          # reused only when zero watched files changed between plat_sha and
+          # candidate_sha (blocking [skip ci], unregistered runs, or drift).
+          platform_path_regexes = {
+              'android': [glob_to_regex(p) for p in (
+                  'lib/**', 'android/**', 'native/**', 'third_party/bytevc2/**',
+                  'prebuilt/core/**', 'assets/**', 'pubspec.yaml', 'pubspec.lock',
+                  'analysis_options.yaml', 'test/**',
+                  'scripts/run_rust_host_tests.sh', 'scripts/run_rust_host_tests.ps1',
+                  'scripts/check_native_alignment.cjs', 'scripts/prepare_core.cjs',
+                  'scripts/check_line_budget.sh', 'scripts/format_all.cjs',
+                  'scripts/format_all.sh', 'scripts/generate_app_icons.py',
+                  'scripts/make_test_media.py', 'scripts/verify_android_apk.py',
+                  'scripts/verify_audio_cenc.cjs', '.github/workflows/android-apk.yml',
+              )],
+              'windows': [glob_to_regex(p) for p in (
+                  'lib/**', 'test/**', 'prebuilt/core/**', 'native/**', 'windows/**',
+                  'third_party/**', 'pubspec.*', 'scripts/*windows*',
+                  'scripts/prepare_core.cjs', 'scripts/run_rust_host_tests.ps1',
+                  '.github/workflows/windows.yml',
+              )],
+              'linux': [glob_to_regex(p) for p in (
+                  'lib/**', 'test/**', 'prebuilt/core/**', 'native/**', 'linux/**',
+                  'third_party/**', 'assets/**', 'pubspec.*', 'scripts/**',
+                  'packaging/arch/**', 'LINUX.md', '.github/workflows/linux.yml',
+              )],
           }
-          green_runs = {}
+
+          workflows = {
+              'android': 'android-apk.yml',
+              'windows': 'windows.yml',
+              'linux': 'linux.yml',
+              'ios': 'ios.yml',
+          }
+          # Fetch all statuses (not just success) so a failure, cancellation,
+          # or in-progress run on a newer commit blocks falling back past it.
+          latest_runs = {}
           for key, workflow in workflows.items():
               data = gh_api(
                   f'repos/{repo}/actions/workflows/{workflow}/runs'
-                  '?branch=master&event=push&status=success&per_page=100'
+                  '?branch=master&event=push&per_page=100'
               )
               by_sha = {}
               for run in data.get('workflow_runs', []):
-                  if (
-                      run.get('head_branch') == 'master'
-                      and run.get('event') == 'push'
-                      and run.get('status') == 'completed'
-                      and run.get('conclusion') == 'success'
-                  ):
-                      by_sha.setdefault(run['head_sha'], str(run['id']))
-              green_runs[key] = by_sha
+                  if run.get('head_branch') == 'master' and run.get('event') == 'push':
+                      sha = run['head_sha']
+                      prev = by_sha.get(sha)
+                      if prev is None or (run.get('created_at', ''), run['id']) > (
+                          prev.get('created_at', ''),
+                          prev['id'],
+                      ):
+                          by_sha[sha] = run
+              latest_runs[key] = by_sha
 
-          selected = None
+          # Build the linear first-parent master commit chain so interior
+          # feature-branch commits from merge PRs are never misread as master tips.
+          commits_by_sha = {}
           latest_master_sha = None
           for page in range(1, 6):
               commits = gh_api(f'repos/{repo}/commits?sha=master&per_page=100&page={page}')
@@ -139,21 +210,99 @@ jobs:
               if latest_master_sha is None:
                   latest_master_sha = commits[0]['sha']
               for commit in commits:
-                  sha = commit['sha']
-                  if all(sha in green_runs[key] for key in workflows):
-                      selected = {
-                          'sha': sha,
-                          'android_id': green_runs['android_id'][sha],
-                          'windows_id': green_runs['windows_id'][sha],
-                          'linux_id': green_runs['linux_id'][sha],
-                      }
+                  commits_by_sha.setdefault(commit['sha'], commit)
+
+          chain = []
+          cursor = latest_master_sha
+          seen = set()
+          while cursor and cursor in commits_by_sha and cursor not in seen:
+              seen.add(cursor)
+              chain.append(cursor)
+              parents = commits_by_sha[cursor].get('parents') or []
+              cursor = parents[0]['sha'] if parents else None
+
+          compare_cache = {}
+          def platform_paths_changed(plat, base_sha, head_sha):
+              pair = (base_sha, head_sha)
+              if pair not in compare_cache:
+                  cmp_data = gh_api(
+                      f'repos/{repo}/compare/{base_sha}...{head_sha}',
+                      allow_not_found=True,
+                  )
+                  compare_cache[pair] = cmp_data
+              cmp_data = compare_cache[pair]
+              if not cmp_data or cmp_data.get('status') not in ('ahead', 'identical'):
+                  return True
+              files = cmp_data.get('files') or []
+              # GitHub compare API caps files at 300; fail safe if truncated.
+              if len(files) >= 300:
+                  return True
+              regexes = platform_path_regexes[plat]
+              for entry in files:
+                  filename = entry.get('filename', '')
+                  if any(rx.match(filename) for rx in regexes):
+                      return True
+              return False
+
+          required = ('android', 'windows', 'linux')
+          selected = None
+          for idx, candidate_sha in enumerate(chain):
+              resolved = {}
+              ok = True
+              for plat in required:
+                  found = None
+                  for j in range(idx, len(chain)):
+                      sha_j = chain[j]
+                      run = latest_runs[plat].get(sha_j)
+                      if run is not None:
+                          found = (j, sha_j, run)
+                          break
+                  if found is None:
+                      ok = False
                       break
-              if selected is not None:
-                  break
+                  j, plat_sha, run = found
+                  if run.get('status') != 'completed' or run.get('conclusion') != 'success':
+                      ok = False
+                      break
+                  resolved[plat] = {'idx': j, 'sha': plat_sha, 'id': str(run['id'])}
+              if not ok:
+                  continue
+              for plat in required:
+                  plat_sha = resolved[plat]['sha']
+                  if plat_sha != candidate_sha and platform_paths_changed(
+                      plat, plat_sha, candidate_sha
+                  ):
+                      ok = False
+                      break
+              if not ok:
+                  continue
+              # Snap release commit to the newest build commit among the three
+              # required platforms so docs-only commits never trigger refreshes.
+              target_idx = min(resolved[p]['idx'] for p in required)
+              target_sha = chain[target_idx]
+              ios_run = latest_runs['ios'].get(target_sha)
+              ios_id = (
+                  str(ios_run['id'])
+                  if ios_run is not None
+                  and ios_run.get('status') == 'completed'
+                  and ios_run.get('conclusion') == 'success'
+                  else ''
+              )
+              selected = {
+                  'sha': target_sha,
+                  'android_id': resolved['android']['id'],
+                  'android_sha': resolved['android']['sha'],
+                  'windows_id': resolved['windows']['id'],
+                  'windows_sha': resolved['windows']['sha'],
+                  'linux_id': resolved['linux']['id'],
+                  'linux_sha': resolved['linux']['sha'],
+                  'ios_id': ios_id,
+              }
+              break
 
           if selected is None:
               msg = (
-                  f'No recent master commit (head={latest_master_sha}) has passing '
+                  f'No recent master commit (head={latest_master_sha}) has valid passing '
                   'Android, Windows, and Linux push builds.'
               )
               print(msg)
@@ -166,8 +315,8 @@ jobs:
 
           if selected['sha'] != latest_master_sha:
               print(
-                  f"Latest master commit {latest_master_sha} does not have all three green builds; "
-                  f"falling back to {selected['sha']}."
+                  f"Latest master commit {latest_master_sha} is not a newer all-green build commit; "
+                  f"selecting {selected['sha']}."
               )
 
           if event_name == 'schedule':
@@ -192,19 +341,26 @@ jobs:
 
           print(
               f"Selected master commit {selected['sha']} "
-              f"(android={selected['android_id']} windows={selected['windows_id']} linux={selected['linux_id']})."
+              f"(android={selected['android_id']}@{selected['android_sha'][:7]} "
+              f"windows={selected['windows_id']}@{selected['windows_sha'][:7]} "
+              f"linux={selected['linux_id']}@{selected['linux_sha'][:7]} "
+              f"ios={selected['ios_id'] or 'fallback-workflow_call'})."
           )
           with open(output_path, 'a', encoding='utf-8') as out:
               out.write('ready=true\n')
               out.write(f"sha={selected['sha']}\n")
               out.write(f"android_id={selected['android_id']}\n")
+              out.write(f"android_sha={selected['android_sha']}\n")
               out.write(f"windows_id={selected['windows_id']}\n")
+              out.write(f"windows_sha={selected['windows_sha']}\n")
               out.write(f"linux_id={selected['linux_id']}\n")
+              out.write(f"linux_sha={selected['linux_sha']}\n")
+              out.write(f"ios_id={selected['ios_id']}\n")
           PY
 
   ios:
     needs: runs
-    if: needs.runs.outputs.ready == 'true'
+    if: needs.runs.outputs.ready == 'true' && needs.runs.outputs.ios_id == ''
     permissions:
       contents: read
     uses: ./.github/workflows/ios.yml
@@ -213,8 +369,8 @@ jobs:
 
   release:
     needs: [runs, ios]
-    # A failed optional iOS build must not skip assembly of the three
-    # required platforms, for either preview or formal releases.
+    # A failed or skipped (reused) optional iOS job must not skip assembly of
+    # the three required platforms, for either preview or formal releases.
     if: always() && !cancelled() && needs.runs.result == 'success' && needs.runs.outputs.ready == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -222,6 +378,10 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       SHA: ${{ needs.runs.outputs.sha }}
+      ANDROID_SHA: ${{ needs.runs.outputs.android_sha }}
+      WINDOWS_SHA: ${{ needs.runs.outputs.windows_sha }}
+      LINUX_SHA: ${{ needs.runs.outputs.linux_sha }}
+      IOS_REUSED_ID: ${{ needs.runs.outputs.ios_id }}
       RELEASE_TAG: ${{ inputs.tag || 'preview' }}
       # Formal signing certificate (SHA-256) every APK must carry, so a
       # preview build installs over the formal one and vice versa.
@@ -242,13 +402,14 @@ jobs:
           gh run download "${{ needs.runs.outputs.linux_id }}" --dir artifacts/linux
 
       - name: Download and verify optional iOS artifacts
-        if: needs.ios.result == 'success'
+        if: needs.runs.outputs.ios_id != '' || needs.ios.result == 'success'
         id: ios_assets
         continue-on-error: true
         run: |
           set -euo pipefail
-          gh run download "$GITHUB_RUN_ID" --name fqapp-ios-unsigned --dir artifacts/ios/package
-          gh run download "$GITHUB_RUN_ID" --name ios-validation --dir artifacts/ios/validation
+          ios_run_id="${IOS_REUSED_ID:-$GITHUB_RUN_ID}"
+          gh run download "$ios_run_id" --name fqapp-ios-unsigned --dir artifacts/ios/package
+          gh run download "$ios_run_id" --name ios-validation --dir artifacts/ios/validation
           pubspec_version=$(awk '/^version:/ {print $2}' pubspec.yaml)
           ipa="fqapp-$pubspec_version-ios-unsigned.ipa"
           (cd artifacts/ios/package && sha256sum --check "$ipa.sha256")
@@ -274,13 +435,20 @@ jobs:
             release_kind='预览'
           fi
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT"
+          if [ -n "$IOS_REUSED_ID" ]; then
+            ios_run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$IOS_REUSED_ID"
+            ios_source_label="复用同提交 iOS CI（[run $IOS_REUSED_ID]($ios_run_url)）"
+          else
+            ios_run_url="$run_url"
+            ios_source_label="[本次 CI]($run_url)"
+          fi
           usage='未签名 IPA，需自备签名侧载（如 AltStore/SideStore/TrollStore），未经真机验证。'
           {
             echo '## iOS'
             echo
-            echo "- 构建提交：$SHA；[本次 CI]($run_url)。"
+            echo "- 构建提交：$SHA；$ios_source_label。"
             echo "- 分发：$usage"
-            if [ "$IOS_RESULT" = success ] && [ "$IOS_ASSETS_OUTCOME" = success ]; then
+            if { [ -n "$IOS_REUSED_ID" ] || [ "$IOS_RESULT" = success ]; } && [ "$IOS_ASSETS_OUTCOME" = success ]; then
               echo 'available=true' >> "$GITHUB_OUTPUT"
               echo "- iOS：\`fqapp-ios-v$base_version-unsigned.ipa\`；$usage" > ios-release-note.md
               echo "- IPA：fqapp-ios-v$base_version-unsigned.ipa；已核对上游 SHA256 与验证记录的提交和版本。"
@@ -288,7 +456,9 @@ jobs:
               echo '- 真机未验证：仅完成设备 App 编译与链接；安装、签名侧载和业务交互均未验证。'
             else
               echo 'available=false' >> "$GITHUB_OUTPUT"
-              if [ "$IOS_RESULT" = success ]; then
+              if [ -n "$IOS_REUSED_ID" ]; then
+                reason="复用的 iOS run $IOS_REUSED_ID artifact 下载或校验失败（Download and verify optional iOS artifacts 步骤）"
+              elif [ "$IOS_RESULT" = success ]; then
                 reason='iOS artifact 下载或校验失败（Download and verify optional iOS artifacts 步骤）'
               else
                 detail=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
@@ -296,8 +466,8 @@ jobs:
                   | paste -sd ';' -) || detail=''
                 reason="iOS job 结果为 $IOS_RESULT${detail:+；失败阶段：$detail}"
               fi
-              echo "::warning::本次${release_kind}缺 IPA：$reason。$run_url" >&2
-              echo "- iOS：本次${release_kind}缺 IPA；原因：$reason（[CI 日志]($run_url)）。$usage" > ios-release-note.md
+              echo "::warning::本次${release_kind}缺 IPA：$reason。$ios_run_url" >&2
+              echo "- iOS：本次${release_kind}缺 IPA；原因：$reason（[CI 日志]($ios_run_url)）。$usage" > ios-release-note.md
               echo "- 本次${release_kind}缺 IPA；原因：$reason。其他平台继续发布。"
               echo '- 核心握手：本次未取得完整且通过校验的 IPA 与握手记录，详见本次 CI 日志。'
               echo '- 真机未验证。'
@@ -338,8 +508,8 @@ jobs:
           linux_dir=$(dirname "$linux_bundle")
           [[ "${linux_package##*/}" == fqapp-"$base_version"-*-x86_64.pkg.tar.zst ]] \
             || { echo '::error::Linux package version does not match pubspec'; exit 1; }
-          grep -Fxq "source_commit=$SHA" "$linux_dir/build-manifest.txt" \
-            || { echo '::error::Linux build manifest does not match the release commit'; exit 1; }
+          grep -Fxq "source_commit=$LINUX_SHA" "$linux_dir/build-manifest.txt" \
+            || { echo "::error::Linux build manifest does not match selected Linux commit $LINUX_SHA"; exit 1; }
           (cd "$linux_dir" && sha256sum --check SHA256SUMS)
           cp "$linux_package" "out/fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst"
           cp "$linux_bundle" "out/fqapp-linux-v$base_version-x86_64.tar.zst"
@@ -371,10 +541,17 @@ jobs:
             else
               echo "- 类型：正式版（维护者手动选择已有 tag $RELEASE_TAG）"
             fi
-            echo "- 版本：$pubspec_version，提交：$SHA，构建时间：$built_at"
-            echo "- CI：Android APK run ${{ needs.runs.outputs.android_id }}；Windows run ${{ needs.runs.outputs.windows_id }}；Linux run ${{ needs.runs.outputs.linux_id }}（均为同一提交、同一分支或 tag 的 push 成功构建）"
+            echo "- 版本：$pubspec_version，发布基准提交：$SHA，构建时间：$built_at"
+            if [ "$ANDROID_SHA" = "$SHA" ] && [ "$WINDOWS_SHA" = "$SHA" ] && [ "$LINUX_SHA" = "$SHA" ]; then
+              echo "- CI：Android APK run ${{ needs.runs.outputs.android_id }}；Windows run ${{ needs.runs.outputs.windows_id }}；Linux run ${{ needs.runs.outputs.linux_id }}（均为同一提交、同一分支或 tag 的 push 成功构建）"
+            else
+              echo "- CI（按平台最新有效构建，未变更对应路径的平台显式沿用前序绿构建）："
+              echo "  - Android APK：提交 $ANDROID_SHA（run ${{ needs.runs.outputs.android_id }}）"
+              echo "  - Windows：提交 $WINDOWS_SHA（run ${{ needs.runs.outputs.windows_id }}）"
+              echo "  - Linux：提交 $LINUX_SHA（run ${{ needs.runs.outputs.linux_id }}）"
+            fi
             echo "- Android 签名证书 SHA-256：$EXPECTED_CERT（两 ABI 的 CI apksigner 日志已核对一致，可与正式版互相覆盖安装）"
-            echo "- Linux：已核对构建清单中的源码提交和上游 SHA256SUMS，以下校验值对应重命名后的发布资产。"
+            echo "- Linux：已核对构建清单中的源码提交（$LINUX_SHA）和上游 SHA256SUMS，以下校验值对应重命名后的发布资产。"
             echo
             echo '## Linux 使用范围与系统依赖'
             echo
@@ -398,6 +575,13 @@ jobs:
           base_version="${{ steps.assemble.outputs.base_version }}"
           built_at="${{ steps.assemble.outputs.built_at }}"
           short_sha="${SHA:0:7}"
+          android_short="${ANDROID_SHA:0:7}"
+          windows_short="${WINDOWS_SHA:0:7}"
+          linux_short="${LINUX_SHA:0:7}"
+          mixed_commits=false
+          if [ "$ANDROID_SHA" != "$SHA" ] || [ "$WINDOWS_SHA" != "$SHA" ] || [ "$LINUX_SHA" != "$SHA" ]; then
+            mixed_commits=true
+          fi
 
           {
             echo "## 最新预览版（滚动更新）"
@@ -405,10 +589,23 @@ jobs:
             echo "这是 master 分支最新成功构建的**预览版**，每天北京时间 00:00 自动刷新（也可手动触发），不是正式发布。正式版请看 Releases 里的 Latest。"
             echo
             echo "- 包含版本：$base_version（提交 \`$short_sha\`，构建于 $built_at）"
-            echo "- Android：\`app-arm64-v8a-release.apk\`（主流机型）、\`app-armeabi-v7a-release.apk\`（老设备/墨水屏）"
-            echo "- Windows：\`fqapp-windows-v$base_version.zip\`（便携版，解压即用）"
-            echo "- Linux / Arch x86_64：\`fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst\`"
-            echo "- Linux bundle x86_64：\`fqapp-linux-v$base_version-x86_64.tar.zst\`（系统依赖与实验性限制见 \`VALIDATION.md\`）"
+            if [ "$mixed_commits" = true ]; then
+              android_note="；提交 \`$android_short\`"
+              windows_note="；提交 \`$windows_short\`"
+              linux_note="；提交 \`$linux_short\`"
+              [ "$ANDROID_SHA" != "$SHA" ] && android_note="$android_note，自该提交后无 Android 相关路径变更"
+              [ "$WINDOWS_SHA" != "$SHA" ] && windows_note="$windows_note，自该提交后无 Windows 相关路径变更"
+              [ "$LINUX_SHA" != "$SHA" ] && linux_note="$linux_note，自该提交后无 Linux 相关路径变更"
+              echo "- Android：\`app-arm64-v8a-release.apk\`（主流机型）、\`app-armeabi-v7a-release.apk\`（老设备/墨水屏）$android_note"
+              echo "- Windows：\`fqapp-windows-v$base_version.zip\`（便携版，解压即用）$windows_note"
+              echo "- Linux / Arch x86_64：\`fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst\`$linux_note"
+              echo "- Linux bundle x86_64：\`fqapp-linux-v$base_version-x86_64.tar.zst\`（系统依赖与实验性限制见 \`VALIDATION.md\`）$linux_note"
+            else
+              echo "- Android：\`app-arm64-v8a-release.apk\`（主流机型）、\`app-armeabi-v7a-release.apk\`（老设备/墨水屏）"
+              echo "- Windows：\`fqapp-windows-v$base_version.zip\`（便携版，解压即用）"
+              echo "- Linux / Arch x86_64：\`fqapp-linux-arch-v$base_version-x86_64.pkg.tar.zst\`"
+              echo "- Linux bundle x86_64：\`fqapp-linux-v$base_version-x86_64.tar.zst\`（系统依赖与实验性限制见 \`VALIDATION.md\`）"
+            fi
             cat ios-release-note.md
             echo
             echo "Android 与正式版同一签名，可互相覆盖安装。校验值见 \`SHA256SUMS\`，核验见 \`VALIDATION.md\`。"

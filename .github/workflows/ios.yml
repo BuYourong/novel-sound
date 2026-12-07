@@ -44,11 +44,54 @@ jobs:
           test -d "$DEVELOPER_DIR"
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
+      # 模拟器冷启动需要 ~3–4 分钟；在拉 Flutter 与 Xcode 编译之前后台触发 boot，
+      # 让开机与编译并行，后续 smoke_ios_launch.py 会直接复用已开机的模拟器。
+      - name: Pre-boot iOS simulator in background
+        id: preboot
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          import subprocess
+          import sys
+
+          available = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"],
+              text=True,
+          ))
+          iphones = [
+              device
+              for runtime, devices in available["devices"].items()
+              if ".iOS-" in runtime
+              for device in devices
+              if device.get("isAvailable") and device["name"].startswith("iPhone")
+          ]
+          if not iphones:
+              print("No available iPhone simulator found; smoke step will handle device lookup.")
+              sys.exit(0)
+          device = next((d for d in iphones if d["state"] == "Booted"), iphones[0])
+          udid = device["udid"]
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+              out.write(f"udid={udid}\n")
+          if device["state"] == "Booted":
+              print(f"Simulator already booted: {device['name']} ({udid})")
+              sys.exit(0)
+          print(f"Pre-booting simulator in background: {device['name']} ({udid})")
+          subprocess.Popen(
+              ["xcrun", "simctl", "boot", udid],
+              stdin=subprocess.DEVNULL,
+              stdout=subprocess.DEVNULL,
+              stderr=subprocess.DEVNULL,
+              start_new_session=True,
+          )
+          PY
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（约 2 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
       - name: Resolve locked dependencies
         run: |
           flutter config --no-enable-swift-package-manager
@@ -60,8 +103,39 @@ jobs:
           bash scripts/build_ios.sh 2>&1 | tee build/validation/ios/build.log
       - name: Install and launch the actual App in an existing iOS simulator
         timeout-minutes: 8
+        env:
+          PREBOOT_UDID: ${{ steps.preboot.outputs.udid }}
         run: |
           set -o pipefail
+          if [ -n "$PREBOOT_UDID" ]; then
+            python3 - "$PREBOOT_UDID" <<'PY'
+          import json
+          import subprocess
+          import sys
+          import time
+
+          udid = sys.argv[1]
+          deadline = time.monotonic() + 180
+          while time.monotonic() < deadline:
+              data = json.loads(subprocess.check_output(
+                  ["xcrun", "simctl", "list", "devices", "--json"],
+                  text=True,
+              ))
+              state = next(
+                  (
+                      d.get("state")
+                      for devs in data["devices"].values()
+                      for d in devs
+                      if d.get("udid") == udid
+                  ),
+                  None,
+              )
+              if state != "Booting":
+                  print(f"Pre-booted simulator {udid} state before smoke launch: {state}")
+                  break
+              time.sleep(2)
+          PY
+          fi
           python3 scripts/smoke_ios_launch.py 2>&1 | tee build/validation/ios/smoke.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         id: ipa
