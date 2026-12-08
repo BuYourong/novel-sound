@@ -30,7 +30,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
       return;
     }
     if (_chapterLocalFraction == null) return;
-    _stopAutoTurn();
+    _pauseAutoTurn();
     _takeOverListening();
     _closeSelectionBar(clearSelection: true);
     _clearLocationHighlight();
@@ -253,7 +253,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
   }
 
   Future<void> _showClassicMore() async {
-    _stopAutoTurn();
+    _pauseAutoTurn();
     _readerPanelOpen = true;
     final preset = _effectivePreset;
     final action = await showModalBottomSheet<Object>(
@@ -313,7 +313,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
 
   Future<void> _showBookmarks() async {
     final generation = ++_readerNavigationGeneration;
-    _stopAutoTurn();
+    _pauseAutoTurn();
     _readerPanelOpen = true;
     _setControlsVisible(false);
     final preset = _effectivePreset;

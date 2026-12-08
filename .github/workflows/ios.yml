@@ -28,8 +28,8 @@ concurrency:
   group: ios-${{ github.workflow }}-${{ inputs.source_sha && github.run_id || github.ref }}
   cancel-in-progress: true
 jobs:
-  build:
-    name: Build unsigned IPA and launch iOS simulator
+  build-device:
+    name: Build unsigned iOS device IPA
     runs-on: macos-15
     timeout-minutes: 60
     env:
@@ -48,21 +48,18 @@ jobs:
         with:
           flutter-version: '3.50.0'
           channel: stable
-          cache: true
+          # 停用整包 Flutter SDK 缓存（约 2 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
       - name: Resolve locked dependencies
         run: |
           flutter config --no-enable-swift-package-manager
           flutter pub get --enforce-lockfile
-      - name: Build device IPA and simulator App
+      - name: Build unsigned device IPA
         run: |
           set -o pipefail
           mkdir -p build/validation/ios
-          bash scripts/build_ios.sh 2>&1 | tee build/validation/ios/build.log
-      - name: Install and launch the actual App in an existing iOS simulator
-        timeout-minutes: 8
-        run: |
-          set -o pipefail
-          python3 scripts/smoke_ios_launch.py 2>&1 | tee build/validation/ios/smoke.log
+          bash scripts/build_ios.sh device 2>&1 | tee build/validation/ios/build-device.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         id: ipa
         with:
@@ -71,6 +68,95 @@ jobs:
             dist/*.ipa
             dist/*.ipa.sha256
           if-no-files-found: error
+      - name: Write device build summary
+        env:
+          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
+        run: |
+          printf '[未签名 IPA artifact](%s)\n\n' "$IPA_URL" >> "$GITHUB_STEP_SUMMARY"
+          printf '真机仅编译与链接通过，未验证真机签名、安装和业务交互。\n' >> "$GITHUB_STEP_SUMMARY"
+
+  build-simulator:
+    name: Build iOS simulator App
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      - name: Verify Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+          xcrun --sdk iphonesimulator --show-sdk-version
+      # 实测（PR #619 run 47890973417）：在 3-vCPU / 7 GB 的 macos-15 runner 上
+      # 提前后台 boot 模拟器虽把烟测从 231s 降到 58s，但因内存/CPU 争抢导致
+      # Flutter 解压（83s -> 343s）与两次 Xcode 编译（327s -> 836s）严重退化，
+      # 总耗时反而从 ~11m 增至 22m，因此保持编译完成后再在 smoke job 启动模拟器。
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          # 停用整包 Flutter SDK 缓存（约 2 GB），只保留 pub 缓存。
+          cache: false
+          pub-cache: true
+      - name: Resolve locked dependencies
+        run: |
+          flutter config --no-enable-swift-package-manager
+          flutter pub get --enforce-lockfile
+      - name: Build simulator App
+        run: |
+          set -o pipefail
+          mkdir -p build/validation/ios
+          bash scripts/build_ios.sh simulator 2>&1 | tee build/validation/ios/build-simulator.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fqapp-ios-simulator-app
+          path: build/ios/iphonesimulator/Runner.app
+          retention-days: 1
+          if-no-files-found: error
+
+  smoke:
+    name: Launch iOS simulator smoke test
+    needs: build-simulator
+    runs-on: macos-15
+    timeout-minutes: 30
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.source_sha || github.event.pull_request.head.sha || github.sha }}
+      - name: Verify Xcode
+        run: |
+          test -d "$DEVELOPER_DIR"
+          xcodebuild -version
+      - name: Download simulator App artifact
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: fqapp-ios-simulator-app
+          path: build/ios/iphonesimulator/Runner.app
+      - name: Install and launch the actual App in an existing iOS simulator
+        timeout-minutes: 8
+        run: |
+          set -o pipefail
+          mkdir -p build/validation/ios
+          # actions/download-artifact extracts zip entries without Unix execute bits;
+          # restore +x on Runner and embedded Mach-O framework binaries before simctl launch.
+          chmod +x build/ios/iphonesimulator/Runner.app/Runner
+          if [ -d build/ios/iphonesimulator/Runner.app/Frameworks ]; then
+            find build/ios/iphonesimulator/Runner.app/Frameworks -type f -exec sh -c '
+              for f; do
+                if file -b "$f" | grep -q "Mach-O"; then
+                  chmod +x "$f"
+                fi
+              done
+            ' _ {} +
+          fi
+          python3 scripts/smoke_ios_launch.py 2>&1 | tee build/validation/ios/smoke.log
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -80,9 +166,6 @@ jobs:
             ios/Podfile.lock
           if-no-files-found: ignore
       - name: Write validation summary
-        env:
-          IPA_URL: ${{ steps.ipa.outputs.artifact-url }}
         run: |
-          printf '[未签名 IPA artifact](%s)\n\n' "$IPA_URL" >> "$GITHUB_STEP_SUMMARY"
-          printf '真机仅编译与链接通过，运行验证为模拟器。未验证真机签名、安装和业务交互。\n' >> "$GITHUB_STEP_SUMMARY"
+          printf '真机仅编译与链接通过，运行验证为模拟器。未验证真机签名、安装和业务交互。\n\n' >> "$GITHUB_STEP_SUMMARY"
           cat build/validation/ios/validation.json >> "$GITHUB_STEP_SUMMARY"
