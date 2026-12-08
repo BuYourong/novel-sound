@@ -735,8 +735,7 @@ jobs:
           for asset in app-arm64-v8a-release.apk app-armeabi-v7a-release.apk fqapp-windows-v0.0.0.zip fqapp-linux-arch-v0.0.0-x86_64.pkg.tar.zst fqapp-linux-v0.0.0-x86_64.tar.zst fqapp-ios-v0.0.0-unsigned.ipa SHA256SUMS VALIDATION.md; do
             printf 'first generation: %s\n' "$asset" > "out/$asset"
           done
-          base_version='B2-7 temporary verification'
-          SHA=1953c047c46c2272f6a1fbd9c4bfcedb888b0215
+          base_version='1.0.207-test-1'
           short_sha="${SHA:0:7}"
           export IOS_AVAILABLE=true
           printf 'B2-7 temporary create path\n' > notes.md
@@ -748,7 +747,7 @@ jobs:
           for asset in out/*; do
             printf 'second generation, changed bytes and size: %s\n' "$asset" > "$asset"
           done
-          SHA="$real_sha"
+          base_version='1.0.207-test-2'
           short_sha="${SHA:0:7}"
           export IOS_AVAILABLE=false
           printf 'B2-7 temporary in-place update path\n' > notes.md
@@ -768,7 +767,7 @@ jobs:
           if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"; then
             echo '::error::Temporary tag was not deleted'; exit 1
           fi
-          echo 'Temporary create/update/retry/stale-IPA cleanup lifecycle passed; release and tag removed.'
+          echo 'Temporary create/update/retry/stale-IPA lifecycle passed; release and tag removed.'
 
       - name: Publish the manually selected formal release
         if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
