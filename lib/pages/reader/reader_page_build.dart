@@ -206,6 +206,17 @@ extension _ReaderPageBuild on _ReaderPageState {
           final wideSpread =
               _paged &&
               _displayPreferences.columnMode.resolveColumns(viewport) > 1;
+          // 阅读纸宽：分栏时铺满可用窗口，只留设置里的水平内边距。
+          //
+          // 之前不论窗口多宽都吃 max(1440, 高度 + 1)（单栏 880）。4K 屏 175%
+          // 缩放下窗口逻辑宽 2194dp，纸只有 1440dp，两侧各空 377dp——首页早已
+          // 按「桌面不吃固定 1440」处理（见 home_page.dart），阅读页同理。
+          //
+          // 单栏 / 滚动模式铺满就是九十来字一行，眼睛跟不住，所以保留
+          // 1040dp 上限（21px 字号下约四十字）。
+          final paperMaxWidth = wideSpread
+              ? viewport.width
+              : math.min(viewport.width, 1040.0);
           return ColoredBox(
             color: _effectiveBackgroundColor,
             child: Focus(
@@ -284,9 +295,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                         Center(
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxWidth: wideSpread
-                                  ? math.max(1440.0, bounds.maxHeight + 1)
-                                  : 880,
+                              maxWidth: paperMaxWidth,
                             ),
                             child: Stack(
                               fit: StackFit.expand,
