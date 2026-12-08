@@ -484,7 +484,7 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
     if (row.height == 0) return const SizedBox.shrink();
     if (row.block case final block?) {
       return Padding(
-        padding: EdgeInsets.only(bottom: spec.paragraphSpacing),
+        padding: EdgeInsets.only(bottom: spec.spacingAfter(block)),
         child: widget.blockBuilder(
           row.index,
           _chapters[row.index]!.layout,
@@ -520,7 +520,7 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
           block: block,
           height: block.lines.isEmpty
               ? 0
-              : block.height + spec.paragraphSpacing,
+              : block.height + spec.spacingAfter(block),
         ));
       }
       rows.add((
