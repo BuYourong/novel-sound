@@ -251,8 +251,12 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
   final SystemTtsBook book;
   List<Chapter> _chapters;
   List<Chapter> get chapters => _chapters;
-  int get canonicalIndex =>
-      book.chapters.indexWhere((c) => c.itemId == chapter.itemId);
+  int get canonicalIndex => _chapters.isEmpty || book.chapters.isEmpty
+      ? 0
+      : ReaderChapterOrder.instance.indexOfChapter(
+          book.chapters,
+          chapter.itemId,
+        );
   final ReaderHistory _history;
   Future<void> _historyWrites = Future<void>.value();
   VoidCallback? _unsubscribeOrder;
@@ -404,7 +408,11 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
         book.bookId,
         book.chapters,
       );
-      index = _chapters.indexWhere((c) => c.itemId == chapterId);
+      index = ReaderChapterOrder.instance.indexOfChapter(
+        _chapters,
+        chapterId,
+        fallback: index,
+      );
       _unsubscribeOrder = ReaderChapterOrder.instance.subscribe(
         book.bookId,
         _orderChanged,
@@ -425,7 +433,11 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
       book.bookId,
       book.chapters,
     );
-    index = _chapters.indexWhere((c) => c.itemId == chapterId);
+    index = ReaderChapterOrder.instance.indexOfChapter(
+      _chapters,
+      chapterId,
+      fallback: index,
+    );
     // The engine only queues sentences from this identity. Remapping its
     // index leaves the spoken character and queued sentences untouched.
     _publish();
@@ -460,9 +472,13 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
     try {
       await _engineCall<void>(() => SystemTts.stop());
       if (closed || token != _generation) return;
+      final sourceIndex = book.chapters.indexWhere(
+        (c) => c.itemId == target.itemId,
+      );
+      if (sourceIndex < 0) throw StateError('章节已不在目录中');
       final content = await book
           .loadDisplay(
-            book.chapters.indexWhere((c) => c.itemId == target.itemId),
+            sourceIndex,
             request: request,
             cancellation: cancellation,
           )
@@ -803,10 +819,22 @@ class SystemTtsPlayback extends ChangeNotifier with WidgetsBindingObserver {
     var spokenStart = 0;
     var sourceOffset = sourceStart;
     var found = false;
+    var sourceCursor = 0;
     for (final block in body.blocks) {
       final sourceLength = block.readerText.length;
       if (block is ChapterParagraph) {
-        final originalIndex = source.blocks.indexOf(block);
+        while (sourceCursor < source.blocks.length &&
+            !identical(source.blocks[sourceCursor], block)) {
+          sourceCursor++;
+        }
+        final originalIndex = sourceCursor < source.blocks.length
+            ? sourceCursor++
+            : source.blocks.indexOf(block);
+        if (originalIndex < 0 ||
+            originalIndex >= display.content.blocks.length) {
+          sourceStart += sourceLength + 1;
+          continue;
+        }
         final shown = display.content.blocks[originalIndex] as ChapterParagraph;
         final end = spokenStart + shown.text.length;
         if (!found && _offset <= end) {

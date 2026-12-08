@@ -459,6 +459,7 @@ class _ReaderPageState extends State<ReaderPage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.bookId != widget.bookId) {
       _stopAutoTurn();
+      _tocWordCounts.clear();
     }
     if (identical(oldWidget.chapters, widget.chapters) ||
         widget.chapters.isEmpty ||
@@ -468,6 +469,7 @@ class _ReaderPageState extends State<ReaderPage>
     _catalogFuture = null;
     _tocCachedIdsFuture = null;
     _tocAiStatusesFuture = null;
+    _tocWordCounts.clear();
     if (_usesChapterDiskCache) unawaited(_ensureCatalog().catchError((_) {}));
     unawaited(_applyChapterOrder());
   }

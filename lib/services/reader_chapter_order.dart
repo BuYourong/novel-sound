@@ -41,6 +41,85 @@ class ReaderChapterOrder {
   List<Chapter> chapters(String bookId, List<Chapter> source) =>
       List.unmodifiable(isReversed(bookId) ? source.reversed : source);
 
+  /// Source-order index for the first chapter in this book's reading order.
+  int defaultStartIndex(String bookId, List<Chapter> source) =>
+      source.isEmpty ? 0 : (isReversed(bookId) ? source.length - 1 : 0);
+
+  /// Converts an index in effective reading order back to a source-order index.
+  int? sourceIndexForOrderedIndex(
+    String bookId,
+    List<Chapter> source,
+    int orderedIndex,
+  ) {
+    if (orderedIndex < 0 || orderedIndex >= source.length) return null;
+    return isReversed(bookId) ? source.length - 1 - orderedIndex : orderedIndex;
+  }
+
+  /// Finds the first chapter matching [test] in effective reading order and
+  /// returns its index in [source], or -1 when none matches.
+  int firstMatchingSourceIndex(
+    String bookId,
+    List<Chapter> source,
+    bool Function(Chapter chapter) test,
+  ) {
+    if (source.isEmpty) return -1;
+    if (isReversed(bookId)) {
+      for (var i = source.length - 1; i >= 0; i--) {
+        if (test(source[i])) return i;
+      }
+      return -1;
+    }
+    return source.indexWhere(test);
+  }
+
+  /// Resolves a saved history record to a source-order chapter index.
+  ///
+  /// Stable chapter identity wins; legacy `episode` indices belong to effective
+  /// reading order and are projected back to source order.
+  int? resolveResumeSourceIndex(
+    String bookId,
+    List<Chapter> source,
+    Map<String, dynamic>? saved, {
+    bool audioOnly = false,
+  }) {
+    if (saved == null || source.isEmpty) return null;
+    if (audioOnly && saved['kind'] != 'audio') return null;
+    final id = audioOnly
+        ? (saved['chapterId'] ?? saved['episodeId'])
+        : (saved['episodeId'] ?? saved['chapterId']);
+    if (id is String && id.isNotEmpty) {
+      final index = source.indexWhere((chapter) => chapter.itemId == id);
+      return index < 0 ? null : index;
+    }
+    final index = saved['episode'];
+    if (index is! num ||
+        !index.isFinite ||
+        index != index.truncateToDouble() ||
+        index < 0 ||
+        index >= source.length) {
+      return null;
+    }
+    final sourceIndex = sourceIndexForOrderedIndex(
+      bookId,
+      source,
+      index.toInt(),
+    );
+    if (sourceIndex == null) return null;
+    if (!audioOnly && !source[sourceIndex].hasKnownIndex) return null;
+    return sourceIndex;
+  }
+
+  /// Finds [chapterId] in [chapters], falling back to a clamped index if absent.
+  int indexOfChapter(
+    List<Chapter> chapters,
+    String chapterId, {
+    int fallback = 0,
+  }) {
+    if (chapters.isEmpty) return 0;
+    final index = chapters.indexWhere((chapter) => chapter.itemId == chapterId);
+    return index < 0 ? fallback.clamp(0, chapters.length - 1) : index;
+  }
+
   VoidCallback subscribe(String bookId, Future<void> Function() listener) {
     (_listeners[bookId] ??= {}).add(listener);
     return () {

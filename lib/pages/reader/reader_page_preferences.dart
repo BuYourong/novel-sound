@@ -581,30 +581,36 @@ extension _ReaderPagePreferences on _ReaderPageState {
     unawaited(_savePreferences());
   }
 
-  Future<void> _showCache() {
+  Future<void> _showCache() async {
     _pauseAutoTurn();
     _readerPanelOpen = true;
     _setControlsVisible(false);
     final preset = _effectivePreset;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (context) => ChapterCacheSheet(
-        book: _cachedBook,
-        readingOrder: _chapters,
-        currentIndex: _index,
-        cache: _diskCache,
-        loader: _fetchChapter,
-        onContentAvailable: _onChapterContentAvailable,
-        shell: ChapterCacheShell.reader,
-        readerPreset: preset,
-      ),
-    );
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        builder: (context) => ChapterCacheSheet(
+          book: _cachedBook,
+          readingOrder: _chapters,
+          currentIndex: _index,
+          cache: _diskCache,
+          loader: _fetchChapter,
+          onContentAvailable: _onChapterContentAvailable,
+          shell: ChapterCacheShell.reader,
+          readerPreset: preset,
+        ),
+      );
+    } finally {
+      _readerPanelOpen = false;
+      _tocCachedIdsFuture = null;
+      if (mounted) _setState(() {});
+    }
   }
 }

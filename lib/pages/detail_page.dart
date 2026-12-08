@@ -1243,17 +1243,15 @@ class _DetailPageState extends State<DetailPage> {
         label: const Text('听书'),
       );
 
-  Widget _desktopWorkspaceDownloadButton(HomePalette palette) =>
-      OutlinedButton.icon(
-        key: const Key('detail_download_button_desktop'),
-        onPressed: _loading || _allChapters.isEmpty ? null : _toggleDownload,
-        style: detailOutlineButtonStyle(
-          palette,
-          minimumSize: const Size(108, 44),
-        ),
-        icon: const Icon(LucideIcons.download, size: 16),
-        label: Text(_downloadProgress == null ? '下载' : '下载中'),
-      );
+  Widget _desktopWorkspaceDownloadButton(
+    HomePalette palette,
+  ) => OutlinedButton.icon(
+    key: const Key('detail_download_button_desktop'),
+    onPressed: _loading || _allChapters.isEmpty ? null : _startDesktopDownload,
+    style: detailOutlineButtonStyle(palette, minimumSize: const Size(108, 44)),
+    icon: const Icon(LucideIcons.download, size: 16),
+    label: Text(_downloadProgress == null ? '下载' : '下载中'),
+  );
 
   Widget _desktopWorkspaceActions(
     HomePalette palette, {
@@ -1587,7 +1585,7 @@ class _DetailPageState extends State<DetailPage> {
                       key: const Key('detail_download_button_desktop'),
                       onPressed: _loading || _allChapters.isEmpty
                           ? null
-                          : _toggleDownload,
+                          : _startDesktopDownload,
                       style: detailOutlineButtonStyle(
                         palette,
                         minimumSize: const Size.fromHeight(44),
@@ -2058,10 +2056,21 @@ class _DetailPageState extends State<DetailPage> {
         // History is optional. Its absence must not block opening a book.
         saved = null;
       }
+      await ReaderChapterOrder.instance.load();
       if (!mounted || generation != _openGeneration || _allChapters.isEmpty) {
         return;
       }
-      final index = resumeAudioChapterIndex(saved, _allChapters) ?? 0;
+      final index =
+          ReaderChapterOrder.instance.resolveResumeSourceIndex(
+            _contentId,
+            _allChapters,
+            saved,
+            audioOnly: true,
+          ) ??
+          ReaderChapterOrder.instance.defaultStartIndex(
+            _contentId,
+            _allChapters,
+          );
       await _push(
         AudioPage(
           bookId: _contentId,
@@ -2087,7 +2096,19 @@ class _DetailPageState extends State<DetailPage> {
   ///
   /// Note: 详情页「下载」直接下全本、下载的章节不受缓存预算清理 — 见
   /// .agents/notes/implemented/feature/2026-09-20-offline-whole-book-download.md
-  void _toggleDownload() {
+  bool get _offersIllustrationDownload =>
+      _isBook &&
+      (widget.chapterCache ?? ChapterCacheStore.instance) is ChapterCacheStore;
+
+  void _startDesktopDownload() {
+    if (_offersIllustrationDownload && _downloadProgress == null) {
+      unawaited(_showDownloadSheet());
+    } else {
+      _toggleDownload();
+    }
+  }
+
+  void _toggleDownload({bool includeIllustrations = false}) {
     if (_allChapters.isEmpty) return;
     final running = _download;
     if (running != null && running.value.running) {
@@ -2096,7 +2117,10 @@ class _DetailPageState extends State<DetailPage> {
     }
     final cache = widget.chapterCache ?? ChapterCacheStore.instance;
     unawaited(
-      _startWholeBookDownload(cache).catchError((Object _) {
+      _startWholeBookDownload(
+        cache,
+        includeIllustrations: includeIllustrations,
+      ).catchError((Object _) {
         if (mounted) _snack('缓存未能开始，请重试');
       }),
     );
@@ -2107,23 +2131,27 @@ class _DetailPageState extends State<DetailPage> {
   /// Check the entire directory, including unread or evicted chapters before
   /// the reading position. [ChapterDownload] reuses cached bodies in the rest
   /// of the batch, so resuming a download does not re-fetch them.
-  Future<void> _startWholeBookDownload(ChapterCache cache) async {
-    final cached = await cache.cachedChapterIds(_contentId);
+  Future<void> _startWholeBookDownload(
+    ChapterCache cache, {
+    required bool includeIllustrations,
+  }) async {
     await ReaderChapterOrder.instance.load();
     final ordered = ReaderChapterOrder.instance.chapters(
       _contentId,
       _allChapters,
     );
-    if (!mounted) return;
-    var startIndex = -1;
-    for (var i = 0; i < ordered.length; i++) {
-      if (!cached.contains(ordered[i].itemId)) {
-        startIndex = i;
-        break;
+    var startIndex = 0;
+    if (!includeIllustrations) {
+      final cached = await cache.cachedChapterIds(_contentId);
+      if (!mounted) return;
+      startIndex = ordered.indexWhere(
+        (chapter) => !cached.contains(chapter.itemId),
+      );
+      if (startIndex < 0) {
+        _snack('已全部缓存');
+        return;
       }
-    }
-    if (startIndex < 0) {
-      _snack('已全部缓存');
+    } else if (!mounted) {
       return;
     }
     final count = ordered.length - startIndex;
@@ -2142,6 +2170,7 @@ class _DetailPageState extends State<DetailPage> {
         startIndex: startIndex,
         count: count,
         readingOrder: ordered,
+        includeIllustrations: includeIllustrations,
       ),
     );
   }
@@ -2178,6 +2207,18 @@ class _DetailPageState extends State<DetailPage> {
                   _toggleDownload();
                 },
               ),
+              if (_offersIllustrationDownload && progress == null)
+                DetailSheetOption(
+                  key: const Key('detail_download_with_illustrations'),
+                  icon: LucideIcons.image,
+                  title: '整本下载（含插图）',
+                  subtitle: '保存正文和图片，可断网阅读',
+                  enabled: _allChapters.isNotEmpty,
+                  onTap: () {
+                    Navigator.pop(sheetContext);
+                    _toggleDownload(includeIllustrations: true);
+                  },
+                ),
               DetailSheetOption(
                 key: const Key('detail_download_cached'),
                 icon: LucideIcons.book_open,
@@ -2264,12 +2305,24 @@ class _DetailPageState extends State<DetailPage> {
   }
 
   int? _savedIndex(Map<String, dynamic>? saved) => _isAudio
-      ? resumeAudioChapterIndex(saved, _allChapters)
+      ? ReaderChapterOrder.instance.resolveResumeSourceIndex(
+          _contentId,
+          _allChapters,
+          saved,
+          audioOnly: true,
+        )
+      : _isBook
+      ? ReaderChapterOrder.instance.resolveResumeSourceIndex(
+          _contentId,
+          _allChapters,
+          saved,
+        )
       : resumeEpisodeIndex(saved, _allChapters);
 
   Future<void> _refreshResume() async {
     final generation = ++_historyGeneration;
     final saved = await _readSavedRecord();
+    if (_isBook || _isAudio) await ReaderChapterOrder.instance.load();
     if (!mounted || generation != _historyGeneration) return;
     final next = _savedIndex(saved);
     final time = switch (saved?['time']) {
@@ -2380,6 +2433,7 @@ class _DetailPageState extends State<DetailPage> {
     setState(() => _opening = true);
     try {
       final saved = await _readSavedRecord();
+      if (_isBook || _isAudio) await ReaderChapterOrder.instance.load();
       if (!mounted || generation != _openGeneration || _allChapters.isEmpty) {
         return;
       }
@@ -2392,7 +2446,14 @@ class _DetailPageState extends State<DetailPage> {
         );
         return;
       }
-      final index = restored ?? 0;
+      final index =
+          restored ??
+          (_isBook || _isAudio
+              ? ReaderChapterOrder.instance.defaultStartIndex(
+                  _contentId,
+                  _allChapters,
+                )
+              : 0);
       _openChapter(_allChapters[index], replace: replace);
     } finally {
       if (mounted && generation == _openGeneration) {

@@ -1,5 +1,7 @@
 part of '../reader_page.dart';
 
+final _tocWordSpacePattern = RegExp(r'[\s\u200B-\u200F\uFEFF]');
+
 extension _ReaderToc on _ReaderPageState {
   Future<void> _initializeChapterOrder() async {
     final chapterId = _chapter.itemId;
@@ -13,7 +15,7 @@ extension _ReaderToc on _ReaderPageState {
       );
       _setState(() {
         _chapters = order.chapters(widget.bookId, widget.chapters);
-        _index = _chapters.indexWhere((c) => c.itemId == chapterId);
+        _index = order.indexOfChapter(_chapters, chapterId, fallback: _index);
       });
       await _load();
     } catch (error) {
@@ -37,7 +39,12 @@ extension _ReaderToc on _ReaderPageState {
       _pauseListenFollow();
       _finishChapterPreview();
       _captureScrollProgress(updateTextOffset: true);
-      final chapterId = _chapter.itemId;
+      final joined = _joined ? _joinedKey.currentState?.position : null;
+      final activeIndex = joined?.index ?? _index;
+      final activeChapter =
+          _chapters[activeIndex.clamp(0, _chapters.length - 1)];
+      final activeLayout = joined?.chapter.layout ?? _chapterLayout;
+      final chapterId = activeChapter.itemId;
       Map<String, dynamic>? saved;
       try {
         saved = await _history.load(widget.bookId);
@@ -47,8 +54,8 @@ extension _ReaderToc on _ReaderPageState {
         if (saved?['chapterId'] == chapterId) ...?saved,
         'chapterId': chapterId,
         'positionVersion': 2,
-        if (_chapterLayout != null)
-          'textOffset': _chapterLayout!.sourceOffsetForDisplay(_textOffset),
+        if (activeLayout != null)
+          'textOffset': activeLayout.sourceOffsetForDisplay(_textOffset),
         'position': _lastPosition,
         'maxScroll': _lastMaxScroll,
       };
@@ -61,13 +68,15 @@ extension _ReaderToc on _ReaderPageState {
       );
       if (chapters.isEmpty) return;
       final matched = chapters.indexWhere((c) => c.itemId == chapterId);
-      final next = matched < 0 ? _index.clamp(0, chapters.length - 1) : matched;
+      final next = matched < 0
+          ? activeIndex.clamp(0, chapters.length - 1)
+          : matched;
       final retainLayout =
           matched >= 0 &&
           !_joined &&
-          _chapterLayout != null &&
-          chapters[next].title == _chapter.title &&
-          chapters[next].version == _chapter.version;
+          activeLayout != null &&
+          chapters[next].title == activeChapter.title &&
+          chapters[next].version == activeChapter.version;
       ++_readerNavigationGeneration;
       AiReadingController.instance.cancelPrefetch();
       _closeSelectionBar(clearSelection: true);
@@ -91,11 +100,10 @@ extension _ReaderToc on _ReaderPageState {
           'chapterCount': chapters.length,
           'progress':
               (next +
-                  (_chapterLayout == null ||
-                          _chapterLayout!.sourceTextLength == 0
+                  (activeLayout == null || activeLayout.sourceTextLength == 0
                       ? 0
                       : (anchor['textOffset'] as int? ?? 0) /
-                            _chapterLayout!.sourceTextLength)) /
+                            activeLayout.sourceTextLength)) /
               chapters.length,
           'time': DateTime.now().millisecondsSinceEpoch,
         });
@@ -114,6 +122,8 @@ extension _ReaderToc on _ReaderPageState {
 
   Future<int?> _cachedTocWordCount(Chapter chapter) async {
     if (chapter.wordCount != null) return chapter.wordCount;
+    final remembered = _tocWordCounts[chapter.itemId];
+    if (remembered != null) return remembered;
     var text = _chapterCache[chapter.itemId];
     if (text == null && ImportedBookStore.isLocalBookId(widget.bookId)) {
       text = await ImportedBookStore.instance.chapterText(
@@ -138,8 +148,9 @@ extension _ReaderToc on _ReaderPageState {
         )
         .map((block) => block.readerText)
         .join('\n')
-        .replaceAll(RegExp(r'[\s\u200B-\u200F\uFEFF]'), '')
+        .replaceAll(_tocWordSpacePattern, '')
         .length;
+    _tocWordCounts[chapter.itemId] = count;
     final cache = _diskCache;
     if (cache is ChapterCacheStore) {
       await cache.rememberWordCount(widget.bookId, chapter.itemId, count);
@@ -167,7 +178,6 @@ extension _ReaderToc on _ReaderPageState {
     aiController: AiReadingController.instance,
     preset: _effectivePreset,
     embedded: embedded,
-    currentProgress: _chapterProgress(),
     reverseToc: ReaderChapterOrder.instance.isReversed(widget.bookId),
     onReverseToc: (value) =>
         ReaderChapterOrder.instance.setReversed(widget.bookId, value),
@@ -317,9 +327,9 @@ extension _ReaderToc on _ReaderPageState {
     try {
       cachedIds = await _diskCache.cachedChapterIds(widget.bookId);
     } catch (_) {}
-    if (ImportedBookStore.isLocalBookId(widget.bookId)) {
-      cachedIds = {for (final chapter in _chapters) chapter.itemId};
-    }
+    cachedIds = ImportedBookStore.isLocalBookId(widget.bookId)
+        ? {for (final chapter in _chapters) chapter.itemId}
+        : {...cachedIds, ..._chapterCache.keys};
     var statuses = const <AiChapterCheckStatus>[];
     try {
       if (AiReadingController.instance.isReady) {

@@ -962,6 +962,7 @@ List<List<Chapter>> parseDirectory(Map<String, dynamic> payload) {
         final raw = rawChapters[i];
         final chapter = Chapter.fromRaw(raw, index: i);
         if (chapter.itemId.isEmpty) continue;
+        final enriched = _withDirectoryMetadata(chapter, metadata);
         chapters.add(
           Chapter(
             itemId: chapter.itemId,
@@ -969,9 +970,9 @@ List<List<Chapter>> parseDirectory(Map<String, dynamic> payload) {
             volumeName: chapter.volumeName.isEmpty
                 ? volumeName
                 : chapter.volumeName,
-            version: _withDirectoryMetadata(chapter, metadata).version,
-            wordCount: _withDirectoryMetadata(chapter, metadata).wordCount,
-            tag: _withDirectoryMetadata(chapter, metadata).tag,
+            version: enriched.version,
+            wordCount: enriched.wordCount,
+            tag: enriched.tag,
             trailer: chapter.trailer,
             highlight: chapter.highlight,
             disabled: chapter.disabled,
@@ -1035,13 +1036,14 @@ Map<String, Chapter> _directoryMetadata(dynamic value, [int depth = 0]) {
   if (depth > 6 || value is! Map) return {};
   final raw = value['item_data_list'];
   if (raw is List && raw.isNotEmpty) {
-    return {
-      for (final entry in raw.whereType<Map>())
-        if (_entryId(Map<String, dynamic>.from(entry)).isNotEmpty)
-          _entryId(Map<String, dynamic>.from(entry)): Chapter.fromRaw(
-            Map<String, dynamic>.from(entry),
-          ),
-    };
+    final result = <String, Chapter>{};
+    for (final entry in raw) {
+      if (entry is! Map) continue;
+      final map = Map<String, dynamic>.from(entry);
+      final id = _entryId(map);
+      if (id.isNotEmpty) result[id] = Chapter.fromRaw(map);
+    }
+    return result;
   }
   return {
     for (final child in value.values)

@@ -4,6 +4,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -14,6 +15,7 @@ import '../../services/ai_reading/ai_models.dart';
 import '../../services/book_txt_export.dart';
 import '../../services/chapter_text_formatter.dart';
 import '../../services/reader_bookmark_store.dart';
+import '../../services/reader_chapter_order.dart';
 import '../../services/reader_preferences.dart';
 import '../../services/text_replacement_engine.dart';
 import '../../services/text_replacement_store.dart';
@@ -108,6 +110,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   bool _searchOpen = false;
   bool _reversing = false;
   bool _preferencesReady = false;
+  bool _initializingSettings = false;
   bool _lastUseReplace = false;
   bool _exporting = false;
   String _query = '';
@@ -116,10 +119,14 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   int _titleRevision = 0;
   int _bookmarkRevision = 0;
   int _scrollRevision = 0;
+  int _currentIndexCache = -1;
+  int _chapterRowCount = 0;
   double _rowExtent = 48;
   List<_TocRow> _rows = const [];
   List<int> _rowAnchors = const [];
   List<ReaderBookmark> _bookmarks = const [];
+  List<ReaderBookmark> _filteredBookmarks = const [];
+  Map<String, List<AiChapterCheckStatus>> _aiStatusesById = const {};
   Map<String, String> _titles = const {};
   final Set<String> _collapsedVolumes = {};
   final Map<String, Future<int?>> _wordCounts = {};
@@ -137,31 +144,65 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     _preset.backgroundColor,
   );
 
-  int get _currentIndex =>
-      _chapters.indexWhere((chapter) => chapter.itemId == _currentId);
+  int get _currentIndex => _currentIndexCache;
 
   @override
   void initState() {
     super.initState();
     _tabs = TabController(length: 2, vsync: this)..addListener(_onTabChanged);
+    _rebuildAiStatuses();
     _acceptChapters();
     _preferences.addListener(_onPreferencesChanged);
     _bookmarkStore.changes.addListener(_reloadBookmarks);
     _replacementStore.addListener(_refreshTitles);
     widget.aiController.addListener(_onAiChanged);
-    unawaited(_loadPreferences());
+    unawaited(_loadInitialSettings());
     unawaited(_reloadBookmarks());
-    unawaited(_loadReplacements());
     _positionCurrent();
+  }
+
+  void _rebuildAiStatuses() {
+    if (widget.aiStatuses.isEmpty) {
+      _aiStatusesById = const {};
+      return;
+    }
+    final map = <String, List<AiChapterCheckStatus>>{};
+    for (final status in widget.aiStatuses) {
+      (map[status.chapterId] ??= []).add(status);
+    }
+    _aiStatusesById = map;
+  }
+
+  void _rebuildFilteredBookmarks() {
+    final query = _query.toLowerCase();
+    if (query.isEmpty) {
+      _filteredBookmarks = _bookmarks;
+      return;
+    }
+    _filteredBookmarks = _bookmarks
+        .where(
+          (bookmark) =>
+              bookmark.title.toLowerCase().contains(query) ||
+              bookmark.text.toLowerCase().contains(query) ||
+              bookmark.note.toLowerCase().contains(query),
+        )
+        .toList(growable: false);
+  }
+
+  void _syncCurrentFromWidget() {
+    if (widget.currentIndex >= 0 && widget.currentIndex < _chapters.length) {
+      _currentIndexCache = widget.currentIndex;
+      _currentId = _chapters[widget.currentIndex].itemId;
+    } else {
+      _currentIndexCache = -1;
+      _currentId = null;
+    }
   }
 
   void _acceptChapters() {
     _chapters = List.of(widget.chapters);
     _reverseToc = widget.reverseToc;
-    _currentId =
-        widget.currentIndex >= 0 && widget.currentIndex < widget.chapters.length
-        ? widget.chapters[widget.currentIndex].itemId
-        : null;
+    _syncCurrentFromWidget();
     _rebuildRows();
   }
 
@@ -171,6 +212,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     if (oldWidget.aiController != widget.aiController) {
       oldWidget.aiController.removeListener(_onAiChanged);
       widget.aiController.addListener(_onAiChanged);
+    }
+    if (oldWidget.aiStatuses != widget.aiStatuses) {
+      _rebuildAiStatuses();
     }
     if (oldWidget.bookmarkStore != widget.bookmarkStore) {
       (oldWidget.bookmarkStore ?? ReaderBookmarkStore.instance).changes
@@ -187,23 +231,27 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     if (oldWidget.replacementEngine != widget.replacementEngine) {
       _refreshTitles();
     }
-    if (oldWidget.bookId != widget.bookId ||
-        oldWidget.chapters != widget.chapters ||
-        oldWidget.currentIndex != widget.currentIndex ||
-        oldWidget.reverseToc != widget.reverseToc) {
-      if (oldWidget.chapters != widget.chapters) _wordCounts.clear();
-      if (oldWidget.bookId != widget.bookId) {
+    final bookChanged = oldWidget.bookId != widget.bookId;
+    final chaptersChanged = oldWidget.chapters != widget.chapters;
+    final reverseChanged = oldWidget.reverseToc != widget.reverseToc;
+    final indexChanged = oldWidget.currentIndex != widget.currentIndex;
+    if (bookChanged || chaptersChanged || reverseChanged) {
+      if (chaptersChanged) _wordCounts.clear();
+      if (bookChanged) {
         _collapsedVolumes.clear();
         _titles = const {};
         _wordCounts.clear();
         unawaited(_reloadBookmarks());
       }
       _acceptChapters();
-      _refreshTitles();
+      if (bookChanged || chaptersChanged) _refreshTitles();
+      _positionCurrent();
+    } else if (indexChanged) {
+      _syncCurrentFromWidget();
       _positionCurrent();
     }
     if (oldWidget.cachedWordCount != widget.cachedWordCount ||
-        oldWidget.cachedIds != widget.cachedIds) {
+        !setEquals(oldWidget.cachedIds, widget.cachedIds)) {
       _wordCounts.clear();
     }
   }
@@ -247,15 +295,30 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     super.dispose();
   }
 
-  Future<void> _loadPreferences() async {
+  Future<void> _loadInitialSettings() async {
+    _initializingSettings = true;
+    var preferencesOk = true;
+    var replacementsOk = true;
     try {
-      await _preferences.load();
-      if (!mounted) return;
-      setState(() => _preferencesReady = true);
-      _onPreferencesChanged();
-    } catch (_) {
-      _message('无法读取目录设置，请重新打开目录后重试');
+      await Future.wait([
+        _preferences.load().catchError((Object _) {
+          preferencesOk = false;
+        }),
+        _replacementStore.load().catchError((Object _) {
+          replacementsOk = false;
+        }),
+      ]);
+    } finally {
+      _initializingSettings = false;
     }
+    if (!mounted) return;
+    if (!preferencesOk) _message('无法读取目录设置，请重新打开目录后重试');
+    if (!replacementsOk) _message('无法读取替换规则，目录保留原始标题');
+    _lastUseReplace = _preferences.useReplace;
+    if (preferencesOk) {
+      setState(() => _preferencesReady = true);
+    }
+    if (_preferences.useReplace && replacementsOk) _refreshTitles();
   }
 
   Future<void> _loadReplacements() async {
@@ -268,7 +331,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   }
 
   void _onPreferencesChanged() {
-    if (!mounted) return;
+    if (!mounted || _initializingSettings) return;
     final replaceChanged = _lastUseReplace != _preferences.useReplace;
     _lastUseReplace = _preferences.useReplace;
     setState(() {});
@@ -290,6 +353,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
       if (!mounted || revision != _bookmarkRevision) return;
       setState(() {
         _bookmarks = bookmarks;
+        _rebuildFilteredBookmarks();
         _bookmarkError = null;
       });
     } catch (_) {
@@ -358,7 +422,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
       if (!mounted || revision != _titleRevision) return;
       setState(() {
         _titles = Map.of(titles);
-        _rebuildRows();
+        if (_query.isNotEmpty) _rebuildRows();
       });
       await Future<void>.delayed(Duration.zero);
     }
@@ -367,16 +431,15 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   String _title(Chapter chapter) => _titles[chapter.itemId] ?? chapter.title;
 
   void _rebuildRows() {
-    final indexById = <String, int>{
-      for (var i = 0; i < _chapters.length; i++) _chapters[i].itemId: i,
-    };
     final source = _reverseToc ? _chapters.reversed : _chapters;
     final sourceRows = <_TocRow>[];
     String? previousVolume;
     String? volumeKey;
     final query = _query.toLowerCase();
+    var index = _reverseToc ? _chapters.length - 1 : 0;
+    final step = _reverseToc ? -1 : 1;
+    var chapterCount = 0;
     for (final chapter in source) {
-      final index = indexById[chapter.itemId]!;
       final volume = chapter.volumeName.trim();
       if (volume != previousVolume) {
         volumeKey = volume.isEmpty ? null : 'volume:${chapter.itemId}';
@@ -391,10 +454,13 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
             volume.toLowerCase().contains(query) ||
             '${index + 1}'.contains(query)) {
           sourceRows.add(_TocRow.chapter(index, volumeKey));
+          chapterCount++;
         }
       } else if (!_collapsedVolumes.contains(volumeKey)) {
         sourceRows.add(_TocRow.chapter(index, volumeKey));
+        chapterCount++;
       }
+      index += step;
     }
     // Resolve membership before reversal: reverse reading order leaves a volume
     // header after its children, matching TocCatalogRows.
@@ -402,6 +468,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     if (_query.isNotEmpty) rows = rows.where((row) => !row.isVolume);
     if (_reverseToc != _descending) rows = rows.toList().reversed;
     _rows = rows.toList(growable: false);
+    _chapterRowCount = chapterCount;
     _rowAnchors = [for (final row in _rows) row.index];
   }
 
@@ -410,6 +477,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     setState(() {
       _query = value.trim();
       _rebuildRows();
+      _rebuildFilteredBookmarks();
     });
     if (_query.isEmpty) {
       _positionCurrent();
@@ -518,10 +586,30 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
         if (_reverseToc != next) _chapters = _chapters.reversed.toList();
         _reverseToc = next;
         _currentId = currentId;
+        _currentIndexCache = currentId == null
+            ? -1
+            : _chapters.indexWhere((chapter) => chapter.itemId == currentId);
         _rebuildRows();
       });
       _positionCurrent();
     } catch (error) {
+      if (mounted) {
+        final actual = ReaderChapterOrder.instance.isReversed(widget.bookId);
+        if (_reverseToc != actual) {
+          setState(() {
+            _chapters = _chapters.reversed.toList();
+            _reverseToc = actual;
+            _currentId = currentId;
+            _currentIndexCache = currentId == null
+                ? -1
+                : _chapters.indexWhere(
+                    (chapter) => chapter.itemId == currentId,
+                  );
+            _rebuildRows();
+          });
+          _positionCurrent();
+        }
+      }
       _message('目录反序失败：$error');
     } finally {
       if (mounted) setState(() => _reversing = false);
@@ -598,19 +686,6 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
       ],
     ),
   );
-
-  List<ReaderBookmark> get _filteredBookmarks {
-    final query = _query.toLowerCase();
-    if (query.isEmpty) return _bookmarks;
-    return _bookmarks
-        .where(
-          (bookmark) =>
-              bookmark.title.toLowerCase().contains(query) ||
-              bookmark.text.toLowerCase().contains(query) ||
-              bookmark.note.toLowerCase().contains(query),
-        )
-        .toList(growable: false);
-  }
 
   @override
   Widget build(BuildContext context) {
@@ -901,11 +976,10 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     final bookmarkTab = _tabs.index == 1;
     final number = _currentIndex < 0 ? 0 : _currentIndex + 1;
     final progress = _chapters.isEmpty ? 0.0 : number / _chapters.length * 100;
-    final count = _rows.where((row) => !row.isVolume).length;
     final label = bookmarkTab
         ? '${_query.isEmpty ? '共' : '找到'} ${_filteredBookmarks.length} 个书签'
         : _query.isNotEmpty
-        ? '找到 $count 章'
+        ? '找到 $_chapterRowCount 章'
         : '已读 $number / ${_chapters.length} 章 · ${progress.toStringAsFixed(1)}%';
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 0),
@@ -946,7 +1020,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                     style: const TextStyle(fontSize: 12),
                   ),
                 ),
-              if (bookmarkTab)
+              if (bookmarkTab && widget.onBrowseUnderlines != null)
                 TextButton.icon(
                   onPressed: widget.onBrowseUnderlines,
                   icon: const Icon(Icons.format_underlined, size: 16),
@@ -1036,11 +1110,12 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     if (live.running) return AiChapterCheckState.running;
     if (live.error != null) return AiChapterCheckState.failed;
     if (live.success || live.formal != null) return AiChapterCheckState.checked;
-    for (final status in widget.aiStatuses) {
-      if (status.chapterId == chapter.itemId &&
-          (status.chapterVersion.isEmpty ||
-              chapter.version.isEmpty ||
-              status.chapterVersion == chapter.version)) {
+    final statuses = _aiStatusesById[chapter.itemId];
+    if (statuses == null) return null;
+    for (final status in statuses) {
+      if (status.chapterVersion.isEmpty ||
+          chapter.version.isEmpty ||
+          status.chapterVersion == chapter.version) {
         return status.state == AiChapterCheckState.unchecked
             ? null
             : status.state;
@@ -1052,8 +1127,12 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   Widget _chapterRow(int index) {
     final chapter = _chapters[index];
     final current = chapter.itemId == _currentId;
+    final cached = widget.cachedIds.contains(chapter.itemId);
     final status = _statusFor(chapter);
-    final color = current ? _preset.accentColor : _preset.mutedTextColor;
+    final titleColor = current
+        ? _preset.accentColor
+        : (cached ? _preset.textColor : _preset.mutedTextColor);
+    final metaColor = current ? _preset.accentColor : _preset.mutedTextColor;
     final tag = [
       if (chapter.tag.trim().isNotEmpty) chapter.tag.trim(),
       if (status != null)
@@ -1106,7 +1185,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                               fontWeight: current
                                   ? FontWeight.w600
                                   : FontWeight.normal,
-                              color: color,
+                              color: titleColor,
                             ),
                           ),
                           if (tag.isNotEmpty) ...[
@@ -1125,8 +1204,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                         ],
                       ),
                     ),
-                    if (_preferences.loadWordCount) _wordCount(chapter, color),
-                    if (!widget.cachedIds.contains(chapter.itemId))
+                    if (_preferences.loadWordCount)
+                      _wordCount(chapter, metaColor),
+                    if (!cached)
                       Padding(
                         padding: const EdgeInsets.only(left: 6),
                         child: Tooltip(
@@ -1134,7 +1214,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                           child: Icon(
                             Icons.cloud_outlined,
                             size: 14,
-                            color: color,
+                            color: metaColor,
                           ),
                         ),
                       ),
@@ -1170,14 +1250,11 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
         ? const SizedBox.shrink()
         : Padding(
             padding: const EdgeInsets.only(left: 6),
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 68),
-              child: Text(
-                '$count 字',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: color),
-              ),
+            child: Text(
+              '$count 字',
+              maxLines: 1,
+              softWrap: false,
+              style: TextStyle(fontSize: 12, color: color),
             ),
           );
     if (chapter.wordCount != null) return label(chapter.wordCount);
@@ -1383,18 +1460,28 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     setState(() => _exporting = true);
     try {
       final bookmarks = await _bookmarkStore.loadBook(widget.bookId);
+      if (bookmarks.isEmpty) {
+        _message('暂无书签可导出');
+        return;
+      }
       final title = widget.title.isEmpty ? widget.bookId : widget.title;
-      final safeName = '$title ${widget.author}'.trim().replaceAll(
+      final author = widget.author.trim();
+      final heading = author.isEmpty ? title : '$title $author';
+      final safeName = heading.replaceAll(
         RegExp(r'[<>:"/\\|?*\x00-\x1f]'),
         '_',
       );
       final String text;
       if (markdown) {
-        final output = StringBuffer('## $title ${widget.author}\n\n');
+        final output = StringBuffer('## $heading\n\n');
         for (final bookmark in bookmarks) {
           output.writeln('#### ${bookmark.title}\n');
-          output.writeln('###### 原文\n${bookmark.text}\n');
-          output.writeln('###### 备注\n${bookmark.note}\n');
+          if (bookmark.text.trim().isNotEmpty) {
+            output.writeln('###### 原文\n${bookmark.text}\n');
+          }
+          if (bookmark.note.trim().isNotEmpty) {
+            output.writeln('###### 备注\n${bookmark.note}\n');
+          }
         }
         text = output.toString();
       } else {
@@ -1407,6 +1494,8 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
         text: text,
       );
       _message('书签已导出：${target.path}');
+    } on ExportWriteException catch (error) {
+      _message(error.cancelled ? '已取消导出' : '导出失败：${error.message}');
     } catch (error) {
       _message('导出失败：$error');
     } finally {

@@ -360,6 +360,20 @@ class _AudioPlaybackController extends ChangeNotifier
     }
   }
 
+  int get _canonicalIndex => _chapters.isEmpty || _sourceChapters.isEmpty
+      ? 0
+      : ReaderChapterOrder.instance.indexOfChapter(
+          _sourceChapters,
+          _chapters[_index].itemId,
+        );
+
+  int? _nullableChapterIndex(String chapterId) {
+    final matched = _chapters.indexWhere(
+      (chapter) => chapter.itemId == chapterId,
+    );
+    return matched < 0 ? null : matched;
+  }
+
   Future<void> _startOrdered() async {
     try {
       await ReaderChapterOrder.instance.load();
@@ -369,7 +383,11 @@ class _AudioPlaybackController extends ChangeNotifier
         _bookId,
         _sourceChapters,
       );
-      _index = _chapters.indexWhere((chapter) => chapter.itemId == chapterId);
+      _index = ReaderChapterOrder.instance.indexOfChapter(
+        _chapters,
+        chapterId,
+        fallback: _index,
+      );
       _bindChapterOrder();
       await _openChapter(
         _index,
@@ -404,10 +422,12 @@ class _AudioPlaybackController extends ChangeNotifier
         _bookId,
         _sourceChapters,
       );
-      _index = _chapters.indexWhere((chapter) => chapter.itemId == chapterId);
-      _activeIndex = activeId == null
-          ? null
-          : _chapters.indexWhere((chapter) => chapter.itemId == activeId);
+      _index = ReaderChapterOrder.instance.indexOfChapter(
+        _chapters,
+        chapterId,
+        fallback: _index,
+      );
+      _activeIndex = activeId == null ? null : _nullableChapterIndex(activeId);
     });
     // The current player's source is identity based; keeping it alive preserves
     // its exact time and playing state. Only the pending neighbour is discarded.
@@ -911,7 +931,11 @@ class _AudioPlaybackController extends ChangeNotifier
     await Future.wait([for (final sub in subscriptions) sub.cancel()]);
     if (!_current(generation, player)) return;
     _update(() {
-      _index = _chapters.indexWhere((chapter) => chapter.itemId == chapterId);
+      _index = ReaderChapterOrder.instance.indexOfChapter(
+        _chapters,
+        chapterId,
+        fallback: _index,
+      );
       _loading = true;
       _error = null;
       _completed = false;
@@ -958,9 +982,7 @@ class _AudioPlaybackController extends ChangeNotifier
         if (!_current(generation, player)) return;
       }
       _update(() {
-        _activeIndex = _chapters.indexWhere(
-          (chapter) => chapter.itemId == chapterId,
-        );
+        _activeIndex = _nullableChapterIndex(chapterId);
         _toneId = source.toneId;
         _duration = duration;
         _position.value = _boundedPosition(player.position, duration);
@@ -1203,9 +1225,7 @@ class _AudioPlaybackController extends ChangeNotifier
         if (!_current(generation, player)) return;
       }
       _update(() {
-        _activeIndex = _chapters.indexWhere(
-          (chapter) => chapter.itemId == chapterId,
-        );
+        _activeIndex = _nullableChapterIndex(chapterId);
         _toneId = source.toneId;
         _duration = duration;
         _position.value = _boundedPosition(player.position, duration);
@@ -2128,8 +2148,9 @@ class _AudioPlaybackController extends ChangeNotifier
           targetId,
           _sourceChapters,
         );
-        _index = _chapters.indexWhere(
-          (chapter) => chapter.itemId == chapters[start].itemId,
+        _index = ReaderChapterOrder.instance.indexOfChapter(
+          _chapters,
+          chapters[start].itemId,
         );
         _toneId = _requestedToneId = toneId;
         _restoredLocalVoice = null;

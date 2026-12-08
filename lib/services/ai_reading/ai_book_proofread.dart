@@ -95,6 +95,7 @@ class AiBookProofread extends ChangeNotifier {
   final _entries = <AiProofreadEntry>[];
   final _pendingIds = <String>{};
   final _batchChapters = <String, Chapter>{};
+  int _chapterCursor = 0;
   int? _batchTotal;
   int _done = 0;
   bool _running = false;
@@ -140,6 +141,7 @@ class AiBookProofread extends ChangeNotifier {
 
   void _setOrder() {
     _chapters = ReaderChapterOrder.instance.chapters(bookId, _sourceChapters);
+    _chapterCursor = 0;
     for (final chapter in _chapters) {
       if (_batchChapters.containsKey(chapter.itemId)) {
         _batchChapters[chapter.itemId] = chapter;
@@ -153,7 +155,8 @@ class AiBookProofread extends ChangeNotifier {
   }
 
   Chapter? _nextPending() {
-    for (final chapter in _chapters) {
+    while (_chapterCursor < _chapters.length) {
+      final chapter = _chapters[_chapterCursor++];
       if (_pendingIds.remove(chapter.itemId)) return chapter;
     }
     // A refreshed catalogue may remove a target while a batch is running.
@@ -189,6 +192,7 @@ class AiBookProofread extends ChangeNotifier {
           : startIndex.clamp(0, chapters.length);
       _pendingIds.clear();
       _batchChapters.clear();
+      _chapterCursor = first;
       for (final chapter in chapters.skip(first)) {
         _pendingIds.add(chapter.itemId);
         _batchChapters[chapter.itemId] = chapter;
@@ -201,20 +205,27 @@ class AiBookProofread extends ChangeNotifier {
       _entries.clear();
       notifyListeners();
       final blocked = _gateBlocked();
+      if (blocked != null) {
+        // AI 没开就整本标跳过：不拉正文，也不发任何请求，批量更新后统一通知。
+        while (!_stopped) {
+          final chapter = _nextPending();
+          if (chapter == null) break;
+          _entries.add(
+            AiProofreadEntry(
+              chapterId: chapter.itemId,
+              title: chapter.title,
+              outcome: AiProofreadOutcome.skipped,
+              message: blocked,
+            ),
+          );
+          _done++;
+        }
+        return;
+      }
       while (!_stopped) {
         final chapter = _nextPending();
         if (chapter == null) break;
-        // AI 没开就整本标跳过：不拉正文，也不发任何请求。
-        _entries.add(
-          blocked == null
-              ? await _proofread(chapter)
-              : AiProofreadEntry(
-                  chapterId: chapter.itemId,
-                  title: chapter.title,
-                  outcome: AiProofreadOutcome.skipped,
-                  message: blocked,
-                ),
-        );
+        _entries.add(await _proofread(chapter));
         _done++;
         notifyListeners();
       }

@@ -968,9 +968,7 @@ class _AudioPageState extends State<AudioPage> {
             title: c._title,
             cover: c._cover,
             chapters: c._sourceChapters,
-            startIndex: c._sourceChapters.indexWhere(
-              (chapter) => chapter.itemId == c._chapters[c._index].itemId,
-            ),
+            startIndex: c._canonicalIndex,
           ),
         ),
       );

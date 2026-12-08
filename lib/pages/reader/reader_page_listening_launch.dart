@@ -120,8 +120,9 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
         title: widget.title,
         coverUrl: widget.cover,
         chapters: widget.chapters,
-        startIndex: widget.chapters.indexWhere(
-          (c) => c.itemId == chapter.itemId,
+        startIndex: ReaderChapterOrder.instance.indexOfChapter(
+          widget.chapters,
+          chapter.itemId,
         ),
         initialContent: content,
         replacementSnapshot: snapshot,
@@ -205,8 +206,9 @@ extension _ReaderPageListeningLaunch on _ReaderPageState {
     _setState(() => _openingListening = true);
     _showMessage('正在开始播放…');
     final chapter = _chapter;
-    final chapterIndex = widget.chapters.indexWhere(
-      (c) => c.itemId == chapter.itemId,
+    final chapterIndex = ReaderChapterOrder.instance.indexOfChapter(
+      widget.chapters,
+      chapter.itemId,
     );
     try {
       _stopAutoTurn();
