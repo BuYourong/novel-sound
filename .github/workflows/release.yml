@@ -602,6 +602,8 @@ jobs:
 
       - name: Publish the rolling preview release
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+        env:
+          IOS_AVAILABLE: ${{ steps.ios_status.outputs.available }}
         run: |
           set -euo pipefail
           base_version="${{ steps.assemble.outputs.base_version }}"
@@ -656,14 +658,65 @@ jobs:
             git log --oneline -20 "$SHA" | sed 's/^/- /' >> notes.md
           fi
 
-          # Replace the old preview release + tag, then republish at the
-          # new commit. The pushes below use GITHUB_TOKEN, which does not
+          # Keep the release available while moving its tag. The pushes
+          # below use GITHUB_TOKEN, which does not
           # retrigger workflows, and "preview" does not match the v* build
           # triggers either — no release loop.
-          gh release delete "$RELEASE_TAG" --cleanup-tag --yes 2>/dev/null || true
+          # Uploads are not atomic: failure can leave mixed or missing assets.
+          # Re-run release.yml with an empty tag to repair via --clobber;
+          # keep the old title/notes until every asset has been verified.
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          available = os.environ["IOS_AVAILABLE"]
+          if available not in {"true", "false"}:
+              raise SystemExit(f"Invalid iOS availability: {available!r}")
+          files = list(Path("out").iterdir())
+          expected = {p.name: p.stat().st_size for p in files if p.is_file()}
+          count = 7 + (available == "true")
+          if (len(files) != len(expected) or len(expected) != count
+                  or sum(name.endswith(".ipa") for name in expected) != (available == "true")):
+              raise SystemExit(f"Expected {count} assets (iOS={available}), got {sorted(expected)}")
+          Path("expected-preview-assets.json").write_text(json.dumps(expected))
+          print(f"Local inventory: {count} assets (iOS={available})", flush=True)
+          PY
           git tag -f "$RELEASE_TAG" "$SHA"
           git push -f origin "refs/tags/$RELEASE_TAG"
-          gh release create "$RELEASE_TAG" out/* \
+          if gh release view "$RELEASE_TAG" --json id; then
+            gh release upload "$RELEASE_TAG" out/* --clobber
+          else
+            gh release create "$RELEASE_TAG" out/* \
+              --title "最新预览版（$base_version @ $short_sha）" \
+              --notes-file notes.md \
+              --prerelease
+          fi
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          expected = json.loads(Path("expected-preview-assets.json").read_text())
+
+          def assets():
+              return json.loads(subprocess.check_output(
+                  ["gh", "release", "view", tag, "--json", "assets"], text=True))["assets"]
+
+          for asset in assets():
+              if asset["name"] not in expected:
+                  print(f"Deleting stale asset: {asset['name']} ({asset['size']} bytes)", flush=True)
+                  subprocess.run(["gh", "release", "delete-asset", tag,
+                                  asset["name"], "--yes"], check=True)
+          current = assets()
+          actual = {asset["name"]: asset["size"] for asset in current}
+          if (len(current) != len(expected) or actual != expected
+                  or any(asset["state"] != "uploaded" for asset in current)):
+              raise SystemExit(f"Asset inventory mismatch: expected={expected}, actual={actual}")
+          for name, size in sorted(actual.items()):
+              print(f"Verified asset: {name} ({size} bytes)")
+          print(f"Release inventory matches out/: {len(actual)} assets", flush=True)
+          PY
+          gh release edit "$RELEASE_TAG" --target "$SHA" \
             --title "最新预览版（$base_version @ $short_sha）" \
             --notes-file notes.md \
             --prerelease
