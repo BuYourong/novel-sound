@@ -25,7 +25,6 @@ import 'package:fqapp/widgets/detail/detail_archive.dart';
 import 'package:fqapp/widgets/detail/detail_hero.dart';
 import 'package:fqapp/widgets/detail/detail_reviews.dart';
 import 'package:fqapp/widgets/home/home_shelf.dart';
-import 'package:fqapp/widgets/detail/detail_states.dart';
 import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
 import 'support/fakes.dart';
