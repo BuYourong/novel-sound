@@ -50,7 +50,7 @@ void main() {
 
     expect(find.byType(ArchiveMasthead), findsNothing);
     expect(find.byType(FeatureEntry), findsNothing);
-    expect(find.byType(SettingsGroupCard), findsNothing);
+    expect(find.byType(SettingsGroupCard), findsNWidgets(3));
     expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
     expect(find.text('应用设置'), findsOneWidget);
     final categoriesScrollable = find.descendant(
@@ -62,10 +62,10 @@ void main() {
       '阅读设置',
       '听书设置',
       '短剧设置',
-      '网络设置',
       '功能设置',
       '数据管理',
       '同步设置',
+      '网络设置',
       '核心库',
       '关于',
     ]) {
@@ -124,7 +124,7 @@ void main() {
     await pumpSettings(tester, eink: true);
 
     expect(find.byType(ArchiveMasthead), findsNothing);
-    expect(find.byType(SettingsGroupCard), findsNothing);
+    expect(find.byType(SettingsGroupCard), findsNWidgets(3));
     final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
     expect(scaffold.backgroundColor, Colors.white);
     // 平铺行保持透明，画布白底、分类文字与图标均为纯黑。

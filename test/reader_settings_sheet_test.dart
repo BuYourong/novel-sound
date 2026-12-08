@@ -44,7 +44,7 @@ void main() {
             videoChapterSync: true,
           ),
           store: store,
-          section: style == AppThemeStyle.classic
+          section: style != AppThemeStyle.archive
               ? ReaderSettingsSection.operations
               : ReaderSettingsSection.all,
         );
@@ -72,7 +72,7 @@ void main() {
         expect(changes.last.volumeKeyTurn, isTrue);
         expect(changes.last.showVideoButton, isTrue);
         expect(changes.last.videoChapterSync, isTrue);
-        if (style == AppThemeStyle.classic) {
+        if (style != AppThemeStyle.archive) {
           await tester.tap(find.byTooltip('关闭排版设置'));
           await tester.pumpAndSettle();
         } else {

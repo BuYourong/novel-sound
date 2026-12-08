@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:cupertino_ui/cupertino_ui.dart';
+import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../models/shuqi_book.dart';
@@ -19,6 +20,7 @@ import '../widgets/detail/detail_archive.dart';
 import '../widgets/detail/detail_states.dart';
 import '../widgets/detail/detail_style.dart';
 import '../widgets/home/home_design.dart';
+import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'reader_page.dart';
 
@@ -98,7 +100,7 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
   /// 档案 的滚动区延伸到浮动玻璃头栏下方，经典是 AppBar 之后的正文；
   /// 锚点的“可见顶部”必须按当前布局算，否则内容会落在页头后面。
   double _anchorTopInset(BuildContext context, AppThemeStyle style) =>
-      style == AppThemeStyle.classic ? 0 : archiveChromeInset(context);
+      style != AppThemeStyle.archive ? 0 : archiveChromeInset(context);
 
   /// 目录行的数据下标；分区锚点（header/directory）没有下标。
   int? _anchorIndexOf(String anchorId) {
@@ -242,7 +244,7 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
     final palette = HomePalette.of(context);
     final style = AppUiScope.of(context);
     _anchors.noteLayoutStyle(style);
-    if (style == AppThemeStyle.classic) {
+    if (style != AppThemeStyle.archive) {
       return _buildClassicPage(context, palette);
     }
     return WenkuPage(

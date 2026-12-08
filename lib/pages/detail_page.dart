@@ -50,6 +50,7 @@ import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
+import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'audio_page.dart';
 import 'author_page.dart';
@@ -205,7 +206,7 @@ class _DetailPageState extends State<DetailPage> {
   /// AppBar above the body. Desktop shares one widget tree for both styles and
   /// has no anchor keys.
   double _anchorTopInset(BuildContext context, AppThemeStyle style) =>
-      style == AppThemeStyle.classic ? 0 : archiveChromeInset(context);
+      style != AppThemeStyle.archive ? 0 : archiveChromeInset(context);
 
   /// Data index of an anchored catalogue row, or null for section anchors.
   int? _anchorIndexOf(String anchorId) {
@@ -697,7 +698,7 @@ class _DetailPageState extends State<DetailPage> {
     final palette = HomePalette.of(context);
     final style = AppUiScope.of(context);
     _anchors.noteLayoutStyle(style);
-    final classic = style == AppThemeStyle.classic;
+    final classic = style != AppThemeStyle.archive;
     final desktop =
         (isWindowsDesktop && MediaQuery.sizeOf(context).width >= 700) ||
         TabletLayout.activeOf(context, minWidth: 840);
@@ -1829,8 +1830,41 @@ class _DetailPageState extends State<DetailPage> {
     required bool hasReviews,
     required bool showEmpty,
     bool flush = false,
+    bool card = false,
   }) {
     if (_reviewsError != null) {
+      if (card) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            flush ? 0 : homeGutter,
+            12,
+            flush ? 0 : homeGutter,
+            0,
+          ),
+          child: SurfacePanel(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '书评',
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DetailInlineError(
+                  message: _reviewsError!,
+                  onRetry: _retryReviews,
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1859,6 +1893,7 @@ class _DetailPageState extends State<DetailPage> {
       onOpenAll: _openAllReviews,
       loadingMore: _commentsLoadingMore,
       flush: flush,
+      card: card,
     );
   }
 
