@@ -79,6 +79,15 @@ class ChapterOfflineImages {
     await box.put(_key(bookId, chapterId, url), bytes);
   }
 
+  Future<bool> remove(String bookId, String chapterId, String url) async {
+    final box = await _box();
+    if (box == null) return false;
+    final key = _key(bookId, chapterId, url);
+    if (!box.containsKey(key)) return false;
+    await box.delete(key);
+    return true;
+  }
+
   Future<void> clear({String? bookId}) async {
     final box = await _box();
     if (box == null) return;

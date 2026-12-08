@@ -1,13 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/chapter_download.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/legacy_encrypted_hive_migration.dart';
+import 'package:fqapp/services/poster_cache.dart';
 import 'package:fqapp/services/secure_key_provider.dart';
 
 import 'package:fqapp/widgets/reader/reader_downloaded_illustration.dart';
@@ -207,6 +209,229 @@ void main() {
     );
     expect(await store.offlineIllustration('other', 'chapter', _url), png);
   });
+
+  testWidgets('retrying a corrupt offline illustration drops it and fetches', (
+    tester,
+  ) async {
+    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    final cacheRoot = Directory.systemTemp.createTempSync(
+      'fqapp-offline-fallback-',
+    );
+    messenger.setMockMethodCallHandler(
+      pathProvider,
+      (_) async => cacheRoot.path,
+    );
+    addTearDown(() async {
+      messenger.setMockMethodCallHandler(pathProvider, null);
+      await cacheRoot.delete(recursive: true);
+    });
+
+    final png = base64Decode(_png64);
+    final broken = Uint8List.sublistView(png, 0, 11);
+    var requests = 0;
+    final transport = MockClient((request) async {
+      expect(request.url.toString(), _renewed);
+      requests++;
+      return http.Response.bytes(
+        png,
+        200,
+        headers: {'content-type': 'image/png'},
+      );
+    });
+    addTearDown(transport.close);
+
+    final cache = await tester.runAsync(() async {
+      await store.write(
+        bookId: 'book',
+        chapterId: 'chapter',
+        title: '正文',
+        text: '章节',
+        pinned: true,
+      );
+      expect(
+        await store.saveOfflineIllustration('book', 'chapter', _url, broken),
+        isTrue,
+      );
+      return PosterCache.withConfig(
+        Config(
+          'offline_fallback_images',
+          repo: JsonCacheInfoRepository(path: '${cacheRoot.path}/index.json'),
+          fileService: HttpFileService(httpClient: transport),
+        ),
+      );
+    });
+    expect(cache, isNotNull);
+
+    try {
+      await tester.runAsync(
+        () => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 260,
+                child: ReaderDownloadedIllustration(
+                  image: const ChapterImage(url: _renewed),
+                  scope: (cache: store, bookId: 'book', chapterId: 'chapter'),
+                  cacheManager: cache,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final retry = find.text('重试插图');
+      final watch = Stopwatch()..start();
+      while (retry.evaluate().isEmpty &&
+          watch.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(retry, findsOneWidget);
+      expect(requests, 0);
+
+      await tester.runAsync(() => tester.tap(retry));
+      watch.reset();
+      while (!tester
+              .widgetList<RawImage>(find.byType(RawImage))
+              .any((raw) => raw.image != null) &&
+          watch.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(() async {
+          await Future<void>.delayed(const Duration(milliseconds: 10));
+          // Pump in the real async zone so flutter_cache_manager's 10s
+          // cleanup timer never lands in FakeAsync.
+          await tester.pump();
+        });
+      }
+      expect(
+        tester
+            .widgetList<RawImage>(find.byType(RawImage))
+            .any((raw) => raw.image != null),
+        isTrue,
+      );
+      expect(requests, 1);
+      expect(
+        await tester.runAsync(
+          () => store.offlineIllustration('book', 'chapter', _renewed),
+        ),
+        isNull,
+      );
+    } finally {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(
+        () => cache!.dispose().timeout(const Duration(seconds: 10)),
+      );
+    }
+  });
+
+  testWidgets(
+    'offline Windows HEIF keeps cached bytes and reports HEIF diagnostics',
+    (tester) async {
+      const heicChannel = MethodChannel('fqapp/heic_images');
+      final messenger = tester.binding.defaultBinaryMessenger;
+      String? copied;
+      messenger.setMockMethodCallHandler(heicChannel, (_) async {
+        throw MissingPluginException('missing heif');
+      });
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String?;
+        }
+        return null;
+      });
+      addTearDown(() {
+        messenger.setMockMethodCallHandler(heicChannel, null);
+        messenger.setMockMethodCallHandler(SystemChannels.platform, null);
+      });
+
+      final heifBytes = Uint8List.fromList([
+        0x00, 0x00, 0x00, 0x18,
+        0x66, 0x74, 0x79, 0x70, // 'ftyp'
+        0x68, 0x65, 0x69, 0x63, // 'heic'
+        0x00, 0x00, 0x00, 0x00,
+        0x6d, 0x69, 0x66, 0x31, // 'mif1'
+        0x00, 0x00, 0x00, 0x00,
+      ]);
+      const heifUrl = 'https://images.example.test/offline.heic?x-expires=1';
+      await tester.runAsync(() async {
+        await store.write(
+          bookId: 'book',
+          chapterId: 'chapter',
+          title: '正文',
+          text: '章节',
+          pinned: true,
+        );
+        expect(
+          await store.saveOfflineIllustration(
+            'book',
+            'chapter',
+            heifUrl,
+            heifBytes,
+          ),
+          isTrue,
+        );
+      });
+
+      await tester.runAsync(
+        () => tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: SizedBox(
+                width: 320,
+                height: 260,
+                child: ReaderDownloadedIllustration(
+                  image: const ChapterImage(url: heifUrl),
+                  scope: (cache: store, bookId: 'book', chapterId: 'chapter'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      final retry = find.text('重试插图');
+      final watch = Stopwatch()..start();
+      while (retry.evaluate().isEmpty &&
+          watch.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(retry, findsOneWidget);
+
+      await tester.runAsync(() => tester.tap(find.text('复制诊断')));
+      watch.reset();
+      while (find.text('已复制诊断').evaluate().isEmpty &&
+          watch.elapsed < const Duration(seconds: 5)) {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 10)),
+        );
+        await tester.pump();
+      }
+      expect(copied, contains('阶段：HEIF 解码'));
+      expect(copied, contains('加载路径：Windows HEIF 通道'));
+      expect(copied, contains('缓存：由图片提供器管理'));
+
+      await tester.runAsync(() => tester.tap(retry));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 50)),
+      );
+      await tester.pump();
+      expect(
+        await tester.runAsync(
+          () => store.offlineIllustration('book', 'chapter', heifUrl),
+        ),
+        heifBytes,
+      );
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    skip: !Platform.isWindows,
+  );
 }
 
 Future<void> _expectPainted(WidgetTester tester, Finder image) async {

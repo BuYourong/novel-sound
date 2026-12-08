@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/chapter_cache_store.dart';
 import '../../services/chapter_text_formatter.dart';
+import '../../services/poster_cache.dart';
 import '../../services/wic_heif_decoder.dart';
 import 'heif_illustration_provider.dart';
 import 'reader_illustration.dart';
@@ -15,10 +16,12 @@ class ReaderDownloadedIllustration extends StatefulWidget {
     super.key,
     required this.image,
     required this.scope,
+    @visibleForTesting this.cacheManager,
   });
 
   final ChapterImage image;
   final ChapterIllustrationScope scope;
+  final PosterCache? cacheManager;
 
   @override
   State<ReaderDownloadedIllustration> createState() =>
@@ -61,6 +64,26 @@ class _ReaderDownloadedIllustrationState
     _bytes = _read();
     _providerBytes = null;
     _downloadedProvider = null;
+  }
+
+  /// Drops a corrupt offline copy on user retry so [ReaderIllustration] can
+  /// fall back to its ordinary network/disk-cache provider.
+  Future<void> _dropCorruptOfflineCopy() async {
+    try {
+      await widget.scope.cache.removeOfflineIllustration(
+        widget.scope.bookId,
+        widget.scope.chapterId,
+        widget.image.url,
+      );
+    } catch (_) {
+      // A store error must not block falling back to the network provider.
+    }
+    if (!mounted) return;
+    setState(() {
+      _bytes = Future<Uint8List?>.value(null);
+      _providerBytes = null;
+      _downloadedProvider = null;
+    });
   }
 
   @override
@@ -111,6 +134,10 @@ class _ReaderDownloadedIllustrationState
       return ReaderIllustration(
         image: widget.image,
         providerFactory: _downloadedProvider,
+        cacheManager: widget.cacheManager,
+        onRetryProviderFailure: _downloadedProvider == null
+            ? null
+            : _dropCorruptOfflineCopy,
       );
     },
   );

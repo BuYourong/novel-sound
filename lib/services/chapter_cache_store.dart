@@ -645,6 +645,12 @@ class ChapterCacheStore implements ChapterCache {
     return true;
   });
 
+  Future<bool> removeOfflineIllustration(
+    String bookId,
+    String chapterId,
+    String url,
+  ) => _enqueue(() => _offlineImages.remove(bookId, chapterId, url));
+
   Future<void> clear({String? bookId}) => _serialize((box) async {
     final catalog = await _catalogBox();
     await _offlineImages.clear(bookId: bookId);

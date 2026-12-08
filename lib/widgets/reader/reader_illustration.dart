@@ -23,6 +23,11 @@ class ReaderIllustration extends StatefulWidget {
 
   /// Overrides the ordinary image cache for isolated tests.
   final PosterCache? cacheManager;
+
+  /// Optional cleanup hook run when the user retries a retryable failure while
+  /// [providerFactory] supplies the image (e.g. dropping a corrupt offline
+  /// copy so the parent falls back to the network provider).
+  final Future<void> Function()? onRetryProviderFailure;
   final bool allowFullscreen;
 
   /// 默认在 Windows 上为地址路径以 .heic 或 .heif 结尾的插图启用 WIC 解码。
@@ -43,6 +48,7 @@ class ReaderIllustration extends StatefulWidget {
     required this.image,
     this.providerFactory,
     this.cacheManager,
+    this.onRetryProviderFailure,
     this.allowFullscreen = true,
     this.allowHeifBridge = true,
     this.maxDecodeWidth,
@@ -204,15 +210,19 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       // Injected providers own their own source; the original code left their
       // cache alone and so does this.
       await Future.wait<void>([
-        if (_permanentFailure == null && widget.providerFactory == null)
-          if (_usesHeifBridge)
-            PosterCache.instance.removeFile(url)
-          else ...[
-            // The ordinary provider checks the sized entry first, then the
-            // original. Both keys belong to the cache passed to the provider.
-            _ordinaryCache.removeFile(url),
-            _ordinaryCache.removeFile(_ordinaryResizedKey),
-          ],
+        if (_permanentFailure == null) ...[
+          if (widget.providerFactory == null)
+            if (_usesHeifBridge)
+              PosterCache.instance.removeFile(url)
+            else ...[
+              // The ordinary provider checks the sized entry first, then the
+              // original. Both keys belong to the cache passed to the provider.
+              _ordinaryCache.removeFile(url),
+              _ordinaryCache.removeFile(_ordinaryResizedKey),
+            ]
+          else if (widget.onRetryProviderFailure != null)
+            widget.onRetryProviderFailure!(),
+        ],
         _provider.evict(configuration: configuration),
       ]);
     } catch (_) {
@@ -231,6 +241,13 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     if (sameAttempt) _restartLoadTimer();
   }
 
+  bool get _providerUsesHeifBridge {
+    final current = _provider;
+    if (current is HeifIllustrationProvider) return true;
+    return current is EinkImageProvider &&
+        current.inner is HeifIllustrationProvider;
+  }
+
   Future<void> _copyDiagnostics({required bool timedOut, Object? error}) async {
     if (_copying || _retrying) return;
     final usesBridge = _usesHeifBridge;
@@ -243,7 +260,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
         error: error,
         timedOut: timedOut,
         attempt: _attempt + 1,
-        heifBridge: usesBridge,
+        heifBridge: usesBridge || _providerUsesHeifBridge,
         cache: usesBridge
             ? PosterCache.instance
             : usesOrdinaryCache
