@@ -6,6 +6,11 @@ on:
         description: 'Exact release commit selected by release.yml'
         required: true
         type: string
+      build_channel:
+        description: 'Build channel label (release or preview) when called from release.yml'
+        required: false
+        default: ''
+        type: string
   workflow_dispatch:
   push:
     branches: [master]
@@ -56,6 +61,8 @@ jobs:
           flutter config --no-enable-swift-package-manager
           flutter pub get --enforce-lockfile
       - name: Build unsigned device IPA
+        env:
+          FQAPP_BUILD_CHANNEL: ${{ inputs.build_channel || (github.ref_type == 'tag' && 'release') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'ci' }}
         run: |
           set -o pipefail
           mkdir -p build/validation/ios
@@ -108,6 +115,8 @@ jobs:
           flutter config --no-enable-swift-package-manager
           flutter pub get --enforce-lockfile
       - name: Build simulator App
+        env:
+          FQAPP_BUILD_CHANNEL: ${{ inputs.build_channel || (github.ref_type == 'tag' && 'release') || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'ci' }}
         run: |
           set -o pipefail
           mkdir -p build/validation/ios

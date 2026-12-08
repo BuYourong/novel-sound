@@ -78,10 +78,12 @@ jobs:
           tar -xJf /tmp/flutter.tar.xz -C /opt
           chown -R builder:builder /opt/flutter "$GITHUB_WORKSPACE"
       - name: Resolve locked inputs and run automatic gates
+        env:
+          FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'experimental' }}
         shell: bash
         run: |
           chown -R builder:builder /home/builder
-          runuser -u builder -- nice -n 10 bash -euo pipefail <<'BUILD'
+          runuser -u builder -- nice -n 10 env FQAPP_BUILD_CHANNEL="$FQAPP_BUILD_CHANNEL" bash -euo pipefail <<'BUILD'
           export PATH="$FLUTTER_ROOT/bin:$PATH"
           mkdir -p build/validation/linux
           flutter --version --machine > build/validation/linux/flutter.json
