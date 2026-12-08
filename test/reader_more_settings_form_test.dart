@@ -31,8 +31,10 @@ void main() {
         '标题字号',
         '行距',
         '段距',
-        '左右边距',
-        '上下边距',
+        '上边距',
+        '下边距',
+        '左边距',
+        '右边距',
       ]) {
         final control = _slider(label);
         await tester.ensureVisible(control);
@@ -110,13 +112,13 @@ void main() {
       expect(size.width, greaterThanOrEqualTo(48), reason: key);
       expect(size.height, greaterThanOrEqualTo(48), reason: key);
     }
-    // Weight choices fit one compact row instead of one choice per line.
+    // Nine weight choices wrap into compact rows.
     expect(
       tester
-          .getTopLeft(find.byKey(const ValueKey('reader-font-weight-300')))
+          .getTopLeft(find.byKey(const ValueKey('reader-font-weight-100')))
           .dy,
       tester
-          .getTopLeft(find.byKey(const ValueKey('reader-font-weight-700')))
+          .getTopLeft(find.byKey(const ValueKey('reader-font-weight-400')))
           .dy,
     );
     final alignment = find.text('标题对齐');
@@ -199,22 +201,21 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  // #456：字号走官方档位表（`rm4.e`）：滑条一格一档，顶部 32/36/40/44。
-  testWidgets('font size slider follows the official ladder', (tester) async {
+  testWidgets('font size slider uses unit steps and relative title size', (
+    tester,
+  ) async {
     await _pumpForm(tester);
     final lastIndex = ReaderPreferences.fontSizes.length - 1;
     final font = tester.widget<ReaderValueSlider>(_slider('字号'));
-    expect(font.min, 0);
-    expect(font.max, lastIndex.toDouble());
-    expect(font.divisions, lastIndex, reason: '每格一档，不允许落在两档之间');
-    expect(font.format(lastIndex.toDouble()), '44 pt');
-    expect(font.format(0), '13 pt');
+    expect(font.min, 5);
+    expect(font.max, 50);
+    expect(font.divisions, lastIndex, reason: '字号每格增加 1 pt');
+    expect(font.format(font.max), '50 pt');
+    expect(font.format(font.min), '5 pt');
     final title = tester.widget<ReaderValueSlider>(_slider('标题字号'));
-    expect(
-      title.max,
-      greaterThan(ReaderPreferences.maxFontSize),
-      reason: '标题上限要高于正文，大字号下章名不能比正文还小',
-    );
+    expect(title.min, 0, reason: '标题字号相对正文增加，不得小于正文');
+    expect(title.max, 20, reason: '标题字号相对正文最多增加 20 pt');
+    expect(title.format(title.max), '+20 pt');
     expect(tester.takeException(), isNull);
   });
 }

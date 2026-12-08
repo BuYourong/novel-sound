@@ -262,7 +262,7 @@ void main() {
       // 面板按 120ms 尾随合并写入阅读页，等合并窗口过去再取终值。
       await tester.pump(const Duration(milliseconds: 150));
       final loose = changes.last;
-      expect(loose.lineHeight, 2.1);
+      expect(loose.lineHeight, 1.6);
       expect(loose.paragraphSpacing, 20);
       expect(loose.horizontalPadding, 32);
       expect(loose.verticalPadding, 28);
@@ -547,7 +547,8 @@ void _sizeView(WidgetTester tester, Size size) {
 
 Future<void> _mountReader(WidgetTester tester) async {
   _sizeView(tester, const Size(390, 844));
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     MaterialApp(
       home: ReaderPage(
         bookId: 'settings-sheet-test',
@@ -565,7 +566,7 @@ Future<void> _mountReader(WidgetTester tester) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _openMenu(WidgetTester tester) async {

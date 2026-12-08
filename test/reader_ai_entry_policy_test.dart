@@ -36,8 +36,8 @@ void main() {
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
-    // These are real read-only controller compositions. No AI storage,
-    // credentials, providers, cloud consent, or generation are initialized.
+    // The fixture opens only local settings for the book override. Controller
+    // storage, credentials, cloud consent and generation remain uninitialized.
     expect(AiReadingController.instance.isReady, isFalse);
     expect(AiSettingsStore.instance.device.cloudConsent, isFalse);
   });
@@ -55,22 +55,31 @@ void main() {
           final loads = <String>[];
           final controller = AiReadingController.instance;
           await store.select(style);
-          await controller.settings.setBookOverride(bookId, 'enabled', enabled);
+          await prepareReaderPortTestConfiguration(tester);
+          await completeReaderIo(
+            tester,
+            () =>
+                controller.settings.setBookOverride(bookId, 'enabled', enabled),
+          );
           expect(controller.configFor(bookId).aiRequestEnabled, enabled);
           await tester.binding.setSurfaceSize(const Size(390, 844));
           addTearDown(() async {
-            await tester.pumpWidget(const SizedBox.shrink());
+            await pumpReaderWidget(tester, const SizedBox.shrink());
             // Complete any pending local prefetch after disposing the reader.
             if (!first.isCompleted) first.complete(_textA);
             if (!second.isCompleted) second.complete(_textB);
-            await tester.pumpAndSettle();
+            await pumpReaderAndSettle(tester);
             await tester.pump(const Duration(seconds: 4));
-            await controller.settings.clearBookOverride(bookId, 'enabled');
+            await completeReaderIo(
+              tester,
+              () => controller.settings.clearBookOverride(bookId, 'enabled'),
+            );
             store.dispose();
             await tester.binding.setSurfaceSize(null);
           });
 
-          await tester.pumpWidget(
+          await pumpReaderWidget(
+            tester,
             AppUiHost(
               store: store,
               home: Builder(
@@ -113,7 +122,7 @@ void main() {
           }
 
           first.complete(_textA);
-          await tester.pumpAndSettle();
+          await pumpReaderAndSettle(tester);
           _expectCurrentComposition(tester, controller, bookId, 0, _textA);
           _expectEntry(tester, classic: classic, visible: classic || enabled);
           if (classic) {
@@ -126,7 +135,7 @@ void main() {
           if (classic || enabled) {
             await _openControls(tester);
             await tester.tap(find.byKey(const ValueKey('reader-ai')));
-            await tester.pumpAndSettle();
+            await pumpReaderAndSettle(tester);
             _expectAiSheet(enabled);
             await _closeAiSheet(tester);
           }
@@ -154,7 +163,7 @@ void main() {
           }
 
           second.complete(_textB);
-          await tester.pumpAndSettle();
+          await pumpReaderAndSettle(tester);
           _expectCurrentComposition(tester, controller, bookId, 1, _textB);
           _expectEntry(tester, classic: classic, visible: classic || enabled);
           if (classic) {
@@ -200,11 +209,11 @@ void _expectEntry(
   if (classic) {
     final row = tester.widget<Row>(
       find.byKey(
-        const ValueKey('reader-classic-action-row'),
+        const ValueKey('reader-classic-shortcuts'),
         skipOffstage: false,
       ),
     );
-    expect(row.children, hasLength(4));
+    expect(row.children, hasLength(3));
     expect(
       find.descendant(
         of: find.byWidget(row.children.last, skipOffstage: false),
@@ -274,7 +283,7 @@ Future<void> _expectDirectoryAndAi(
     final entry = find.byKey(const ValueKey('reader-ai'));
     expect(entry.hitTestable(), findsOneWidget);
     await tester.tap(entry);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     _expectAiSheet(enabled!);
     await _closeAiSheet(tester);
   } else {
@@ -291,7 +300,7 @@ Future<void> _closeAiSheet(WidgetTester tester) async {
   Navigator.of(
     tester.element(find.widgetWithText(SwitchListTile, '本次看原文')),
   ).pop();
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _expectLoadingAiPrompt(WidgetTester tester) async {
@@ -326,7 +335,7 @@ Future<void> _openControls(WidgetTester tester, {bool loading = false}) async {
   if (loading) {
     await _pumpLoading(tester);
   } else {
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
   }
 }
 

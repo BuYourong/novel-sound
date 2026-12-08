@@ -22,6 +22,7 @@ import 'listening_session.dart';
 import 'narration_sentence.dart';
 import 'native_player.dart';
 import 'ios_audio_session.dart';
+import 'reader_style_store.dart';
 import 'reader_chapter_order.dart';
 import 'reader_history.dart';
 import 'library_store.dart';
@@ -203,6 +204,11 @@ class SystemTtsBook {
 
   Future<ChapterContent> load(int index, {BackendRequest? request}) async {
     final chapter = chapters[index];
+    // The reader loads the style store before creating this book. Narration
+    // only reads its edits, including after the reader page has closed.
+    final styles = ReaderStyleStore.instance;
+    final edited = styles.chapterContentEdit(bookId, chapter.itemId);
+    if (edited != null) return ChapterContent.fromCacheText(edited);
     if (chapter.itemId == initialChapterId) return initialContent;
     final loader = textLoader;
     if (localOnly) {

@@ -17,6 +17,7 @@ import '../../services/chapter_text_formatter.dart';
 import '../../services/reader_bookmark_store.dart';
 import '../../services/reader_chapter_order.dart';
 import '../../services/reader_preferences.dart';
+import '../../services/reader_menu_settings.dart';
 import '../../services/text_replacement_engine.dart';
 import '../../services/text_replacement_store.dart';
 import '../shelf/shelf_cover_image.dart';
@@ -36,6 +37,7 @@ class ReaderDirectorySheet extends StatefulWidget {
     this.preset = ReaderThemePreset.light,
     this.embedded = false,
     this.currentProgress = 0,
+    this.menuSettings,
     this.title = '',
     this.author = '',
     this.cover = '',
@@ -60,6 +62,7 @@ class ReaderDirectorySheet extends StatefulWidget {
   final ReaderThemePreset preset;
   final bool embedded;
   final double currentProgress;
+  final ReaderMenuSettings? menuSettings;
   final String title;
   final String author;
   final String cover;
@@ -97,6 +100,10 @@ enum _BookmarkAction { edit, delete, copy }
 
 class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     with SingleTickerProviderStateMixin {
+  String get _catalogStyle =>
+      widget.menuSettings?.text('readCatalogStyle') ?? 'card';
+  bool get _compactSide => _catalogStyle == 'compactSide';
+  bool get _dense => _catalogStyle == 'denseList' || _compactSide;
   final _searchController = TextEditingController();
   final _searchFocus = FocusNode();
   final _chapterScroll = ScrollController();
@@ -265,9 +272,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     // Uniform row height keeps current positioning and fast scrolling exact.
     _rowExtent = math.max(
       48,
-      (scaler.scale(15) * 1.3).ceilToDouble() +
+      (scaler.scale(_dense ? 14 : 15) * 1.3).ceilToDouble() +
           (scaler.scale(12) * 1.3).ceilToDouble() +
-          20,
+          (_dense ? 12 : 20),
     );
     if (oldOffset == null) {
       _positionCurrent();
@@ -704,7 +711,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
           builder: (context, constraints) {
             final compact =
                 constraints.maxHeight < 400 || constraints.maxWidth < 340;
-            final hideIdentity = constraints.maxHeight < 260;
+            final hideIdentity = _compactSide || constraints.maxHeight < 260;
             final hideSummary = constraints.maxHeight < 180;
             return Column(
               children: [
@@ -712,17 +719,19 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                 Expanded(
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
-                      widget.embedded ? 0 : 10,
+                      widget.embedded || _dense ? 0 : 10,
                       8,
-                      widget.embedded ? 0 : 10,
-                      widget.embedded ? 0 : 12,
+                      widget.embedded || _dense ? 0 : 10,
+                      widget.embedded || _dense ? 0 : 12,
                     ),
                     child: DecoratedBox(
                       decoration: BoxDecoration(
                         color: _surface,
-                        borderRadius: BorderRadius.circular(18),
+                        borderRadius: BorderRadius.circular(_dense ? 0 : 18),
                         border: Border.all(
-                          color: _preset.textColor.withValues(alpha: .09),
+                          color: _preset.textColor.withValues(
+                            alpha: _dense ? 0 : .09,
+                          ),
                         ),
                       ),
                       child: Column(
@@ -750,6 +759,9 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
     return widget.embedded
         ? content
         : Scaffold(
+            key: _compactSide
+                ? const ValueKey('reader-directory-compact-side')
+                : null,
             backgroundColor: _preset.backgroundColor,
             body: SafeArea(child: content),
           );
@@ -1159,7 +1171,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
               Container(
                 alignment: Alignment.centerLeft,
                 margin: const EdgeInsets.only(left: 8, right: 22),
-                padding: const EdgeInsets.symmetric(vertical: 8),
+                padding: EdgeInsets.symmetric(vertical: _dense ? 4 : 8),
                 decoration: BoxDecoration(
                   border: Border(
                     bottom: BorderSide(
@@ -1180,7 +1192,7 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 15,
+                              fontSize: _dense ? 14 : 15,
                               height: 1.3,
                               fontWeight: current
                                   ? FontWeight.w600

@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/services.dart';
@@ -8,6 +10,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../services/app_theme.dart';
 import '../../services/audio_floating_routes.dart';
 import '../../services/chapter_text_formatter.dart';
+import '../../services/imported_book_store.dart';
 import '../../services/poster_cache.dart';
 import '../../services/wic_heif_decoder.dart';
 import 'eink_image_provider.dart';
@@ -17,9 +20,28 @@ import 'reader_illustration_diagnostics.dart';
 typedef ReaderImageProviderFactory =
     ImageProvider<Object> Function(ChapterImage image);
 
+class ReaderIllustrationBookScope extends InheritedWidget {
+  const ReaderIllustrationBookScope({
+    super.key,
+    required this.bookId,
+    required super.child,
+  });
+
+  final String bookId;
+
+  static String? bookIdOf(BuildContext context) => context
+      .dependOnInheritedWidgetOfExactType<ReaderIllustrationBookScope>()
+      ?.bookId;
+
+  @override
+  bool updateShouldNotify(ReaderIllustrationBookScope oldWidget) =>
+      oldWidget.bookId != bookId;
+}
+
 class ReaderIllustration extends StatefulWidget {
   final ChapterImage image;
   final ReaderImageProviderFactory? providerFactory;
+  final String? bookId;
 
   /// Overrides the ordinary image cache for isolated tests.
   final PosterCache? cacheManager;
@@ -42,6 +64,7 @@ class ReaderIllustration extends StatefulWidget {
     super.key,
     required this.image,
     this.providerFactory,
+    this.bookId,
     this.cacheManager,
     this.allowFullscreen = true,
     this.allowHeifBridge = true,
@@ -66,6 +89,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   bool _stalled = false;
   bool _frameReady = false;
   Timer? _loadTimer;
+  String? _scopeBookId;
 
   /// Set when the last failure cannot be fixed by downloading again — no HEIF
   /// decoder on this system, bytes the decoder refuses, a closing window or a
@@ -77,6 +101,18 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final bookId = ReaderIllustrationBookScope.bookIdOf(context);
+    if (_scopeBookId != bookId) {
+      final previous = _resourceBookId;
+      _scopeBookId = bookId;
+      if (previous != _resourceBookId && _isEpubResource) {
+        _stalled = false;
+        _permanentFailure = null;
+        _provider = _createProvider();
+        ++_attempt;
+        _restartLoadTimer();
+      }
+    }
     if (!widget.allowFullscreen) {
       AudioFloatingRouteScope.configure(context, hidden: true);
     }
@@ -119,28 +155,47 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
 
   ImageProvider<Object> _createProvider() {
     final base =
-        widget.providerFactory?.call(widget.image) ?? _networkProvider();
+        widget.providerFactory?.call(widget.image) ?? _defaultProvider();
     // 墨水屏：包一层灰度抖动处理，彩色插图不再靠屏幕自己量化。
     if (einkModeNotifier.value) return EinkImageProvider(base);
     return base;
   }
 
-  /// 插图默认走 CachedNetworkImageProvider；只有 Windows 上、上游地址
+  /// 本地 file URI 直接读文件；网络插图默认走 CachedNetworkImageProvider。
+  /// 只有 Windows 上、上游地址
   /// 明确是 .heic/.heif 的插图改走 WIC 桥（Flutter 在 Windows 没有 HEIF
   /// 解码器）。调用方显式关闭 [ReaderIllustration.allowHeifBridge] 时始终
   /// 沿用原路径。
   /// Whether this illustration goes through the WIC bridge.
   ///
-  /// The same predicate [_networkProvider] uses to pick the provider. It cannot
+  /// The same predicate [_defaultProvider] uses to pick the provider. It cannot
   /// be read back off [_provider]: in e-ink mode that field holds the
   /// [EinkImageProvider] wrapper, and a failed HEIF image would then be retried
   /// as an ordinary one.
   bool get _usesHeifBridge =>
       widget.providerFactory == null &&
+      _fileUri == null &&
+      !_isEpubResource &&
       widget.allowHeifBridge &&
       shouldUseHeifBridge(widget.image.url);
 
+  Uri? get _fileUri {
+    final uri = Uri.tryParse(widget.image.url);
+    return uri?.scheme == 'file' ? uri : null;
+  }
+
+  bool get _isEpubResource =>
+      Uri.tryParse(widget.image.url)?.scheme == 'epub-resource';
+
+  String? get _resourceBookId => widget.bookId ?? _scopeBookId;
+
   PosterCache get _ordinaryCache => widget.cacheManager ?? PosterCache.instance;
+
+  bool get _usesOrdinaryCache =>
+      widget.providerFactory == null &&
+      _fileUri == null &&
+      !_isEpubResource &&
+      !_usesHeifBridge;
 
   int get _decodeWidth => widget.maxDecodeWidth ?? 2048;
   int get _decodeHeight => widget.maxDecodeHeight ?? 4096;
@@ -149,8 +204,23 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   String get _ordinaryResizedKey =>
       'resized_w${_decodeWidth}_h${_decodeHeight}_${widget.image.url}';
 
-  ImageProvider<Object> _networkProvider() {
+  ImageProvider<Object> _defaultProvider() {
     final url = widget.image.url;
+    if (_isEpubResource) {
+      return ResizeImage.resizeIfNeeded(
+        _decodeWidth,
+        _decodeHeight,
+        _EpubResourceImageProvider(_resourceBookId, url),
+      );
+    }
+    final fileUri = _fileUri;
+    if (fileUri != null) {
+      return ResizeImage.resizeIfNeeded(
+        _decodeWidth,
+        _decodeHeight,
+        FileImage(File.fromUri(fileUri)),
+      );
+    }
     if (widget.allowHeifBridge && shouldUseHeifBridge(url)) {
       return HeifIllustrationProvider(
         url,
@@ -173,6 +243,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.image.url != widget.image.url ||
         oldWidget.providerFactory != widget.providerFactory ||
+        oldWidget.bookId != widget.bookId ||
         oldWidget.cacheManager != widget.cacheManager ||
         oldWidget.allowHeifBridge != widget.allowHeifBridge ||
         oldWidget.maxDecodeWidth != widget.maxDecodeWidth ||
@@ -207,7 +278,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
         if (_permanentFailure == null && widget.providerFactory == null)
           if (_usesHeifBridge)
             PosterCache.instance.removeFile(url)
-          else ...[
+          else if (_usesOrdinaryCache) ...[
             // The ordinary provider checks the sized entry first, then the
             // original. Both keys belong to the cache passed to the provider.
             _ordinaryCache.removeFile(url),
@@ -234,7 +305,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
   Future<void> _copyDiagnostics({required bool timedOut, Object? error}) async {
     if (_copying || _retrying) return;
     final usesBridge = _usesHeifBridge;
-    final usesOrdinaryCache = widget.providerFactory == null && !usesBridge;
+    final usesOrdinaryCache = _usesOrdinaryCache;
     setState(() => _copying = true);
     var message = '已复制诊断';
     try {
@@ -269,6 +340,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     final navigator = Navigator.of(context);
     final image = widget.image;
     final factory = widget.providerFactory;
+    final bookId = _resourceBookId;
     final cacheManager = widget.cacheManager;
     // 墨水屏：查看器也用白底黑字，黑底在墨水屏上是大块反色残影。
     final eink = einkModeNotifier.value;
@@ -297,6 +369,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
                 child: ReaderIllustration(
                   image: image,
                   providerFactory: factory,
+                  bookId: bookId,
                   cacheManager: cacheManager,
                   allowFullscreen: false,
                   allowHeifBridge: widget.allowHeifBridge,
@@ -404,4 +477,50 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       ),
     ),
   );
+}
+
+class _EpubResourceImageProvider
+    extends ImageProvider<_EpubResourceImageProvider> {
+  const _EpubResourceImageProvider(this.bookId, this.url);
+
+  final String? bookId;
+  final String url;
+
+  @override
+  Future<_EpubResourceImageProvider> obtainKey(
+    ImageConfiguration configuration,
+  ) => Future.value(this);
+
+  @override
+  ImageStreamCompleter loadImage(
+    _EpubResourceImageProvider key,
+    ImageDecoderCallback decode,
+  ) => MultiFrameImageStreamCompleter(
+    codec: _loadCodec(key, decode),
+    scale: 1,
+    debugLabel: key.url,
+  );
+
+  Future<ui.Codec> _loadCodec(
+    _EpubResourceImageProvider key,
+    ImageDecoderCallback decode,
+  ) async {
+    final id = key.bookId;
+    if (id == null) {
+      throw const ReaderImageFailure('缺少EPUB书籍资源上下文', retryable: false);
+    }
+    final file = await ImportedBookStore.instance.epubResourceFile(id, key.url);
+    return decode(
+      await ui.ImmutableBuffer.fromUint8List(await file.readAsBytes()),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is _EpubResourceImageProvider &&
+      other.bookId == bookId &&
+      other.url == url;
+
+  @override
+  int get hashCode => Object.hash(bookId, url);
 }

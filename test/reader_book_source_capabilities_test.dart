@@ -91,7 +91,7 @@ void main() {
         expect(directory.cachedIds, {'chapter-1'});
         expect(detailLoads, 0);
         await tester.tap(find.byTooltip('返回'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         await _openMore(tester);
         final metadata = tester.widget<FutureBuilder<BookDetail>>(
           find.ancestor(
@@ -119,8 +119,8 @@ void main() {
         expect(_key('classic-reader-full-search'), findsOneWidget);
         expect(detailLoads, 0);
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpAndSettle();
+        await pumpReaderWidget(tester, const SizedBox());
+        await pumpReaderAndSettle(tester);
       },
     );
   }
@@ -150,15 +150,15 @@ void main() {
         isNull,
       );
       await tester.tap(_key('classic-reader-details'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final detailPage = tester.widget<ShuqiDetailPage>(
         find.byType(ShuqiDetailPage),
       );
       expect(detailPage.bookId, book.id);
       expect(detailPage.bookId, isNot(startsWith('shuqi:')));
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, const SizedBox());
+      await pumpReaderAndSettle(tester);
     },
   );
 
@@ -194,8 +194,8 @@ void main() {
       }
       expect(_key('classic-reader-details'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, const SizedBox());
+      await pumpReaderAndSettle(tester);
     },
   );
 }
@@ -236,7 +236,8 @@ Future<void> _pumpReader(
   final style = AppThemeStyleStore();
   addTearDown(style.dispose);
   await style.select(AppThemeStyle.classic);
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     AppUiHost(
       store: style,
       home: ReaderPage(
@@ -254,20 +255,20 @@ Future<void> _pumpReader(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _openControls(WidgetTester tester) async {
   if (_key('reader-classic-toolbar').evaluate().isEmpty) {
     await tester.tapAt(tester.getRect(_key('reader-page-surface')).center);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
   }
 }
 
 Future<void> _openDirectory(WidgetTester tester) async {
   await _openControls(tester);
   await tester.tap(_key('reader-catalogue-entry'));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   expect(find.byType(ReaderDirectorySheet), findsOneWidget);
   expect(
     tester
@@ -280,7 +281,7 @@ Future<void> _openDirectory(WidgetTester tester) async {
 Future<void> _openMore(WidgetTester tester) async {
   await _openControls(tester);
   await tester.tap(_key('reader-classic-more'));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   expect(find.byType(ReaderClassicMoreSheet), findsOneWidget);
 }
 
