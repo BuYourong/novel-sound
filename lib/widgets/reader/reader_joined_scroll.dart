@@ -103,6 +103,7 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
   final _chapters = <int, JoinedReaderChapter>{};
   final _pending = <int>{};
   final _errors = <int>{};
+  final _heights = Expando<double>();
   int _generation = 0;
   bool _adjusting = false;
   bool _scheduled = false;
@@ -118,11 +119,34 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
   bool get nextChapterLoadFailed =>
       _chapters.isNotEmpty && _errors.contains(_indices.last + 1);
 
-  double _height(JoinedReaderChapter chapter) =>
-      chapter.layout.contentHeight +
-      chapter.layout.spec.paddingTop +
-      chapter.layout.spec.paddingBottom +
-      _endHeight(chapter);
+  List<({int index, ReaderContentBlock? block, double height})> _rows(
+    int index,
+    JoinedReaderChapter chapter,
+  ) {
+    final layout = chapter.layout;
+    final spec = layout.spec;
+    return [
+      (index: index, block: null, height: spec.verticalPadding),
+      for (final block in layout.blocks)
+        (
+          index: index,
+          block: block,
+          height: block.lines.isEmpty
+              ? 0
+              : block.height + spec.spacingAfter(block),
+        ),
+      (
+        index: index,
+        block: null,
+        height: spec.verticalPadding + _endHeight(chapter),
+      ),
+    ];
+  }
+
+  double _height(JoinedReaderChapter chapter) => _heights[chapter] ??= _rows(
+    0,
+    chapter,
+  ).fold<double>(0, (sum, row) => sum + row.height);
 
   double _endHeight(JoinedReaderChapter chapter) =>
       ReaderJoinedChapterEnd.height(
@@ -509,26 +533,9 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
   Widget build(BuildContext context) {
     final indices = _indices;
     final spec = widget.chapter.layout.spec;
-    final rows = <({int index, ReaderContentBlock? block, double height})>[];
-    // The upper boundary occupies zero scroll space unless it needs an action.
-    for (final index in indices) {
-      final layout = _chapters[index]!.layout;
-      rows.add((index: index, block: null, height: spec.verticalPadding));
-      for (final block in layout.blocks) {
-        rows.add((
-          index: index,
-          block: block,
-          height: block.lines.isEmpty
-              ? 0
-              : block.height + spec.spacingAfter(block),
-        ));
-      }
-      rows.add((
-        index: index,
-        block: null,
-        height: spec.verticalPadding + _endHeight(_chapters[index]!),
-      ));
-    }
+    final chapters = {
+      for (final index in indices) index: _rows(index, _chapters[index]!),
+    };
     return NotificationListener<ScrollStartNotification>(
       onNotification: (notification) {
         if (notification.depth == 0 && notification.dragDetails != null) {
@@ -548,22 +555,27 @@ class ReaderJoinedScrollState extends State<ReaderJoinedScroll> {
                   padding: EdgeInsets.symmetric(
                     horizontal: spec.horizontalPadding,
                   ),
-                  sliver: SliverVariedExtentList(
-                    itemExtentBuilder: (i, _) =>
-                        i < rows.length ? rows[i].height : _dividerHeight,
-                    delegate: _MeasuredChapterDelegate(
-                      (context, i) {
-                        if (i == rows.length) {
-                          return _boundary(indices.last + 1);
-                        }
-                        return _buildRow(rows[i], spec);
-                      },
-                      childCount: rows.length + 1,
-                      extent: rows.fold<double>(
-                        _dividerHeight,
-                        (sum, row) => sum + row.height,
+                  // Keep row offsets chapter-local. Prepending must not change
+                  // the floating-point additions used to paint existing rows.
+                  sliver: SliverMainAxisGroup(
+                    slivers: [
+                      for (final entry in chapters.entries)
+                        SliverVariedExtentList(
+                          key: ValueKey(entry.key),
+                          itemExtentBuilder: (i, _) => entry.value[i].height,
+                          delegate: _MeasuredChapterDelegate(
+                            (context, i) => _buildRow(entry.value[i], spec),
+                            childCount: entry.value.length,
+                            extent: _height(_chapters[entry.key]!),
+                          ),
+                        ),
+                      SliverToBoxAdapter(
+                        child: SizedBox(
+                          height: _dividerHeight,
+                          child: _boundary(indices.last + 1),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ),
               ),
