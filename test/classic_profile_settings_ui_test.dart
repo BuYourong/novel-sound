@@ -65,7 +65,7 @@ void main() {
       '核心库',
       '关于',
     ]);
-    expect(rows.every((row) => row.subtitle == null), isTrue);
+    expect(rows.every((row) => row.subtitle == row.category.subtitle), isTrue);
     IconData categoryIcon(String title) => tester
         .widget<Icon>(
           find
