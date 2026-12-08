@@ -2,7 +2,7 @@ name: Linux Arch draft build
 on:
   workflow_dispatch:
   pull_request:
-    paths:
+    paths: &linux_paths
       - 'lib/**'
       - 'test/**'
       - 'prebuilt/core/**'
@@ -15,12 +15,13 @@ on:
       - 'packaging/arch/**'
       - 'LINUX.md'
       - '.github/workflows/linux.yml'
-      - '.github/workflows/release.yml'
   push:
     branches: [master]
-    # Preview needs a Linux run for every candidate master commit. Version tags
-    # supply the matching artifacts for a manually dispatched formal release.
+    # Tag pushes bypass paths filtering and supply matching artifacts for a
+    # manually dispatched formal release. Preview release resolves each
+    # platform's latest green master build with explicit commit provenance.
     tags: ['v*']
+    paths: *linux_paths
 permissions:
   contents: read
 concurrency:
@@ -101,6 +102,7 @@ jobs:
         with:
           include-hidden-files: true
           name: fqapp-arch-x86_64-draft-${{ github.sha }}
+          retention-days: 14
           path: |
             /tmp/arch-package/*.pkg.tar.zst
             /tmp/arch-package/PKGBUILD
@@ -118,6 +120,7 @@ jobs:
         if: failure()
         with:
           name: linux-failure-evidence-${{ github.sha }}
+          retention-days: 7
           path: |
             build/validation/linux/**
             /tmp/arch-package/elf-report.txt
