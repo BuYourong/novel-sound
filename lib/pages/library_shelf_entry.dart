@@ -86,9 +86,14 @@ class _ShelfEntry implements ShelfProjectable {
       badge: '',
       ep: history['ep']?.toString() ?? '',
       kind: history['kind']?.toString() ?? 'book',
+      videoType: history['videoType']?.toString(),
       source: historySource(history),
       seriesId: history['seriesId']?.toString(),
       episodeId: history['episodeId']?.toString(),
+      categories: history['categories'] is List
+          ? [for (final value in history['categories'] as List) '$value']
+          : const [],
+      aiGenerated: history['aiGenerated'] == true,
     );
     return _ShelfEntry(
       item: item,

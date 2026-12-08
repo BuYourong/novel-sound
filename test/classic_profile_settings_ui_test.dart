@@ -286,6 +286,7 @@ void main() {
         expect(find.byType(ClassicMineEntries), findsOneWidget);
         expect(find.byType(ClassicMinePrimaryTools), findsOneWidget);
         expect(find.text('离线缓存'), findsOneWidget);
+        expect(find.text('账号管理'), findsOneWidget);
         expect(find.text('备份与导入'), findsOneWidget);
         expect(find.text('关于'), findsOneWidget);
         expect(

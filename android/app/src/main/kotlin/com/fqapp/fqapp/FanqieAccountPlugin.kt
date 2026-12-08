@@ -43,6 +43,7 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
     private var webView: WebView? = null
     private var pending: MethodChannel.Result? = null
     private var clearing = false
+    private var config: ProviderConfig = ProviderConfig.FANQIE
     private val handler = Handler(Looper.getMainLooper())
     private var viewportPoll: Runnable? = null
 
@@ -60,31 +61,58 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
     }
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
+        if (call.method !in setOf("login", "cancelLogin", "clearSession")) {
+            result.notImplemented()
+            return
+        }
+        val provider = ProviderConfig.from(call.argument<String>("provider"))
+        if (provider == null) {
+            result.error("UNSUPPORTED_PROVIDER", "不支持的账号类型", null)
+            return
+        }
         when (call.method) {
-            "login" -> showLogin(result, call.argument<Boolean>("dark"), call.argument<Boolean>("eink") == true)
+            "login" -> showLogin(result, provider, call.argument<Boolean>("dark"), call.argument<Boolean>("eink") == true)
             "cancelLogin" -> { finish(null); result.success(null) }
-            "clearSession" -> {
-                if (pending != null || clearing) {
-                    result.error("LOGIN_BUSY", "登录窗口正在处理", null)
-                    return
-                }
-                clearing = true
-                CookieManager.getInstance().removeAllCookies {
-                    CookieManager.getInstance().flush()
-                    WebStorage.getInstance().deleteAllData()
-                    clearing = false
-                    result.success(null)
-                }
-            }
-            else -> result.notImplemented()
+            "clearSession" -> clearSession(result, provider)
         }
     }
 
+    private fun clearSession(result: MethodChannel.Result, provider: ProviderConfig) {
+        if (pending != null || clearing) {
+            result.error("LOGIN_BUSY", "登录窗口正在处理", null)
+            return
+        }
+        clearing = true
+        val cookieManager = CookieManager.getInstance()
+        // 只过期当前产品站点的会话条目；不调用 removeAllCookies，也不清理
+        // 共享 SSO 域，避免退出红果时误删仍在使用的番茄 WebView 会话。
+        for (url in provider.cookieUrls) {
+            val host = Uri.parse(url).host.orEmpty()
+            for (name in sessionCookieNames) {
+                for (domain in listOf(host, ".$host")) {
+                    cookieManager.setCookie(
+                        url,
+                        "$name=; Max-Age=0; Path=/; Domain=$domain; Secure; HttpOnly",
+                    )
+                }
+            }
+        }
+        cookieManager.flush()
+        clearing = false
+        result.success(null)
+    }
+
     @SuppressLint("SetJavaScriptEnabled")
-    private fun showLogin(result: MethodChannel.Result, preferredDark: Boolean?, eink: Boolean) {
+    private fun showLogin(
+        result: MethodChannel.Result,
+        provider: ProviderConfig,
+        preferredDark: Boolean?,
+        eink: Boolean,
+    ) {
         val activity = binding?.activity
         if (activity == null) { result.error("NO_ACTIVITY", "应用窗口不可用", null); return }
         if (pending != null || clearing) { result.error("LOGIN_BUSY", "登录窗口正在处理", null); return }
+        config = provider
         pending = result
         fun dp(value: Int) = (value * activity.resources.displayMetrics.density).toInt()
         val systemDark = activity.resources.configuration.uiMode and
@@ -110,14 +138,17 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
             setOnClickListener { action() }
         }
         toolbar.addView(textButton("返回") { finish(null) })
+        if (provider == ProviderConfig.HONGGUO) {
+            toolbar.addView(textButton("登录") { openHongguoLogin() })
+        }
         toolbar.addView(TextView(activity).apply {
-            text = "番茄官方登录"; textSize = 17f; setTextColor(ink)
+            text = provider.title; textSize = 17f; setTextColor(ink)
             setTypeface(typeface, Typeface.BOLD); gravity = Gravity.CENTER
         }, LinearLayout.LayoutParams(0, dp(48), 1f))
         toolbar.addView(textButton("适应全页") { fitViewport(force = true) })
         layout.addView(toolbar)
         val hint = TextView(activity).apply {
-            text = if (sessionCookie() != null) "已保留上次登录，可直接读取书架。验证时会自动缩放。"
+            text = if (sessionCookie() != null) "已保留上次登录，可直接完成登录。验证时会自动缩放。"
                 else "登录状态会在本机保留。验证时自动缩放，也可双指放大。"
             setTextColor(muted); textSize = 12f
             setPadding(dp(16), dp(4), dp(16), dp(12))
@@ -138,6 +169,10 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
             settings.allowFileAccess = false
             settings.allowContentAccess = false
             settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (provider == ProviderConfig.HONGGUO) {
+                // 红果官网移动端只展示下载引导，桌面布局才提供账号登录入口。
+                settings.userAgentString = DESKTOP_USER_AGENT
+            }
             settings.cacheMode = WebSettings.LOAD_DEFAULT
             settings.setSupportMultipleWindows(false)
             webViewClient = object : WebViewClient() {
@@ -170,7 +205,7 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
             setPadding(dp(16), dp(8), dp(16), dp(12))
         }
         footer.addView(Button(activity).apply {
-            text = "完成登录，读取书架"; isAllCaps = false; textSize = 15f
+            text = provider.confirmLabel; isAllCaps = false; textSize = 15f
             setTextColor(Color.WHITE); minimumHeight = dp(50)
             background = GradientDrawable().apply { setColor(accent); cornerRadius = dp(14).toFloat() }
             setOnClickListener {
@@ -192,7 +227,32 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
             window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
             window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
         }
-        browser.loadUrl("https://fanqienovel.com/main/writer/login")
+        browser.loadUrl(provider.loginUrl)
+    }
+
+    private fun openHongguoLogin() {
+        val browser = webView ?: return
+        browser.evaluateJavascript(
+            """
+            (() => {
+              const state = window.__fqHongguoLayout;
+              if (state) {
+                state.closed = false;
+                state.attempts = 0;
+                state.openedAt = 0;
+              }
+              const button = [...document.querySelectorAll('button')]
+                .find(el => el.innerText.trim() === '登录');
+              if (button) {
+                button.click();
+                return 'clicked';
+              }
+              location.href = 'https://hongguoduanju.com/';
+              return 'reload';
+            })()
+            """.trimIndent(),
+            null,
+        )
     }
 
     private fun startViewportPolling() {
@@ -208,22 +268,36 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
         handler.post(poll)
     }
 
-    private fun fitViewport(force: Boolean) {
+    private fun fitViewport(force: Boolean, retryReset: Boolean = true) {
         val browser = webView ?: return
         if (!allowed(Uri.parse(browser.url ?: return))) return
         // Only layout metrics cross this boundary. Never access iframe contents,
         // input values, session storage, cookies or verification responses.
-        browser.evaluateJavascript(VIEWPORT_SCRIPT) { raw ->
+        val preparation = if (config == ProviderConfig.HONGGUO) HONGGUO_LAYOUT_SCRIPT else ""
+        browser.evaluateJavascript(
+            "$preparation;\nwindow.__fqForceFit = $force;\n$VIEWPORT_SCRIPT",
+        ) { raw ->
             if (webView !== browser || pending == null) return@evaluateJavascript
             val metrics = runCatching { JSONObject(raw) }.getOrNull() ?: return@evaluateJavascript
-            if (!force && (!metrics.optBoolean("fit") || metrics.optBoolean("editing"))) return@evaluateJavascript
+            val verification = metrics.optBoolean("verification")
+            if (!force && !metrics.optBoolean("fit")) {
+                return@evaluateJavascript
+            }
             if (metrics.optBoolean("verification")) {
                 (browser.context.getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as? InputMethodManager)
                     ?.hideSoftInputFromWindow(browser.windowToken, 0)
             }
             val factor = metrics.optDouble("factor", 1.0).toFloat()
-            if (factor.isFinite() && factor < .98f) browser.zoomBy(factor.coerceIn(.1f, 1f))
-            if (force && !metrics.optBoolean("verification")) browser.scrollTo(0, 0)
+            if (force && retryReset && metrics.optBoolean("editing")) {
+                browser.postDelayed({
+                    if (webView === browser && pending != null) {
+                        fitViewport(force = true, retryReset = false)
+                    }
+                }, 350)
+            } else if (factor.isFinite() && factor < .98f) {
+                browser.zoomBy(factor.coerceIn(.1f, 1f))
+            }
+            if (force) browser.scrollTo(0, 0)
         }
     }
 
@@ -246,12 +320,15 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
     }
 
     private fun sessionCookie(): String? {
-        val cookie = CookieManager.getInstance().getCookie(OFFICIAL_HOME).orEmpty()
+        val cookieManager = CookieManager.getInstance()
+        val cookie = config.cookieUrls.mapNotNull { url ->
+            cookieManager.getCookie(url)?.takeIf { it.isNotBlank() }
+        }.distinct().joinToString("; ")
         if (cookie.length > 12 * 1024) return null
         return cookie.takeIf {
             cookie.split(';').any { part ->
                 val pair = part.trim().split('=', limit = 2)
-                pair.size == 2 && pair[0] in setOf("sessionid", "sessionid_ss", "sid_tt") && pair[1].isNotEmpty()
+                pair.size == 2 && pair[0] in sessionCookieNames && pair[1].isNotEmpty()
             }
         }
     }
@@ -259,13 +336,54 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
     private fun allowed(uri: Uri): Boolean {
         val host = uri.host.orEmpty().lowercase()
         return uri.scheme == "https" && uri.userInfo == null &&
-            listOf("fanqienovel.com", "snssdk.com", "bytedance.com", "zijieapi.com").any {
-                host == it || host.endsWith(".$it")
-            }
+            config.allowedHosts.any { host == it || host.endsWith(".$it") }
     }
 
     companion object {
-        private const val OFFICIAL_HOME = "https://fanqienovel.com/"
+        private val sessionCookieNames = setOf("sessionid", "sessionid_ss", "sid_tt")
+        private const val DESKTOP_USER_AGENT =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+                "(KHTML, like Gecko) Chrome/142.0.0.0 Safari/537.36"
+        private val HONGGUO_LAYOUT_SCRIPT = """
+            (() => {
+              if (location.hostname !== 'hongguoduanju.com' &&
+                  !location.hostname.endsWith('.hongguoduanju.com')) return '{}';
+              if (!window.__fqHongguoLayout) {
+                window.__fqHongguoLayout = {openedAt: 0, attempts: 0};
+                document.addEventListener('click', event => {
+                  const path = event.composedPath ? event.composedPath() : [event.target];
+                  if (path.some(el => el instanceof Element &&
+                      el.matches('.pc-login-close-I1zYTU,[class*="pc-login-close-"]'))) {
+                    window.__fqHongguoLayout.closed = true;
+                  }
+                }, true);
+              }
+              const state = window.__fqHongguoLayout;
+              if (!state.viewportPrepared) {
+                let meta = document.querySelector('meta[name="viewport"]');
+                if (!meta) {
+                  meta = document.createElement('meta');
+                  meta.name = 'viewport';
+                  document.head.appendChild(meta);
+                }
+                meta.content = 'width=1280, initial-scale=0.29, minimum-scale=0.2, maximum-scale=3';
+                state.viewportPrepared = true;
+              }
+              const dialog = document.querySelector('.web-login-container');
+              if (!dialog) {
+                const button = [...document.querySelectorAll('button')]
+                  .find(el => el.innerText.trim() === '登录');
+                const now = Date.now();
+                if (button && !state.closed && state.attempts < 3 &&
+                    now - state.openedAt > 2500) {
+                  state.openedAt = now;
+                  state.attempts++;
+                  button.click();
+                }
+              }
+              return {};
+            })()
+        """.trimIndent()
         private val VIEWPORT_SCRIPT = """
             (() => {
               if (!window.__fqViewport) {
@@ -287,25 +405,83 @@ class FanqieAccountPlugin : FlutterPlugin, ActivityAware, MethodChannel.MethodCa
                 }, true);
               }
               const state = window.__fqViewport;
+              if (window.__fqForceFit && document.activeElement && document.activeElement.blur) {
+                document.activeElement.blur();
+              }
               const candidates = [...document.querySelectorAll(
                 '[id*="captcha"],[class*="captcha"],iframe[src*="captcha"],iframe[src*="verify"],[id*="verify-bar"]')];
+              const captchaContainer = document.getElementById('captcha_container');
+              const captchaVisible = captchaContainer &&
+                getComputedStyle(captchaContainer).display !== 'none' &&
+                captchaContainer.getBoundingClientRect().height > 100;
               const rects = candidates.map(el => el.getBoundingClientRect())
-                .filter(r => r.width > 100 && r.height > 80 && r.bottom > 0 && r.right > 0);
-              const width = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0,
-                ...rects.map(r => r.right + Math.max(0, -r.left)));
-              const height = rects.length ? Math.max(...rects.map(r => r.height)) : 0;
+                .filter(r => r.width > 100 && r.height > 80 && (captchaVisible || r.bottom > 0) && (captchaVisible || r.right > 0));
+              const pageWidth = Math.max(document.documentElement.scrollWidth, document.body ? document.body.scrollWidth : 0);
+              const width = captchaVisible
+                ? Math.max(...rects.map(r => r.width), 320)
+                : Math.max(pageWidth, ...rects.map(r => r.right + Math.max(0, -r.left)));
+              const height = captchaVisible
+                ? Math.max(...rects.map(r => r.height), 300)
+                : rects.length ? Math.max(...rects.map(r => r.height)) : 0;
               const viewport = window.visualViewport;
               const vw = viewport ? viewport.width : window.innerWidth;
               const vh = viewport ? viewport.height : window.innerHeight;
               const active = document.activeElement;
               const editing = active instanceof Element &&
                 (active.matches('input,textarea') || active.isContentEditable);
-              // Layout changes and captcha visibility never initiate a fit.
-              const fit = state.sent !== state.seen && !editing;
-              state.seen = state.sent;
-              return {fit, editing, verification: rects.length > 0 || fit,
+              // 每次验证码出现只自动适配一次，之后保留用户的双指缩放。
+              const captchaNeedsFit = captchaVisible && !state.captchaHandled;
+              const fit = !editing && (captchaNeedsFit || state.sent !== state.seen);
+              if (!captchaVisible) {
+                state.captchaHandled = false;
+              } else if (!editing) {
+                state.captchaHandled = true;
+              }
+              if (!editing) state.seen = state.sent;
+              return {fit, editing, verification: captchaVisible || rects.length > 0 || fit,
                 factor: Math.min(1, vw / (width + 16), height > 0 ? vh / (height + 24) : 1)};
             })()
         """.trimIndent()
+    }
+}
+
+/** 登录页、Cookie 作用域和可跳转域名均由官方站点配置固定，不接受调用方 URL。 */
+private enum class ProviderConfig(
+    val title: String,
+    val confirmLabel: String,
+    val loginUrl: String,
+    val cookieUrls: List<String>,
+    val allowedHosts: List<String>,
+) {
+    FANQIE(
+        title = "番茄官方登录",
+        confirmLabel = "完成登录，读取书架",
+        loginUrl = "https://fanqienovel.com/main/writer/login",
+        cookieUrls = listOf("https://fanqienovel.com/"),
+        allowedHosts = listOf("fanqienovel.com", "snssdk.com", "bytedance.com", "zijieapi.com"),
+    ),
+    HONGGUO(
+        title = "红果官方登录",
+        confirmLabel = "完成登录，保存会话",
+        loginUrl = "https://hongguoduanju.com/",
+        cookieUrls = listOf(
+            "https://hongguoduanju.com/",
+            "https://www.hongguoduanju.com/",
+        ),
+        allowedHosts = listOf(
+            "hongguoduanju.com",
+            "snssdk.com",
+            "bytedance.com",
+            "zijieapi.com",
+            "douyin.com",
+        ),
+    );
+
+    companion object {
+        fun from(value: String?): ProviderConfig? = when (value ?: "fanqie") {
+            "fanqie" -> FANQIE
+            "hongguo" -> HONGGUO
+            else -> null
+        }
     }
 }

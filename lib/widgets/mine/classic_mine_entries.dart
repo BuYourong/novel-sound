@@ -7,6 +7,7 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 import '../../pages/about_page.dart';
 import '../../pages/cached_books_page.dart';
 import '../../pages/cached_dramas_page.dart';
+import '../../pages/fanqie_history_import_page.dart';
 import '../../pages/library_backup_page.dart';
 import '../home/home_design.dart';
 import '../home/home_shelf.dart';
@@ -45,6 +46,18 @@ class ClassicMinePrimaryTools extends StatelessWidget {
             Container(width: 0.8, height: 24, color: palette.line),
             Expanded(
               child: _PrimaryTool(
+                key: const ValueKey('classic-mine-accounts'),
+                icon: LucideIcons.users_round,
+                label: '账号管理',
+                onTap: () => _push(
+                  context,
+                  const FanqieHistoryImportPage(accountOnly: true),
+                ),
+              ),
+            ),
+            Container(width: 0.8, height: 24, color: palette.line),
+            Expanded(
+              child: _PrimaryTool(
                 icon: LucideIcons.archive_restore,
                 label: '备份与导入',
                 onTap: () => _push(context, const LibraryBackupPage()),
@@ -64,6 +77,7 @@ class _PrimaryTool extends StatelessWidget {
   final VoidCallback onTap;
 
   const _PrimaryTool({
+    super.key,
     required this.icon,
     required this.label,
     required this.onTap,
@@ -125,6 +139,15 @@ class ClassicMineEntries extends StatelessWidget {
               icon: LucideIcons.hard_drive_download,
               label: '离线缓存',
               onTap: () => _showCacheChoices(context),
+            ),
+            ClassicMineEntryRow(
+              key: const ValueKey('classic-mine-account-row'),
+              icon: LucideIcons.users_round,
+              label: '账号管理',
+              onTap: () => _push(
+                context,
+                const FanqieHistoryImportPage(accountOnly: true),
+              ),
             ),
             ClassicMineEntryRow(
               icon: LucideIcons.archive_restore,

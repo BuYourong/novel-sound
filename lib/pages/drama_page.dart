@@ -4666,10 +4666,8 @@ class _InlineVideoError extends StatelessWidget {
 /// 形态）。Neither may keep the inline player alive. 最近 reads this app's
 /// player history; 收藏 reads existing local shelf records.
 ///
-/// 官方截图第二十三轮 + 反编译对齐：最近 tab 顶部有「全部/短剧/漫剧/其他视频」
-/// 筛选 chips（选中橙字浅橙底加粗），卡片封面带「漫剧」左上角标与居中 ▶，
-/// 14sp 粗体两行标题，下方灰字「已看到第N集」（本仓库取自播放历史的
-/// episode 索引）。「其他视频」无数据源（本地历史只记 短剧/漫剧，恒为空）；
+/// 最近与收藏共用「全部/真人剧/漫剧/其他」筛选 chips，卡片封面可带
+/// 「漫剧」左上角标与居中 ▶，14sp 粗体两行标题，下方显示观看进度或集数。
 /// 「N播放」渐变角标、「已下架」、Album/PUGC 专属行没有数据源，不做。
 /// 漫剧瀑布格的浅色提示（加载/空态）。
 class _GridMessage extends StatelessWidget {
@@ -5143,7 +5141,7 @@ class _LocalList extends StatefulWidget {
 }
 
 class _LocalListState extends State<_LocalList> {
-  /// null = 全部；'video' / 'manju' = 官方 chips 的筛选（仅最近 tab 有）。
+  /// null = 全部；其余取值见 [VideoTypes]，只用于展示分类筛选。
   ///
   /// 官方编辑态（`LatestShortVideoFragmentImpl`）：长按卡片进编辑并选中该卡
   /// （`o.r3` → `X5(true, view)` → `m3(position)`），全选/取消全选（`Ke`/`bf`），
@@ -5152,7 +5150,7 @@ class _LocalListState extends State<_LocalList> {
   bool _editing = false;
   final Set<String> _selected = <String>{};
 
-  /// 官方 `f.u()` 的取值：0=全部、1=短剧(genreFilter==1)、2=漫剧、3=其他视频。
+  /// 当前视频主分类；播放路由仍使用 MediaItem.kind。
   String? _filter;
 
   @override
@@ -5172,29 +5170,17 @@ class _LocalListState extends State<_LocalList> {
     widget.onEditingChanged?.call(value);
   }
 
-  /// 官方 `Ee()`（编辑头标题）在 DynamicComicContentTypeCompatConfig（线上开）
-  /// 下的取值：全部→视频、短剧、漫剧、其他视频。
-  String get _filterTitle => switch (_filter) {
-    'other' => '其他视频',
-    'manju' => '漫剧',
-    'video' => '短剧',
-    _ => '视频',
-  };
+  /// 最近编辑态在“全部”下沿用官方「视频」标题。
+  String get _filterTitle =>
+      _filter == null ? '视频' : VideoTypes.labels[_filter] ?? '视频';
 
-  /// 收藏频道官方 `ye()`：全部→「全部」（与最近不同，最近是「视频」）。
-  String get _shelfFilterTitle => switch (_filter) {
-    'manju' => '漫剧',
-    'video' => '短剧',
-    'other' => '视频',
-    _ => '全部',
-  };
+  /// 收藏频道全部标题为「全部」，具体分类与筛选 chip 一致。
+  String get _shelfFilterTitle =>
+      _filter == null ? '全部' : VideoTypes.labels[_filter] ?? '全部';
 
-  /// 官方 `De()`/`xe()`（已选择后缀）：漫剧/短剧，其余一律「视频」。
-  String get _selectionSuffix => switch (_filter) {
-    'manju' => '漫剧',
-    'video' => '短剧',
-    _ => '视频',
-  };
+  /// 已选择数量后缀使用当前分类；全部时统一称视频。
+  String get _selectionSuffix =>
+      _filter == null ? '视频' : VideoTypes.labels[_filter] ?? '视频';
 
   @override
   Widget build(BuildContext context) {
@@ -5206,14 +5192,10 @@ class _LocalListState extends State<_LocalList> {
         builder: (context, _, _) {
           final entries = fromShelf ? null : _historyEntries();
           final items = fromShelf ? _shelfItems() : _itemsOf(entries!);
-          // 官方筛选行（最近 = chips `daj.xml`，收藏 = GenreScrollTabLayout，
-          // 选中态视觉同源）：全部/短剧/漫剧/其他视频。「其他视频」= 影视综
-          // 等视频历史；本地只记 短剧/漫剧，因此恒为空（对应官方空态）。
-          final filtered = switch (_filter) {
-            null => items,
-            'other' => const <MediaItem>[],
-            _ => items.where((item) => item.kind == _filter).toList(),
-          };
+          // 最近与收藏共用同一套五分类，未知类型统一留在“其他”。
+          final filtered = items
+              .where((item) => matchesVideoType(item, _filter))
+              .toList();
           final editingList = _editing && filtered.isNotEmpty;
           final empty = _HistoryEmpty(
             key: Key('drama_${widget.channel.label}_empty'),
@@ -5264,9 +5246,10 @@ class _LocalListState extends State<_LocalList> {
                       item: item,
                       editing: editingList,
                       selected: _selected.contains(_keyOf(item)),
-                      // 官方 `v3()`/m0 角标条件同构：漫剧角标只在非漫剧
-                      // 筛选下出现。
-                      tagText: item.kind == 'manju' && _filter != 'manju'
+                      // 角标按统一展示分类判断，只在非漫剧筛选下出现。
+                      tagText:
+                          effectiveVideoType(item) == VideoTypes.motionComic &&
+                              _filter != VideoTypes.motionComic
                           ? '漫剧'
                           : null,
                       subtitle: fromShelf
@@ -5302,8 +5285,8 @@ class _LocalListState extends State<_LocalList> {
               if (editingList)
                 _editHeader(filtered)
               else
-                // 筛选行是常驻控件：切到没有记录的那一类（「其他视频」恒为空，
-                // 短剧/漫剧也可能还没有）时它必须留着，否则用户回不到「全部」。
+                // 筛选行是常驻控件：切到暂无记录的分类时也必须保留，
+                // 否则用户无法切回“全部”。
                 _normalHeader(filtered),
               Expanded(child: body),
               if (editingList) _bottomBar(filtered),
@@ -5352,12 +5335,10 @@ class _LocalListState extends State<_LocalList> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _filterChip(null, '全部'),
-                  const SizedBox(width: 6),
-                  _filterChip('video', '短剧'),
-                  const SizedBox(width: 6),
-                  _filterChip('manju', '漫剧'),
-                  const SizedBox(width: 6),
-                  _filterChip('other', '其他视频'),
+                  for (final entry in VideoTypes.labels.entries) ...[
+                    const SizedBox(width: 6),
+                    _filterChip(entry.key, entry.value),
+                  ],
                 ],
               ),
             ),
@@ -5489,7 +5470,7 @@ class _LocalListState extends State<_LocalList> {
               if (!fromShelfEdit) ...[
                 _barAction(
                   key: const Key('drama_recent_follow'),
-                  label: _filter == 'manju' ? '追漫' : '追剧',
+                  label: _filter == VideoTypes.motionComic ? '追漫' : '追剧',
                   color: palette.ink,
                   enabled: enabled,
                   onTap: enabled
@@ -5560,7 +5541,9 @@ class _LocalListState extends State<_LocalList> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(_filter == 'manju' ? '追漫后可在书架找到该漫剧' : '追剧后可在书架找到该短剧'),
+        content: Text(
+          _filter == VideoTypes.motionComic ? '追漫后可在书架找到该漫剧' : '追剧后可在书架找到该短剧',
+        ),
       ),
     );
     Timer(const Duration(milliseconds: 300), () {
@@ -5683,6 +5666,10 @@ class _LocalListState extends State<_LocalList> {
         badge: '',
         ep: entry['ep']?.toString() ?? '',
         kind: entry['kind']?.toString() ?? 'video',
+        videoType: entry['videoType']?.toString(),
+        categories: entry['categories'] is List
+            ? [for (final value in entry['categories'] as List) '$value']
+            : const [],
         seriesId: entry['seriesId']?.toString(),
         episodeId: entry['episodeId']?.toString(),
       ),

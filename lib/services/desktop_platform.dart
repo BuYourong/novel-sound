@@ -504,6 +504,12 @@ class DesktopPlatform with WindowListener {
       case 'fqapp/system_tts':
         return _speech(method, args);
       case 'fqapp/fanqie_account':
+        if (args['provider'] == 'hongguo') {
+          throw PlatformException(
+            code: 'UNSUPPORTED_PROVIDER',
+            message: '红果账号目前仅支持 Android',
+          );
+        }
         if (isMacOSDesktop &&
             const {'login', 'cancelLogin', 'clearSession'}.contains(method)) {
           return const MethodChannel('fqapp/macos').invokeMethod(method);

@@ -38,12 +38,20 @@ git archive $UpstreamCoreCommit rust/src/dispatch.rs rust/src/endpoints/mod.rs r
 if ($LASTEXITCODE -ne 0) { throw '恢复核心补丁基线失败' }
 foreach ($generated in @(
     'rust/src/endpoints/account_sync.rs',
-    'rust/tests/fanqie_account_sync_contract.rs'
+    'rust/src/endpoints/hongguo_account.rs',
+    'rust/tests/fanqie_account_sync_contract.rs',
+    'rust/tests/hongguo_account_contract.rs'
 )) {
     $generatedPath = Join-Path $source $generated
     if (Test-Path $generatedPath) { Remove-Item $generatedPath -Force }
 }
 
+# .build 位于主仓库的忽略目录内；若构建树没有独立 Git 元数据，git -C 会
+# 向上发现应用仓库并按主仓库前缀解释补丁。初始化局部仓库确保只改构建树。
+if (-not (Test-Path (Join-Path $source '.git'))) {
+    git -C $source init -q
+    if ($LASTEXITCODE -ne 0) { throw '初始化核心构建树失败' }
+}
 git -C $source apply --check $PatchPath
 if ($LASTEXITCODE -ne 0) { throw '账号同步补丁与当前核心基线不匹配' }
 git -C $source apply $PatchPath

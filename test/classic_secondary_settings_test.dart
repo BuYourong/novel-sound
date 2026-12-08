@@ -366,10 +366,10 @@ void main() {
       find.descendant(of: sourceCard, matching: find.byType(SettingsRow)),
       findsNWidgets(2),
     );
-    expect(find.text('账号云进度与段评点赞'), findsOneWidget);
-    expect(find.text('登录番茄账号'), findsOneWidget);
+    expect(find.text('番茄小说账号'), findsNothing);
+    expect(find.text('登录番茄小说账号'), findsNothing);
     expect(find.byType(GlassTextButton), findsNothing);
-    expect(find.byTooltip('登录管理'), findsOneWidget);
+    expect(find.byTooltip('登录管理'), findsNothing);
 
     store.value = AppThemeStyle.archive;
     await tester.pumpAndSettle();

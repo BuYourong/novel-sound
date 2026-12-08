@@ -14,8 +14,10 @@ python scripts/generate_app_icons.py
 
 - Android 五档密度的桌面图标（48 / 72 / 96 / 144 / 192 像素）：方形版本按底板的
   15% 圆角裁切，另有圆形版本。Android 7.x 没有自适应图标，桌面直接使用这两组图。
+  同名的 `_mod` 资源额外绘制左下角“改”字徽章，供 `FQAPP_COEXIST=true` 的共存包使用。
 - Android 8.0 及以上的自适应图标：底板色与前景一致，原图铺满 108dp 前景的 72dp
   视觉区；圆形、圆角方形遮罩会切掉 72dp 方形的四角，关键图形需留在 66dp 安全区内。
+  `_mod` 版本使用相同的几何规则和独立前景资源。
 - `windows/runner/resources/app_icon.ico`：16–256 七档，供 Windows 运行器与安装包
   使用。
 - `assets/images/app_logo.webp`：384×384，供应用内“关于”页使用。该页以 88dp 绘制，

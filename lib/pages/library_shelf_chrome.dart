@@ -156,8 +156,8 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
   );
 
   /// L2 工具条：分类 / 计数 / 筛选 / 视图。书架 tab 额外带今日已读胶囊；
-  /// 浏览历史不排序不筛来源（design #6），只保留分类；收藏 tab 在工具条
-  /// 下方加 video/manju 类型筛选。
+  /// 浏览历史不排序不筛来源（design #6），只保留分类；书架、历史和收藏
+  /// 共用两层分类筛选，已缓存 tab 使用同一选择状态。
   Widget _toolbar(int count) => LayoutBuilder(
     builder: (context, constraints) {
       final category = ShelfGroupStore.instance.nameOf(_category);
@@ -180,9 +180,12 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
             // 竖向间距链 10 → 8（issue #478）：工具条与筛选行本来就是
             // 同一组控件，收紧后整块顶部更紧凑，宫格多出 4dp。
             const SizedBox(height: 8),
-            _CollectionTypeFilter(
-              selected: _collectionFilter,
-              onChanged: (value) => setState(() => _collectionFilter = value),
+            ShelfKindFilter(
+              selected: _activeKindFilter,
+              videoType: _activeVideoType,
+              onChanged: (value) => setState(() => _setActiveKind(value)),
+              onVideoTypeChanged: (value) =>
+                  setState(() => _setActiveVideoType(value)),
             ),
             _cacheStatus(),
           ],
@@ -207,12 +210,20 @@ mixin _LibraryShelfChrome on _LibraryPageActions {
         filterKey: const Key('shelf-filter'),
         viewKey: const Key('shelf-view'),
       );
-      // 浏览历史不筛来源，不需要缓存扫描状态。
-      if (_tab != 0) return toolbar;
+      // 浏览历史不筛来源，也没有缓存扫描状态。
       final kindFilter = ShelfKindFilter(
-        selected: _shelfKindFilter,
-        onChanged: (value) => setState(() => _shelfKindFilter = value),
+        selected: _activeKindFilter,
+        videoType: _activeVideoType,
+        onChanged: (value) => setState(() => _setActiveKind(value)),
+        onVideoTypeChanged: (value) =>
+            setState(() => _setActiveVideoType(value)),
       );
+      if (_tab == 1) {
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [toolbar, const SizedBox(height: 8), kindFilter],
+        );
+      }
       if (!narrow) {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,

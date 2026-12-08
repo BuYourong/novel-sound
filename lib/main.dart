@@ -70,6 +70,7 @@ import 'services/drama_download_store.dart';
 import 'services/drama_downloader.dart';
 import 'services/fair_memory.dart';
 import 'services/fanqie_account_sync_coordinator.dart';
+import 'services/hongguo_account_coordinator.dart';
 import 'services/connectivity_status.dart';
 import 'services/home_feed_cache.dart';
 import 'services/haptic_preferences.dart';
@@ -813,7 +814,10 @@ class _AppBootstrapState extends State<AppBootstrap> {
 class RootShell extends StatefulWidget {
   final Future<void> Function()? backendStarter;
 
-  const RootShell({super.key, this.backendStarter});
+  /// 红果账号同步测试注入点；生产使用应用级独立会话与协调器。
+  final HongguoAccountCoordinator? hongguoAccountSync;
+
+  const RootShell({super.key, this.backendStarter, this.hongguoAccountSync});
 
   @override
   State<RootShell> createState() => _RootShellState();
@@ -1021,9 +1025,14 @@ class _RootShellState extends State<RootShell>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.resumed) return;
     final sync = FanqieAccountSyncCoordinator.instance;
-    if (!sync.canWrite) return;
-    unawaited(sync.retryPending());
-    unawaited(sync.pullProgress());
+    if (sync.canWrite) {
+      unawaited(sync.retryPending());
+      unawaited(sync.pullProgress());
+    }
+    final hongguo =
+        widget.hongguoAccountSync ?? HongguoAccountCoordinator.instance;
+    if (hongguo.canWrite) unawaited(hongguo.flushPendingProgress());
+    if (hongguo.canPullHistory) unawaited(hongguo.pullHistory());
   }
 
   void _onDramaChromeChanged() {
@@ -1094,6 +1103,7 @@ class _RootShellState extends State<RootShell>
       if (mounted) _scheduleLegacyUiNotice();
       // 账号能力查询与云进度均为可选网络行为，失败不影响阅读和后端使用。
       unawaited(FanqieAccountSyncCoordinator.instance.initialize());
+      unawaited(HongguoAccountCoordinator.instance.initialize());
     } catch (e) {
       if (mounted) {
         setState(() {

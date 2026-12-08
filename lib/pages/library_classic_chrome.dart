@@ -8,8 +8,8 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
   bool _classicHasFiltersForTab(int tab) =>
       _activeFiltersForTab(tab) > 0 ||
       _categoryForTab(tab) != ShelfCategory.all ||
-      (tab == 0 && _shelfKindFilter != null) ||
-      (tab == 2 && _collectionFilter != null);
+      _kindFilter != null ||
+      _videoTypeFilter != null;
 
   void _setClassicLayout(BookshelfLayout layout) {
     unawaited(
@@ -210,22 +210,9 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
             }
             final stacked =
                 !wide || MediaQuery.textScalerOf(context).scale(1) > 1.4;
-            final collectionFilters = Wrap(
-              spacing: 8,
-              runSpacing: 8,
-              children: [
-                for (final (value, label) in const [
-                  (null, '全部'),
-                  ('video', '短剧'),
-                  ('manju', '漫剧'),
-                ])
-                  HomeChip(
-                    key: Key('library-collection-filter-${value ?? 'all'}'),
-                    label: label,
-                    selected: _collectionFilter == value,
-                    onTap: () => setState(() => _collectionFilter = value),
-                  ),
-              ],
+            final collectionFilters = Align(
+              alignment: Alignment.centerLeft,
+              child: _classicGroupChip(palette, tab),
             );
             final shelfFilters = Row(
               children: [
@@ -286,15 +273,18 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
             );
           },
         ),
-        if (tab == 0) ...[
-          const SizedBox(height: 2),
-          ShelfKindFilter(
-            selected: _shelfKindFilter,
-            onChanged: (value) => setState(() => _shelfKindFilter = value),
-          ),
-        ],
+        const SizedBox(height: 6),
+        _classicKindFilter(),
       ],
     ),
+  );
+
+  /// 浏览历史没有普通工具条，但仍需与其他 tab 使用同一组分类筛选。
+  Widget _classicKindFilter() => ShelfKindFilter(
+    selected: _kindFilter,
+    videoType: _videoTypeFilter,
+    onChanged: (value) => setState(() => _setActiveKind(value)),
+    onVideoTypeChanged: (value) => setState(() => _setActiveVideoType(value)),
   );
 
   /// 窄屏或大字号时让整块控件换行，保留每个入口的触控宽度。
@@ -307,17 +297,7 @@ mixin _LibraryClassicChrome on _LibraryShelfViews {
         _classicGroupChip(palette, tab, showChevron: true),
         _classicTodayText(palette),
       ] else
-        for (final (value, label) in const [
-          (null, '全部'),
-          ('video', '短剧'),
-          ('manju', '漫剧'),
-        ])
-          HomeChip(
-            key: Key('library-collection-filter-${value ?? 'all'}'),
-            label: label,
-            selected: _collectionFilter == value,
-            onTap: () => setState(() => _collectionFilter = value),
-          ),
+        _classicGroupChip(palette, tab, showChevron: true),
       _ClassicLayoutPicker(
         current: _classicLayout.value,
         palette: palette,

@@ -17,12 +17,16 @@ import 'package:flutter/services.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../models/fanqie_library_capture.dart';
+import '../services/api_client.dart';
 import '../services/backend_transport.dart';
 import '../services/fanqie_history_import_service.dart';
 import '../services/fanqie_library_capture_service.dart';
 import '../services/app_theme_style.dart';
 import '../services/fanqie_library_import_service.dart';
 import '../services/fanqie_account_sync_coordinator.dart';
+import '../services/hongguo_account_coordinator.dart';
+import '../services/hongguo_history_sync_service.dart';
+import '../services/hongguo_favorite_sync_service.dart';
 import '../services/linux_platform.dart';
 import '../widgets/app_ui/app_ui_scope.dart';
 import '../widgets/data_transfer_widgets.dart';
@@ -33,13 +37,30 @@ import '../widgets/settings/settings_scroll_anchor.dart';
 import '../widgets/wenku/wenku_ui.dart';
 
 class FanqieHistoryImportPage extends StatefulWidget {
-  const FanqieHistoryImportPage({super.key, this.collector});
+  const FanqieHistoryImportPage({
+    super.key,
+    this.collector,
+    this.hongguoAccountSync,
+    this.hongguoFavoriteLoader,
+    this.accountOnly = false,
+  });
+
+  /// 我的 → 账号管理：只显示两个账号，不加载历史采集和导入预览。
+  final bool accountOnly;
 
   /// Test seam for the capture service. Production leaves it null and uses the
   /// native login + local backend; the page's progress/cancel wiring is the
   /// same service API either way.
   @visibleForTesting
   final FanqieLibraryCaptureService? collector;
+
+  /// 红果账号区域的测试注入点；缺省使用应用级独立会话。
+  @visibleForTesting
+  final HongguoAccountCoordinator? hongguoAccountSync;
+
+  @visibleForTesting
+  final Future<HongguoFavoriteSyncResult> Function(String cookie)?
+  hongguoFavoriteLoader;
 
   @override
   State<FanqieHistoryImportPage> createState() =>
@@ -49,6 +70,8 @@ class FanqieHistoryImportPage extends StatefulWidget {
 class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   final _service = FanqieHistoryImportService();
   final _accountSync = FanqieAccountSyncCoordinator.instance;
+  late final _hongguoSync =
+      widget.hongguoAccountSync ?? HongguoAccountCoordinator.instance;
   late final _collector = widget.collector ?? FanqieLibraryCaptureService();
   FanqieLibraryCapture? _capture;
   final _libraryImporter = FanqieLibraryImportService();
@@ -76,7 +99,8 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   void initState() {
     super.initState();
     _accountSync.addListener(_onAccountChanged);
-    if (isLinuxDesktop) {
+    _hongguoSync.addListener(_onAccountChanged);
+    if (widget.accountOnly || isLinuxDesktop) {
       _loadingLatest = false;
     } else {
       unawaited(_loadLatest());
@@ -90,6 +114,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
   @override
   void dispose() {
     _accountSync.removeListener(_onAccountChanged);
+    _hongguoSync.removeListener(_onAccountChanged);
     _cancelRead();
     _anchor.dispose();
     _scroll.dispose();
@@ -117,6 +142,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
         _error = true;
         _message = switch (error) {
           FormatException() => error.message,
+          HongguoHistoryException() => error.message,
           BackendRequestAborted() => '读取已取消，未导入本机',
           MissingPluginException() =>
             isLinuxDesktop
@@ -313,13 +339,91 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
 
   Future<void> _logout() => _run(() async {
     await _accountSync.logout();
-    if (mounted) setState(() => _message = '已退出本应用中的番茄网页登录，已采集的数据仍保留');
+    if (mounted) {
+      setState(() => _message = '已退出本应用中的番茄网页登录，已采集的数据仍保留');
+    }
   });
 
   Future<void> _loginAndSync() => _run(() async {
     final error = await _accountSync.login();
     if (!mounted || error != null) return;
     setState(() => _message = '登录成功，已检查云端书架与阅读进度；之后的新进度会自动上报');
+  });
+
+  Future<void> _pullHongguoHistory() => _run(() async {
+    final cookie = _hongguoSync.session.cookie;
+    if (cookie == null) {
+      setState(() => _message = '请先登录红果账号');
+      return;
+    }
+
+    HongguoHistorySyncResult? history;
+    Object? historyError;
+    HongguoFavoriteSyncResult? favorites;
+    Object? favoriteError;
+    final favoriteLoader = widget.hongguoFavoriteLoader;
+
+    // 手动与自动同步共享同一在途请求；页面只负责展示最近一次结果。
+    history = await _hongguoSync.pullHistory(force: true);
+    if (history == null) {
+      final message = _hongguoSync.lastHistoryError ?? '读取失败，可稍后重试';
+      historyError = HongguoHistoryException(message);
+    }
+    try {
+      favorites = favoriteLoader != null
+          ? await favoriteLoader(cookie)
+          : await _hongguoSync.pullFavorites(force: true);
+      if (favorites == null && favoriteLoader == null) {
+        favoriteError = HongguoFavoriteException(
+          _hongguoSync.lastFavoriteError ?? '读取失败，可稍后重试',
+        );
+      }
+    } catch (error) {
+      favoriteError = error;
+    }
+    if (!mounted) return;
+
+    final historyText = history == null
+        ? '观看历史：${_hongguoErrorMessage(historyError)}'
+        : history.total == 0
+        ? '观看历史：云端暂无记录'
+        : '观看历史：共 ${history.total} 部，新增或更新 ${history.merged} 部，'
+              '跳过 ${history.total - history.selected} 部较旧或相同记录';
+    final favoriteText = favorites == null
+        ? '真实收藏：${_hongguoErrorMessage(favoriteError)}'
+        : favorites.total == 0
+        ? '真实收藏：云端暂无收藏'
+        : '追剧收藏：云端 ${favorites.total} 部，新增或更新 '
+              '${favorites.addedOrUpdated} 部，上传本机变更 ${favorites.uploaded} 项，'
+              '云端取消移除 ${favorites.removedByCloud} 部，跳过 '
+              '${favorites.skipped} 部无完整资料的记录'
+              '${favorites.complete ? '' : '（列表可能不完整，本次不确认删除）'}';
+    setState(() {
+      _error = historyError != null && favoriteError != null;
+      _message = '$historyText；$favoriteText';
+    });
+  });
+
+  String _hongguoErrorMessage(Object? error) {
+    if (error is HongguoHistoryException) return error.message;
+    if (error is HongguoFavoriteException) return error.message;
+    if (error is ApiException) return error.message;
+    return '读取失败，可稍后重试';
+  }
+
+  Future<void> _loginHongguo() => _run(() async {
+    final error = await _hongguoSync.login();
+    if (!mounted || error != null) return;
+    setState(() {
+      _message = _hongguoSync.session.isLoggedIn
+          ? '红果登录态已保存，已检查云端续播与追剧收藏；此后的收藏变更会双向同步'
+          : '已取消红果登录，原登录状态保持不变';
+    });
+  });
+
+  Future<void> _logoutHongguo() => _run(() async {
+    await _hongguoSync.logout();
+    if (mounted) setState(() => _message = '已退出红果账号，番茄账号与本机记录仍保留');
   });
 
   Future<void> _pullCloudProgress() => _run(() async {
@@ -359,6 +463,134 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
     final captureInfo =
         '${capture?.received ?? 0} 个响应已保存 · 无需重新登录'
         '${capture != null && capture.stopReason.isNotEmpty ? ' · 部分采集' : ''}';
+    final accountSections = <Widget>[
+      if (_accountSync.supported) ...[
+        const SizedBox(height: 24),
+        KeyedSubtree(
+          key: const ValueKey('fanqie-cloud-sync-section'),
+          child: const SettingsSection(
+            title: '番茄小说账号',
+            code: 'ACCOUNT / CLOUD SYNC',
+          ),
+        ),
+        const SizedBox(height: 14),
+        SettingsCard(
+          archiveDividers: false,
+          children: [
+            if (_accountSync.availability == FanqieSyncAvailability.unsupported)
+              const Padding(
+                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
+                child: Text('当前核心未提供账号写入能力。阅读、导入和本机多端同步不受影响；请使用配套定制核心。'),
+              ),
+            SettingsActionRow(
+              key: const ValueKey('fanqie-cloud-login'),
+              icon: CupertinoIcons.person_circle,
+              classicIcon: LucideIcons.user_round,
+              title: _accountSync.session.isLoggedIn
+                  ? '重新登录番茄小说账号'
+                  : '登录番茄小说账号',
+              subtitle: _accountSync.session.isLoggedIn
+                  ? '番茄小说账号已登录；可同步云端书架与章节进度，并使用段评点赞'
+                  : '登录后可读取云端书架、合并较新的章节进度，并使用段评点赞；Cookie 独立加密保存',
+              enabled: enabled && !_accountSync.busy,
+              onPressed: _loginAndSync,
+            ),
+            if (_accountSync.session.isLoggedIn && _accountSync.canWrite)
+              SettingsActionRow(
+                key: const ValueKey('fanqie-cloud-pull'),
+                icon: CupertinoIcons.cloud_download,
+                classicIcon: LucideIcons.cloud_download,
+                title: '同步番茄小说云端进度',
+                subtitle: '补充云端书架并合并较新的章节位置；不删除本机书籍、不上传旧历史',
+                enabled: enabled,
+                onPressed: _pullCloudProgress,
+              ),
+            if (_accountSync.session.isLoggedIn)
+              SettingsActionRow(
+                key: const ValueKey('fanqie-cloud-logout'),
+                icon: CupertinoIcons.square_arrow_right,
+                classicIcon: LucideIcons.log_out,
+                title: '退出番茄小说账号并清除本机会话',
+                enabled: enabled,
+                onPressed: _logout,
+              ),
+            if (_accountSync.lastError != null ||
+                _accountSync.shelfError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Text(
+                  _accountSync.lastError ?? _accountSync.shelfError!,
+                  style: TextStyle(color: scheme.error, fontSize: 13),
+                ),
+              ),
+          ],
+        ),
+      ],
+      if (_hongguoSync.supported) ...[
+        const SizedBox(height: 24),
+        const SettingsSection(
+          key: ValueKey('hongguo-account-section'),
+          title: '红果短剧账号',
+          code: 'ACCOUNT / HONGGUO',
+        ),
+        const SizedBox(height: 14),
+        SettingsCard(
+          archiveDividers: false,
+          children: [
+            SettingsActionRow(
+              key: const ValueKey('hongguo-account-login'),
+              icon: CupertinoIcons.play_rectangle,
+              classicIcon: LucideIcons.clapperboard,
+              title: _hongguoSync.session.isLoggedIn
+                  ? '重新登录红果短剧账号'
+                  : '登录红果短剧账号',
+              subtitle: _hongguoSync.session.isLoggedIn
+                  ? _hongguoSync.canWrite
+                        ? '红果短剧账号已登录；续播双向合并并上传进度，追剧收藏支持双向同步'
+                        : '红果短剧账号已登录；自动合并较新续播，播放进度上传由核心决定，追剧收藏支持双向同步'
+                  : '登录后可同步红果短剧云端续播与追剧收藏；Cookie 独立加密保存，不影响番茄小说账号',
+              enabled: enabled && !_hongguoSync.busy,
+              onPressed: _loginHongguo,
+            ),
+            if (_hongguoSync.session.isLoggedIn)
+              SettingsActionRow(
+                key: const ValueKey('hongguo-history-pull'),
+                icon: CupertinoIcons.cloud_download,
+                classicIcon: LucideIcons.cloud_download,
+                title: '立即同步红果续播与收藏',
+                subtitle: '续播按观看时间合并；收藏上传本机新增/取消，并同步其他设备的云端变更',
+                enabled: enabled && !_busy,
+                onPressed: _pullHongguoHistory,
+              ),
+            if (_hongguoSync.session.isLoggedIn)
+              SettingsActionRow(
+                key: const ValueKey('hongguo-account-logout'),
+                icon: CupertinoIcons.square_arrow_right,
+                classicIcon: LucideIcons.log_out,
+                title: '退出红果短剧账号并清除本机会话',
+                enabled: enabled,
+                onPressed: _logoutHongguo,
+              ),
+            if (_hongguoSync.lastError != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
+                child: Text(
+                  _hongguoSync.lastError!,
+                  style: TextStyle(color: scheme.error, fontSize: 13),
+                ),
+              ),
+          ],
+        ),
+      ],
+    ];
+    if (widget.accountOnly) {
+      return _buildAccountPage(
+        context,
+        classic: classic,
+        message: _message,
+        accountSections: accountSections,
+      );
+    }
     final content = <Widget>[
       KeyedSubtree(
         key: _anchor.keyFor('heading'),
@@ -554,66 +786,6 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
           child: SettingsMessage(message: message, error: _error),
         ),
       ],
-      if (_accountSync.supported) ...[
-        const SizedBox(height: 24),
-        KeyedSubtree(
-          key: const ValueKey('fanqie-cloud-sync-section'),
-          child: const SettingsSection(
-            title: '账号云进度与段评点赞',
-            code: 'ACCOUNT / CLOUD SYNC',
-          ),
-        ),
-        const SizedBox(height: 14),
-        SettingsCard(
-          archiveDividers: false,
-          children: [
-            if (_accountSync.availability == FanqieSyncAvailability.unsupported)
-              const Padding(
-                padding: EdgeInsets.fromLTRB(16, 12, 16, 4),
-                child: Text('当前核心未提供账号写入能力。阅读、导入和本机多端同步不受影响；请使用配套定制核心。'),
-              ),
-            SettingsActionRow(
-              key: const ValueKey('fanqie-cloud-login'),
-              icon: CupertinoIcons.person_circle,
-              classicIcon: LucideIcons.user_round,
-              title: _accountSync.session.isLoggedIn ? '重新登录番茄账号' : '登录番茄账号',
-              subtitle: _accountSync.session.isLoggedIn
-                  ? '已保存登录态；重新登录可刷新会话'
-                  : '登录后补充云端书架、合并较新的章节进度，并启用段评点赞',
-              enabled: enabled && !_accountSync.busy,
-              onPressed: _loginAndSync,
-            ),
-            if (_accountSync.session.isLoggedIn && _accountSync.canWrite)
-              SettingsActionRow(
-                key: const ValueKey('fanqie-cloud-pull'),
-                icon: CupertinoIcons.cloud_download,
-                classicIcon: LucideIcons.cloud_download,
-                title: '立即检查云端进度',
-                subtitle: '补充云端书架并合并较新的章节位置；不删除本机书籍、不上传旧历史',
-                enabled: enabled,
-                onPressed: _pullCloudProgress,
-              ),
-            if (_accountSync.session.isLoggedIn)
-              SettingsActionRow(
-                key: const ValueKey('fanqie-cloud-logout'),
-                icon: CupertinoIcons.square_arrow_right,
-                classicIcon: LucideIcons.log_out,
-                title: '退出账号并清除本机会话',
-                enabled: enabled,
-                onPressed: _logout,
-              ),
-            if (_accountSync.lastError != null ||
-                _accountSync.shelfError != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                child: Text(
-                  _accountSync.lastError ?? _accountSync.shelfError!,
-                  style: TextStyle(color: scheme.error, fontSize: 13),
-                ),
-              ),
-          ],
-        ),
-      ],
       const SizedBox(height: 24),
       KeyedSubtree(
         key: _anchor.keyFor('footer'),
@@ -631,7 +803,7 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
       child: SettingsArchivePage(
         title: '导入番茄书架',
         code: 'MIGRATION / FANQIE',
-        actions: [if (!isLinuxDesktop) _loginActions(enabled)],
+        actions: const [],
         // The pre-#291 page owns a fixed bottom action bar (busy progress or
         // the primary merge action); the archive keeps them inside the page.
         classicBottomBar:
@@ -647,6 +819,58 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
               controller: _scroll,
               padding: featurePadding(context),
               children: content,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildAccountPage(
+    BuildContext context, {
+    required bool classic,
+    required String? message,
+    required List<Widget> accountSections,
+  }) {
+    final palette = HomePalette.of(context);
+    final scheme = Theme.of(context).colorScheme;
+    return PopScope(
+      canPop: !_busy,
+      child: SettingsArchivePage(
+        title: '账号管理',
+        code: 'ACCOUNT / CONNECTIONS',
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: classic ? 640 : 760),
+            child: ListView(
+              key: const ValueKey('account-management-scroll'),
+              controller: _scroll,
+              padding: featurePadding(context),
+              children: [
+                SettingsHeading(
+                  icon: LucideIcons.user_round_cog,
+                  title: '两个账号，分别管理',
+                  subtitle: '番茄小说与红果短剧的登录状态独立保存；同步只合并较新的本机记录，不删除已有书籍和收藏。',
+                ),
+                if (message != null) ...[
+                  const SizedBox(height: 20),
+                  KeyedSubtree(
+                    key: _messageKey,
+                    child: SettingsMessage(message: message, error: _error),
+                  ),
+                ],
+                ...accountSections,
+                const SizedBox(height: 24),
+                Text(
+                  '登录凭证仅保存在本应用中，导出备份不包含 Cookie。红果续播按观看时间合并；已启用进度写入时，暂停、切集、退出及播放中的定时保存会上传当前短剧/漫剧进度，失败后按退避重试，未发送快照会在同账号重启后继续上传，但不会批量补传旧历史。追剧收藏仅同步数字 ID 的短剧/漫剧，首次完整回读建立基线，已有本地独有收藏不会自动补传，此后的新增、取消和其他设备变更按持久化队列双向同步。',
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.7,
+                    color: classic ? palette.muted : scheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
             ),
           ),
         ),
@@ -852,15 +1076,6 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
       ),
     );
   }
-
-  Widget _loginActions(bool enabled) => PopupMenuButton<String>(
-    enabled: enabled,
-    tooltip: '登录管理',
-    onSelected: (_) => _logout(),
-    itemBuilder: (_) => [
-      const PopupMenuItem(value: 'logout', child: Text('退出网页登录')),
-    ],
-  );
 
   Widget _cover(
     Map<String, dynamic> record, {

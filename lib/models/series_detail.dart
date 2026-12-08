@@ -10,6 +10,7 @@
 library;
 
 import 'book_detail.dart' show formatCounter;
+import 'media_item.dart' show VideoTypes;
 
 /// One cast member: an actor and the role they play.
 class CastMember {
@@ -75,6 +76,7 @@ class SeriesDetail {
     this.followerCount = 0,
     this.commentCount = 0,
     this.categories = const [],
+    this.videoType,
     this.originalBook,
     this.status,
     this.seriesColorHex = '',
@@ -101,6 +103,9 @@ class SeriesDetail {
   /// **未取证**该字段确实在 `video_detail` 回包里，见验证报告的未验项。
   final int commentCount;
   final List<String> categories;
+
+  /// 官方原始字段推导出的展示分类；null 表示证据不足。
+  final String? videoType;
 
   /// 原著书卡（官方播放页底部 `BottomRelateBookView`，数据在
   /// `video_relate_book.book_info`）。剧无原著关联时为 null。
@@ -139,6 +144,18 @@ class SeriesDetail {
     final video = _seriesVideoData(data, requestedSeriesId);
     if (video == null) return empty;
 
+    final categories = _categoryNames(video['category_schema']);
+    final videoType = VideoTypes.fromOfficialFields(
+      contentTypes: [
+        video['content_type'],
+        video['video_content_type'],
+        data['content_type'],
+      ],
+      aiUsageType: int.tryParse(video['ai_usage_type']?.toString() ?? ''),
+      tags: [video['tag_info'], video['video_tag_info'], video['rec_tags']],
+      categories: categories,
+    );
+
     return SeriesDetail(
       seriesId: _string(
         video['series_id_str'],
@@ -152,7 +169,8 @@ class SeriesDetail {
       playCount: _int(video['series_play_cnt']),
       followerCount: _int(video['followed_cnt']),
       commentCount: _int(video['comment_cnt']),
-      categories: _categoryNames(video['category_schema']),
+      categories: categories,
+      videoType: videoType,
       originalBook: _seriesRelateBook(data, video),
       status: video['series_status'] == null
           ? null

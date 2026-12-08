@@ -118,9 +118,11 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('收藏'));
     await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+    await tester.pumpAndSettle();
 
-    final all = find.byKey(const Key('library-collection-filter-all'));
-    final video = find.byKey(const Key('library-collection-filter-video'));
+    final all = find.byKey(const Key('library-video-type-all'));
+    final video = find.byKey(const Key('library-video-type-live_action'));
     expect(all, findsOneWidget);
     expect(video, findsOneWidget);
     expect(

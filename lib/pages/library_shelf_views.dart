@@ -132,11 +132,10 @@ mixin _LibraryShelfViews on _LibraryShelfChrome {
           _activeFilters == 0 && _category == ShelfCategory.all;
       if (_collection.isEmpty || onlyTypeFilter) {
         return ShelfCollectionEmptyState(
-          text: switch (_collectionFilter) {
-            'video' => '暂无短剧',
-            'manju' => '暂无漫剧',
-            _ => '暂无收藏内容',
-          },
+          text: _activeVideoType == null
+              ? '暂无收藏内容'
+              : '暂无${VideoTypes.labels[_activeVideoType] ?? '收藏'}',
+          findLabel: _activeVideoType == VideoTypes.motionComic ? '找漫剧' : '找短剧',
           onFindDrama: widget.onFindDrama,
         );
       }

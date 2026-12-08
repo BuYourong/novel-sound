@@ -1,6 +1,8 @@
+diff --git a/rust/src/dispatch.rs b/rust/src/dispatch.rs
+index 66dad27..2833794 100644
 --- a/rust/src/dispatch.rs
 +++ b/rust/src/dispatch.rs
-@@ -150,6 +150,10 @@
+@@ -150,6 +150,15 @@ async fn read_range(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, St
  /// Routes whose handler reads the POST body rather than URL/query arguments.
  const ACCOUNT_HISTORY_PATH: &str = "/api/v1/account/fanqie/history";
  const ACCOUNT_LIBRARY_PATH: &str = "/api/v1/account/fanqie/library";
@@ -8,10 +10,15 @@
 +const ACCOUNT_DIGG_PATH: &str = "/api/v1/account/fanqie/digg";
 +const ACCOUNT_COMMENTS_PATH: &str = "/api/v1/account/fanqie/paragraph-comments";
 +const ACCOUNT_CAPABILITIES_PATH: &str = "/api/v1/account/fanqie/capabilities";
++const HONGGUO_HISTORY_PATH: &str = "/api/v1/account/hongguo/history";
++const HONGGUO_FAVORITES_PATH: &str = "/api/v1/account/hongguo/favorites";
++const HONGGUO_FAVORITE_UPDATE_PATH: &str =
++    "/api/v1/account/hongguo/favorites/update";
++const HONGGUO_PROGRESS_PATH: &str = "/api/v1/account/hongguo/progress";
  
  /// Largest body the account routes accept. Both handlers reject anything
  /// above this, so the loopback adapter refuses it before buffering.
-@@ -160,7 +164,11 @@
+@@ -160,7 +169,15 @@ pub const ACCOUNT_REQUEST_BODY_LIMIT: usize = 16 * 1024;
  /// bodies, so draining them is enough.
  pub fn request_body_limit(path: &str) -> Option<usize> {
      match path {
@@ -20,30 +27,48 @@
 +        | ACCOUNT_LIBRARY_PATH
 +        | ACCOUNT_PROGRESS_PATH
 +        | ACCOUNT_DIGG_PATH
-+        | ACCOUNT_COMMENTS_PATH => Some(ACCOUNT_REQUEST_BODY_LIMIT),
++        | ACCOUNT_COMMENTS_PATH
++        | HONGGUO_HISTORY_PATH
++        | HONGGUO_FAVORITES_PATH
++        | HONGGUO_FAVORITE_UPDATE_PATH
++        | HONGGUO_PROGRESS_PATH => Some(ACCOUNT_REQUEST_BODY_LIMIT),
          _ => None,
      }
  }
-@@ -187,6 +195,12 @@
+@@ -187,6 +204,15 @@ const DEVICE_BOUND_WRITE_APIS: &[&str] = &[
  /// device identity, and a sibling app on the same phone must not be able to
  /// post comments or danmaku on the user's behalf.
  pub fn requires_capability(path: &str) -> bool {
 +    if matches!(
 +        path,
-+        ACCOUNT_PROGRESS_PATH | ACCOUNT_DIGG_PATH | ACCOUNT_COMMENTS_PATH
++        ACCOUNT_PROGRESS_PATH
++            | ACCOUNT_DIGG_PATH
++            | ACCOUNT_COMMENTS_PATH
++            | HONGGUO_FAVORITE_UPDATE_PATH
 +    ) {
 +        return true;
 +    }
      let params = Params::parse("");
      match router::match_rest_path(path, &params) {
          Some(m) => DEVICE_BOUND_WRITE_APIS.contains(&m.api),
-@@ -205,6 +219,64 @@
-     }
+@@ -206,6 +232,76 @@ pub async fn dispatch(server: &Server, req: &Request) -> Response {
      if path == ACCOUNT_LIBRARY_PATH {
          return crate::endpoints::account_library::handle(ctx, req).await;
-+    }
+     }
 +    if path == ACCOUNT_CAPABILITIES_PATH {
 +        return crate::endpoints::account_sync::capabilities();
++    }
++    if path == HONGGUO_HISTORY_PATH {
++        return crate::endpoints::hongguo_account::handle(ctx, req).await;
++    }
++    if path == HONGGUO_FAVORITES_PATH {
++        return crate::endpoints::hongguo_account::favorites(req).await;
++    }
++    if path == HONGGUO_FAVORITE_UPDATE_PATH {
++        return crate::endpoints::hongguo_account::update_favorite(req).await;
++    }
++    if path == HONGGUO_PROGRESS_PATH {
++        return crate::endpoints::hongguo_account::upload(req).await;
 +    }
 +    if path == ACCOUNT_PROGRESS_PATH {
 +        return crate::endpoints::account_sync::handle(ctx, req, "progress").await;
@@ -99,79 +124,16 @@
 +            Ok(value) => Response::json(200, &value),
 +            Err(error) => error_response(&error),
 +        };
-     }
++    }
  
      if path == "/health" {
-
---- a/rust/src/endpoints/mod.rs
-+++ b/rust/src/endpoints/mod.rs
-@@ -6,6 +6,7 @@
- 
- pub mod account_history;
- pub mod account_library;
-+pub mod account_sync;
- pub mod audio;
- pub mod audio_text;
- pub mod author;
-
---- a/rust/src/endpoints/comments.rs
-+++ b/rust/src/endpoints/comments.rs
-@@ -229,6 +229,50 @@
-         "server_channel": 7,
-     });
-     serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))
-+}
-+
-+pub fn handle_book_reviews_account<'a>(
-+    ctx: &'a Ctx,
-+    params: &'a Params,
-+    cookie: &'a str,
-+) -> BoxFuture<'a, ApiResult<Value>> {
-+    Box::pin(async move {
-+        let book_id = params.get_str("book_id");
-+        let group_id = params.get_str("group_id");
-+        if book_id.is_empty() || group_id.is_empty() {
-+            return Err(ApiError::BadRequest("缺少书籍或章节 ID".to_string()));
-+        }
-+        let body = book_review_body(&BookReviewParams {
-+            book_id,
-+            group_id: group_id.clone(),
-+            group_type: int_default(&params.get_str("group_type"), 15),
-+            comment_source: int_default(&params.get_str("comment_source"), 2),
-+            comment_type: int_default(&params.get_str("comment_type"), 1),
-+            server_channel: int_default(&params.get_str("server_channel"), 38),
-+            para_index: int_default(&params.get_str("para_index"), 0),
-+            item_version: params.get_str("item_version"),
-+            insert_ids: split_csv(&params.get_str("insert_comment_ids")),
-+            item_count: int_default(&params.get_str("item_count"), 0),
-+            count: int_default(&params.get_str("count"), 20),
-+            sort: int_default(&params.get_str("sort"), 1),
-+            fold_type: int_default(&params.get_str("fold_type"), 1),
-+            cursor: params.get_str("cursor"),
-+        })?;
-+        let mut headers = dragon_read_json_headers();
-+        headers.push(("Cookie".to_string(), cookie.to_string()));
-+        Upstream::new(ctx.up.clone())
-+            .json(&UpstreamRequestSpec {
-+                mode: UpstreamMode::DeviceSigned,
-+                method: Some("POST".to_string()),
-+                host: HOST_FQNOVEL.to_string(),
-+                path: format!("{BOOK_REVIEWS_PATH}{}/v1", go_path_escape(&group_id)),
-+                params: reading724_params(),
-+                body: Some(body),
-+                headers,
-+                ..Default::default()
-+            })
-+            .await
-+    })
- }
- 
- fn handle_book_reviews<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
-
+         let devices = ctx.pool.count().await;
+diff --git a/rust/src/endpoints/account_sync.rs b/rust/src/endpoints/account_sync.rs
 new file mode 100644
---- a/rust/src/endpoints/account_sync.rs
+index 0000000..4ab3dbb
+--- /dev/null
 +++ b/rust/src/endpoints/account_sync.rs
-@@ -0,0 +1,258 @@
+@@ -0,0 +1,261 @@
 +//! 番茄账号云进度与段评点赞的固定白名单写入。
 +//!
 +//! Cookie 只从 POST body 读取，不进入 URL、日志或设备轮换重试。
@@ -232,7 +194,10 @@ new file mode 100644
 +                "cloud_progress_write": true,
 +                "paragraph_digg": true,
 +                "paragraph_publish": false,
-+                "paragraph_reply": false
++                "paragraph_reply": false,
++                "hongguo_history_read": true,
++                "hongguo_favorite_write": true,
++                "hongguo_progress_write": true
 +            }
 +        }),
 +    )
@@ -430,9 +395,522 @@ new file mode 100644
 +        _ => failure(404, "未知账号动作"),
 +    }
 +}
-
+diff --git a/rust/src/endpoints/comments.rs b/rust/src/endpoints/comments.rs
+index cf16c7e..d644147 100644
+--- a/rust/src/endpoints/comments.rs
++++ b/rust/src/endpoints/comments.rs
+@@ -231,6 +231,50 @@ fn idea_list_body(item_id: &str, item_version: &str, comment_source: i64) -> Api
+     serde_json::to_vec(&body).map_err(|e| ApiError::Internal(e.to_string()))
+ }
+ 
++pub fn handle_book_reviews_account<'a>(
++    ctx: &'a Ctx,
++    params: &'a Params,
++    cookie: &'a str,
++) -> BoxFuture<'a, ApiResult<Value>> {
++    Box::pin(async move {
++        let book_id = params.get_str("book_id");
++        let group_id = params.get_str("group_id");
++        if book_id.is_empty() || group_id.is_empty() {
++            return Err(ApiError::BadRequest("缺少书籍或章节 ID".to_string()));
++        }
++        let body = book_review_body(&BookReviewParams {
++            book_id,
++            group_id: group_id.clone(),
++            group_type: int_default(&params.get_str("group_type"), 15),
++            comment_source: int_default(&params.get_str("comment_source"), 2),
++            comment_type: int_default(&params.get_str("comment_type"), 1),
++            server_channel: int_default(&params.get_str("server_channel"), 38),
++            para_index: int_default(&params.get_str("para_index"), 0),
++            item_version: params.get_str("item_version"),
++            insert_ids: split_csv(&params.get_str("insert_comment_ids")),
++            item_count: int_default(&params.get_str("item_count"), 0),
++            count: int_default(&params.get_str("count"), 20),
++            sort: int_default(&params.get_str("sort"), 1),
++            fold_type: int_default(&params.get_str("fold_type"), 1),
++            cursor: params.get_str("cursor"),
++        })?;
++        let mut headers = dragon_read_json_headers();
++        headers.push(("Cookie".to_string(), cookie.to_string()));
++        Upstream::new(ctx.up.clone())
++            .json(&UpstreamRequestSpec {
++                mode: UpstreamMode::DeviceSigned,
++                method: Some("POST".to_string()),
++                host: HOST_FQNOVEL.to_string(),
++                path: format!("{BOOK_REVIEWS_PATH}{}/v1", go_path_escape(&group_id)),
++                params: reading724_params(),
++                body: Some(body),
++                headers,
++                ..Default::default()
++            })
++            .await
++    })
++}
++
+ fn handle_book_reviews<'a>(ctx: &'a Ctx, params: &'a Params) -> BoxFuture<'a, ApiResult<Value>> {
+     Box::pin(async move {
+         let book_id = params.get_str("book_id");
+diff --git a/rust/src/endpoints/hongguo_account.rs b/rust/src/endpoints/hongguo_account.rs
 new file mode 100644
---- a/rust/tests/fanqie_account_sync_contract.rs
+index 0000000..b1733c0
+--- /dev/null
++++ b/rust/src/endpoints/hongguo_account.rs
+@@ -0,0 +1,431 @@
++//! 红果短剧账号的云端历史、视频收藏与受限进度写入。
++//!
++//! 不实现点赞或账号资料。Cookie 仅从本地 POST body 读取，错误响应
++//! 不回显请求头、设备标识或账号信息。
++
++use md5::{Digest, Md5};
++use serde::Deserialize;
++use serde_json::{json, Value};
++
++use crate::dispatch::{Request, Response};
++use crate::endpoints::Ctx;
++use crate::upstream::http::account_transport;
++
++const ORIGIN: &str = "https://api5-normal-sinfonlinea.fqnovel.com";
++const HISTORY_PATH: &str = "/reading/bookapi/read_progress/list/v1/";
++const FAVORITES_PATH: &str = "/reading/bookapi/bookshelf/video/list/v1/";
++const FAVORITE_UPDATE_PATH: &str = "/reading/bookapi/bookshelf/video/update/v1/";
++const UPLOAD_PATH: &str = "/reading/bookapi/read_progress/upload/v1/";
++const RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
++const USER_AGENT: &str =
++    "com.phoenix.read/72232 (Linux; U; Android 16; zh_CN; 25053RT47C; Build/BP2A.250605.031.A3)";
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct HistoryRequest {
++    cookie: String,
++    #[serde(default = "default_limit")]
++    limit: u32,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct FavoritesRequest {
++    cookie: String,
++    #[serde(default)]
++    target_user_id: String,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct FavoriteUpdateRequest {
++    cookie: String,
++    series_id: String,
++    collected: bool,
++}
++
++#[derive(Deserialize)]
++#[serde(deny_unknown_fields)]
++struct UploadRequest {
++    cookie: String,
++    report: Value,
++}
++
++fn default_limit() -> u32 {
++    50
++}
++
++fn response(status: u16, payload: Value) -> Response {
++    let mut response = Response::json(status, &payload);
++    response
++        .headers
++        .push(("cache-control".into(), "no-store".into()));
++    response
++}
++
++fn failure(status: u16, message: &str) -> Response {
++    response(status, json!({"success": false, "error": message}))
++}
++
++fn valid_cookie(cookie: &str) -> bool {
++    cookie.len() <= 12 * 1024
++        && cookie.bytes().all(|b| (0x20..=0x7e).contains(&b))
++        && cookie.split(';').any(|part| {
++            part.trim().split_once('=').is_some_and(|(key, value)| {
++                matches!(key, "sessionid" | "sessionid_ss" | "sid_tt") && !value.is_empty()
++            })
++        })
++}
++
++fn required_id(report: &Value, field: &str) -> Option<String> {
++    let id = report.get(field)?.as_str()?;
++    if (1..=30).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_digit()) {
++        Some(id.to_string())
++    } else {
++        None
++    }
++}
++
++fn integer(report: &Value, field: &str, min: i64, max: i64) -> Option<i64> {
++    let value = report.get(field)?.as_i64()?;
++    (min..=max).contains(&value).then_some(value)
++}
++
++/// 上传字段采用白名单重组，丢弃调用方额外提供的 URL、设备和书签字段。
++fn upload_body(report: &Value) -> Result<Vec<u8>, &'static str> {
++    let book_id = required_id(report, "book_id").ok_or("短剧 ID 无效")?;
++    let item_id = required_id(report, "item_id").ok_or("剧集 ID 无效")?;
++    let vid_index = integer(report, "vid_index", 1, 100_000).ok_or("剧集序号无效")?;
++    let position = integer(report, "current_play_time", 0, 4 * 3_600_000).ok_or("播放位置无效")?;
++    let duration = integer(report, "current_total_time", 0, 8 * 3_600_000).ok_or("剧集时长无效")?;
++    let episode_count = integer(report, "episode_count", 0, 100_000).unwrap_or(0);
++    let timestamp = integer(
++        report,
++        "read_timestamp_ms",
++        1_600_000_000_000,
++        20_000_000_000_000,
++    )
++    .ok_or("观看时间戳无效")?;
++    // 本地契约统一使用 0..10000，只有发往红果时才转换成 0..1。
++    let progress = integer(report, "progress", 0, 10_000).ok_or("播放进度无效")?;
++    let rate = progress as f64 / 10_000.0;
++    if report.get("book_type").and_then(Value::as_i64) != Some(2) {
++        return Err("红果进度类型无效");
++    }
++    let entry = json!({
++        "book_id": book_id,
++        "item_id": item_id,
++        "vid_index": vid_index,
++        "current_play_time": position,
++        "current_total_time": duration,
++        "episode_count": episode_count,
++        "read_timestamp_ms": timestamp,
++        "book_type": 2,
++        "progress_rate": format!("{rate:.6}"),
++        "player_cumulative_total_duration": position,
++    });
++    serde_json::to_vec(&json!({"books": [entry], "write_mode": 1})).map_err(|_| "进度请求编码失败")
++}
++
++pub async fn upload(req: &Request) -> Response {
++    if req.method != "POST" || !req.query.is_empty() {
++        return failure(405, "红果进度仅支持 POST 本地请求");
++    }
++    if req.body.len() > crate::dispatch::ACCOUNT_REQUEST_BODY_LIMIT {
++        return failure(400, "红果进度请求过大");
++    }
++    let input: UploadRequest = match serde_json::from_slice(&req.body) {
++        Ok(input) => input,
++        Err(_) => return failure(400, "红果进度参数无效"),
++    };
++    if !valid_cookie(&input.cookie) {
++        return failure(400, "未取得有效的红果登录态，请重新登录");
++    }
++    let body = match upload_body(&input.report) {
++        Ok(body) => body,
++        Err(message) => return failure(400, message),
++    };
++    let mut url = match url::Url::parse(&format!("{ORIGIN}{UPLOAD_PATH}")) {
++        Ok(url) => url,
++        Err(_) => return failure(500, "红果进度接口配置无效"),
++    };
++    url.query_pairs_mut().extend_pairs([
++        ("aid", "8662"),
++        ("app_name", "novelread"),
++        ("device_platform", "android"),
++        ("version_code", "72232"),
++        ("version_name", "7.2.2.32"),
++    ]);
++    let client = match account_transport() {
++        Ok(client) => client,
++        Err(_) => return failure(503, "无法初始化红果进度连接"),
++    };
++    let headers = vec![
++        ("Cookie".to_string(), input.cookie.clone()),
++        ("User-Agent".to_string(), USER_AGENT.to_string()),
++        ("Accept".to_string(), "application/json".to_string()),
++        (
++            "Content-Type".to_string(),
++            "application/json; charset=UTF-8".to_string(),
++        ),
++        (
++            "x-ss-stub".to_string(),
++            hex::encode_upper(Md5::digest(&body)),
++        ),
++    ];
++    let upstream = match client
++        .request_body_bounded("POST", url.as_str(), &headers, body, RESPONSE_LIMIT)
++        .await
++    {
++        Ok(result) => result,
++        Err(_) => return failure(502, "无法上报红果观看进度，请稍后重试"),
++    };
++    let payload: Value = match serde_json::from_slice(&upstream.body) {
++        Ok(payload) => payload,
++        Err(_) => return failure(502, "红果进度响应不是受支持的 JSON"),
++    };
++    response(
++        200,
++        json!({
++            "code": 0,
++            "upstream_status": upstream.status,
++            "payload": payload,
++        }),
++    )
++}
++
++/// 读取当前账号的短剧追剧收藏。只允许数字用户 ID，且不接受 URL 覆盖。
++pub async fn favorites(req: &Request) -> Response {
++    if req.method != "POST" || !req.query.is_empty() {
++        return failure(405, "红果收藏仅支持 POST 本地请求");
++    }
++    if req.body.len() > crate::dispatch::ACCOUNT_REQUEST_BODY_LIMIT {
++        return failure(400, "红果收藏请求过大");
++    }
++    let input: FavoritesRequest = match serde_json::from_slice(&req.body) {
++        Ok(input) => input,
++        Err(_) => return failure(400, "红果收藏参数无效"),
++    };
++    let cookie = input.cookie.trim();
++    if !valid_cookie(cookie) {
++        return failure(400, "未取得有效的红果登录态，请重新登录");
++    }
++    if !input.target_user_id.is_empty()
++        && (!(1..=30).contains(&input.target_user_id.len())
++            || !input
++                .target_user_id
++                .bytes()
++                .all(|b| b.is_ascii_digit()))
++    {
++        return failure(400, "红果用户 ID 无效");
++    }
++
++    let mut url = match url::Url::parse(&format!("{ORIGIN}{FAVORITES_PATH}")) {
++        Ok(url) => url,
++        Err(_) => return failure(500, "红果收藏接口配置无效"),
++    };
++    url.query_pairs_mut().extend_pairs([
++        ("aid", "8662"),
++        ("app_name", "novelread"),
++        ("device_platform", "android"),
++        ("version_code", "72232"),
++        ("version_name", "7.2.2.32"),
++    ]);
++    if !input.target_user_id.is_empty() {
++        url.query_pairs_mut()
++            .append_pair("target_user_id", &input.target_user_id);
++    }
++    let client = match account_transport() {
++        Ok(client) => client,
++        Err(_) => return failure(503, "无法初始化红果收藏连接"),
++    };
++    let headers = vec![
++        ("Cookie".to_string(), cookie.to_string()),
++        ("User-Agent".to_string(), USER_AGENT.to_string()),
++        ("Accept".to_string(), "application/json".to_string()),
++    ];
++    let upstream = match client
++        .request_bounded("GET", url.as_str(), &headers, RESPONSE_LIMIT)
++        .await
++    {
++        Ok(result) => result,
++        Err(_) => return failure(502, "无法读取红果收藏，请稍后重试"),
++    };
++    let payload: Value = match serde_json::from_slice(&upstream.body) {
++        Ok(payload) => payload,
++        Err(_) => return failure(502, "红果收藏响应不是受支持的 JSON"),
++    };
++    response(
++        200,
++        json!({
++            "code": 0,
++            "upstream_status": upstream.status,
++            "payload": payload,
++        }),
++    )
++}
++
++/// 新增或取消一部短剧追剧。code=0 只表示受理，调用方必须重新读取列表确认。
++pub async fn update_favorite(req: &Request) -> Response {
++    if req.method != "POST" || !req.query.is_empty() {
++        return failure(405, "红果收藏更新仅支持 POST 本地请求");
++    }
++    if req.body.len() > crate::dispatch::ACCOUNT_REQUEST_BODY_LIMIT {
++        return failure(400, "红果收藏更新请求过大");
++    }
++    let input: FavoriteUpdateRequest = match serde_json::from_slice(&req.body) {
++        Ok(input) => input,
++        Err(_) => return failure(400, "红果收藏更新参数无效"),
++    };
++    let cookie = input.cookie.trim();
++    if !valid_cookie(cookie) {
++        return failure(400, "未取得有效的红果登录态，请重新登录");
++    }
++    if !(1..=30).contains(&input.series_id.len())
++        || !input.series_id.bytes().all(|b| b.is_ascii_digit())
++    {
++        return failure(400, "红果剧集 ID 无效");
++    }
++
++    let modify_time = std::time::SystemTime::now()
++        .duration_since(std::time::UNIX_EPOCH)
++        .map(|duration| duration.as_millis().min(i64::MAX as u128) as i64)
++        .unwrap_or(0);
++    let operate_type = if input.collected { 0 } else { 1 };
++    let mut entry = json!({
++        "book_id": input.series_id,
++        "book_type": 2,
++        "modify_time": modify_time,
++        "video_shelf_operate_type": operate_type,
++    });
++    if input.collected {
++        entry["shark_extra"] = json!({
++            "enter_from": "MainFragmentActivity",
++            "previous_page": "",
++            "page_list": "MainFragmentActivity",
++            "is_active_behavior": "true",
++            "inactive_type": "0"
++        });
++    } else {
++        entry["group_name"] = json!("");
++    }
++    let body = match serde_json::to_vec(&json!({
++        "is_cancelled": false,
++        "update_bookshelf_video_list": [entry],
++    })) {
++        Ok(body) => body,
++        Err(_) => return failure(500, "红果收藏请求编码失败"),
++    };
++
++    let mut url = match url::Url::parse(&format!("{ORIGIN}{FAVORITE_UPDATE_PATH}")) {
++        Ok(url) => url,
++        Err(_) => return failure(500, "红果收藏更新接口配置无效"),
++    };
++    url.query_pairs_mut().extend_pairs([
++        ("aid", "8662"),
++        ("app_name", "novelread"),
++        ("device_platform", "android"),
++        ("version_code", "72232"),
++        ("version_name", "7.2.2.32"),
++    ]);
++    let client = match account_transport() {
++        Ok(client) => client,
++        Err(_) => return failure(503, "无法初始化红果收藏更新连接"),
++    };
++    let headers = vec![
++        ("Cookie".to_string(), cookie.to_string()),
++        ("User-Agent".to_string(), USER_AGENT.to_string()),
++        ("Accept".to_string(), "application/json".to_string()),
++        (
++            "Content-Type".to_string(),
++            "application/json; charset=UTF-8".to_string(),
++        ),
++        (
++            "x-ss-stub".to_string(),
++            hex::encode_upper(Md5::digest(&body)),
++        ),
++    ];
++    let upstream = match client
++        .request_body_bounded("POST", url.as_str(), &headers, body, RESPONSE_LIMIT)
++        .await
++    {
++        Ok(result) => result,
++        Err(_) => return failure(502, "红果收藏更新结果不确定，请稍后回读确认"),
++    };
++    let payload: Value = match serde_json::from_slice(&upstream.body) {
++        Ok(payload) => payload,
++        Err(_) => return failure(502, "红果收藏更新响应不是受支持的 JSON"),
++    };
++    response(
++        200,
++        json!({
++            "code": 0,
++            "upstream_status": upstream.status,
++            "payload": payload,
++        }),
++    )
++}
++
++/// 只接受固定的红果历史 POST；调用方不能传 URL、上游路径或任意查询参数。
++pub async fn handle(ctx: &Ctx, req: &Request) -> Response {
++    let _ = ctx;
++    if req.method != "POST" || !req.query.is_empty() {
++        return failure(405, "红果历史仅支持 POST 本地请求");
++    }
++    if req.body.len() > crate::dispatch::ACCOUNT_REQUEST_BODY_LIMIT {
++        return failure(400, "红果历史请求过大");
++    }
++    let input: HistoryRequest = match serde_json::from_slice(&req.body) {
++        Ok(input) => input,
++        Err(_) => return failure(400, "红果历史参数无效"),
++    };
++    let cookie = input.cookie.trim();
++    if !valid_cookie(cookie) {
++        return failure(400, "未取得有效的红果登录态，请重新登录");
++    }
++    if !(1..=50).contains(&input.limit) {
++        return failure(400, "红果历史数量超出允许范围");
++    }
++
++    let mut url = match url::Url::parse(&format!("{ORIGIN}{HISTORY_PATH}")) {
++        Ok(url) => url,
++        Err(_) => return failure(500, "红果历史接口配置无效"),
++    };
++    url.query_pairs_mut().extend_pairs([
++        ("aid", "8662"),
++        ("app_name", "novelread"),
++        ("device_platform", "android"),
++        ("version_code", "72232"),
++        ("version_name", "7.2.2.32"),
++        ("book_types", "2"),
++        ("limit", input.limit.to_string().as_str()),
++    ]);
++    let client = match account_transport() {
++        Ok(client) => client,
++        Err(_) => return failure(503, "无法初始化红果历史连接"),
++    };
++    let headers = vec![
++        ("Cookie".to_string(), cookie.to_string()),
++        ("User-Agent".to_string(), USER_AGENT.to_string()),
++        ("Accept".to_string(), "application/json".to_string()),
++    ];
++    let upstream = match client
++        .request_bounded("GET", url.as_str(), &headers, RESPONSE_LIMIT)
++        .await
++    {
++        Ok(result) => result,
++        Err(_) => return failure(502, "无法读取红果云端历史，请稍后重试"),
++    };
++    let payload: Value = match serde_json::from_slice(&upstream.body) {
++        Ok(payload) => payload,
++        Err(_) => return failure(502, "红果历史响应不是受支持的 JSON"),
++    };
++    response(
++        200,
++        json!({
++            "code": 0,
++            "upstream_status": upstream.status,
++            "payload": payload,
++        }),
++    )
++}
+diff --git a/rust/src/endpoints/mod.rs b/rust/src/endpoints/mod.rs
+index cecdad7..93e686e 100644
+--- a/rust/src/endpoints/mod.rs
++++ b/rust/src/endpoints/mod.rs
+@@ -6,6 +6,7 @@
+ 
+ pub mod account_history;
+ pub mod account_library;
++pub mod account_sync;
+ pub mod audio;
+ pub mod audio_text;
+ pub mod author;
+@@ -17,6 +18,7 @@ pub mod content_util;
+ pub mod dhcontent;
+ pub mod full;
+ pub mod home;
++pub mod hongguo_account;
+ pub mod manga;
+ pub mod reader_video;
+ pub mod router;
+diff --git a/rust/tests/fanqie_account_sync_contract.rs b/rust/tests/fanqie_account_sync_contract.rs
+new file mode 100644
+index 0000000..4c26452
+--- /dev/null
 +++ b/rust/tests/fanqie_account_sync_contract.rs
 @@ -0,0 +1,125 @@
 +mod common;
@@ -559,4 +1037,200 @@ new file mode 100644
 +    )
 +    .await;
 +    assert_eq!(status, 400);
++}
+diff --git a/rust/tests/hongguo_account_contract.rs b/rust/tests/hongguo_account_contract.rs
+new file mode 100644
+index 0000000..390fe23
+--- /dev/null
++++ b/rust/tests/hongguo_account_contract.rs
+@@ -0,0 +1,190 @@
++mod common;
++
++use common::{build_server, pool_json, TempDir};
++use fqapi_core::dispatch::{dispatch, request_body_limit, Request};
++use serde_json::{json, Value};
++use std::sync::Arc;
++
++const PATH: &str = "/api/v1/account/hongguo/history";
++const UPLOAD_PATH: &str = "/api/v1/account/hongguo/progress";
++const FAVORITES_PATH: &str = "/api/v1/account/hongguo/favorites";
++const FAVORITE_UPDATE_PATH: &str = "/api/v1/account/hongguo/favorites/update";
++const COOKIE: &str = "sessionid=test-session";
++
++async fn server(dir: &TempDir) -> Arc<fqapi_core::endpoints::Server> {
++    build_server(dir, None, &[], &[], &pool_json(1)).await
++}
++
++fn post(body: Value) -> Request {
++    Request {
++        method: "POST".to_string(),
++        path: PATH.to_string(),
++        body: serde_json::to_vec(&body).unwrap(),
++        ..Default::default()
++    }
++}
++
++async fn json(response: fqapi_core::dispatch::Response) -> (u16, Value) {
++    let status = response.status;
++    let bytes = response.into_bytes().await.unwrap();
++    (status, serde_json::from_slice(&bytes).unwrap())
++}
++
++#[tokio::test]
++async fn hongguo_history_is_bounded_and_never_accepts_get() {
++    let dir = TempDir::new("hongguo-history-validation");
++    let server = server(&dir).await;
++    assert!(request_body_limit(PATH).is_some());
++
++    let get = Request {
++        method: "GET".into(),
++        path: PATH.into(),
++        ..Default::default()
++    };
++    assert_eq!(dispatch(&server, &get).await.status, 405);
++
++    for body in [
++        json!({}),
++        json!({"cookie": ""}),
++        json!({"cookie": COOKIE, "limit": 0}),
++        json!({"cookie": COOKIE, "limit": 51}),
++        json!({"cookie": COOKIE, "url": "https://example.invalid"}),
++    ] {
++        let (status, _) = json(dispatch(&server, &post(body)).await).await;
++        assert_eq!(status, 400, "invalid request must be rejected");
++    }
++}
++
++fn valid_report() -> Value {
++    json!({
++        "book_id": "1001",
++        "item_id": "1002",
++        "vid_index": 4,
++        "current_play_time": 12000,
++        "current_total_time": 60000,
++        "episode_count": 30,
++        "read_timestamp_ms": 1765000000000i64,
++        "book_type": 2,
++        "progress": 2000,
++        "player_cumulative_total_duration": 12000
++    })
++}
++
++#[tokio::test]
++async fn upload_rejects_invalid_identities_and_novel_type_before_network() {
++    let dir = TempDir::new("hongguo-upload-validation");
++    let server = server(&dir).await;
++    assert!(request_body_limit(UPLOAD_PATH).is_some());
++    let get = Request {
++        method: "GET".into(),
++        path: UPLOAD_PATH.into(),
++        ..Default::default()
++    };
++    assert_eq!(dispatch(&server, &get).await.status, 405);
++
++    let mut invalid = vec![
++        json!({}),
++        json!({"cookie": COOKIE, "report": {}}),
++        json!({"cookie": "", "report": valid_report()}),
++    ];
++    for (field, value) in [
++        ("book_id", json!("bad")),
++        ("item_id", json!("")),
++        ("vid_index", json!(0)),
++        ("current_play_time", json!(-1)),
++        ("read_timestamp_ms", json!(1)),
++        ("progress", json!(10001)),
++        ("book_type", json!(0)),
++    ] {
++        let mut report = valid_report();
++        report[field] = value;
++        invalid.push(json!({"cookie": COOKIE, "report": report}));
++    }
++    for body in invalid {
++        let request = Request {
++            method: "POST".into(),
++            path: UPLOAD_PATH.into(),
++            body: serde_json::to_vec(&body).unwrap(),
++            ..Default::default()
++        };
++        let (status, _) = json(dispatch(&server, &request).await).await;
++        assert_eq!(status, 400, "invalid upload must be rejected");
++    }
++}
++
++#[tokio::test]
++async fn favorites_are_post_only_bounded_and_reject_url_override() {
++    let dir = TempDir::new("hongguo-favorites-validation");
++    let server = server(&dir).await;
++    assert!(request_body_limit(FAVORITES_PATH).is_some());
++    let get = Request {
++        method: "GET".into(),
++        path: FAVORITES_PATH.into(),
++        ..Default::default()
++    };
++    assert_eq!(dispatch(&server, &get).await.status, 405);
++
++    for body in [
++        json!({}),
++        json!({"cookie": ""}),
++        json!({"cookie": COOKIE, "url": "https://example.invalid"}),
++        json!({"cookie": COOKIE, "target_user_id": "../../etc/passwd"}),
++    ] {
++        let request = Request {
++            method: "POST".into(),
++            path: FAVORITES_PATH.into(),
++            body: serde_json::to_vec(&body).unwrap(),
++            ..Default::default()
++        };
++        let (status, _) = json(dispatch(&server, &request).await).await;
++        assert_eq!(status, 400, "invalid favorites request must be rejected");
++    }
++}
++
++#[tokio::test]
++async fn favorite_update_is_post_only_and_rejects_untrusted_fields() {
++    let dir = TempDir::new("hongguo-favorite-update-validation");
++    let server = server(&dir).await;
++    assert!(request_body_limit(FAVORITE_UPDATE_PATH).is_some());
++    let get = Request {
++        method: "GET".into(),
++        path: FAVORITE_UPDATE_PATH.into(),
++        ..Default::default()
++    };
++    assert_eq!(dispatch(&server, &get).await.status, 405);
++
++    for body in [
++        json!({}),
++        json!({"cookie": "", "series_id": "1001", "collected": true}),
++        json!({"cookie": COOKIE, "collected": true}),
++        json!({"cookie": COOKIE, "series_id": "bad", "collected": true}),
++        json!({"cookie": COOKIE, "series_id": "1001"}),
++        json!({"cookie": COOKIE, "series_id": "1001", "collected": true, "url": "https://example.invalid"}),
++        json!({"cookie": COOKIE, "series_id": "1001", "collected": true, "book_type": 1}),
++    ] {
++        let request = Request {
++            method: "POST".into(),
++            path: FAVORITE_UPDATE_PATH.into(),
++            body: serde_json::to_vec(&body).unwrap(),
++            ..Default::default()
++        };
++        let (status, _) = json(dispatch(&server, &request).await).await;
++        assert_eq!(status, 400, "invalid favorite update must be rejected");
++    }
++}
++
++#[tokio::test]
++async fn capabilities_advertise_verified_progress_write() {
++    let dir = TempDir::new("hongguo-capabilities");
++    let server = server(&dir).await;
++    let request = Request {
++        method: "GET".into(),
++        path: "/api/v1/account/fanqie/capabilities".into(),
++        ..Default::default()
++    };
++    let (status, body) = json(dispatch(&server, &request).await).await;
++    assert_eq!(status, 200);
++    assert_eq!(body["data"]["hongguo_history_read"], true);
++    assert_eq!(body["data"]["hongguo_favorite_write"], true);
++    assert_eq!(body["data"]["hongguo_progress_write"], true);
 +}

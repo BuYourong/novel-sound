@@ -495,6 +495,44 @@ void main() {
     }
   });
 
+  test('hongguo upload checks upstream business and login errors', () async {
+    Future<void> uploadWithPayload(Object payload) async {
+      final transport = MockClient(
+        (_) async => http.Response.bytes(
+          utf8.encode(
+            jsonEncode({'code': 0, 'upstream_status': 200, 'payload': payload}),
+          ),
+          200,
+        ),
+      );
+      addTearDown(transport.close);
+      final api = ApiClient(
+        client: transport,
+        baseUrl: 'http://localhost:9000',
+      );
+      await api.hongguoUploadProgress(
+        cookie: 'sessionid=test',
+        report: const {},
+      );
+    }
+
+    await uploadWithPayload({'code': 0, 'message': 'SUCCESS'});
+    await expectLater(
+      uploadWithPayload({'code': 101108, 'message': 'USER_NOT_LOGIN'}),
+      throwsA(
+        isA<ApiException>()
+            .having((e) => e.message, 'message', contains('登录'))
+            .having((e) => e.upstreamCode, 'upstreamCode', 101108),
+      ),
+    );
+    await expectLater(
+      uploadWithPayload({'code': 500, 'message': 'WRITE_FAILED'}),
+      throwsA(
+        isA<ApiException>().having((e) => e.message, 'message', 'WRITE_FAILED'),
+      ),
+    );
+  });
+
   for (final stallsBody in [false, true]) {
     test(
       'timeout aborts stalled ${stallsBody ? 'body' : 'headers'} only',

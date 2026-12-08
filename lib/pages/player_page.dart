@@ -33,6 +33,8 @@ import '../services/drama_downloader.dart';
 import '../services/connectivity_status.dart';
 import 'drama_download_sheet.dart';
 import '../services/library_store.dart';
+import '../services/hongguo_account_coordinator.dart';
+import '../services/hongguo_progress_sync_service.dart';
 import '../services/native_player.dart';
 import '../services/playback_issue.dart';
 import '../services/player_failure_report.dart';
@@ -1302,7 +1304,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         // 切集/保存进度**时写入（`video/d.java:122-126` 的调用点）——
         // 播放开始不写。因此已看标记挂在 _persistProgress 的保存点上，
         // 不在首帧（工单 F07「未出首帧/看完即走」用例）。
-        unawaited(_persistProgress(markWatched: false));
+        unawaited(_persistProgress(markWatched: false, reportNow: false));
         _syncWatchClock();
       }
     }
@@ -1615,7 +1617,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       _progressTimer = Timer.periodic(const Duration(seconds: 5), (_) {
         // A paused episode must not keep re-stamping its history record.
         // 5s 心跳与听书页一致：暂停/切集/退出都另有即时保存，只在这里兜底。
-        if (_playing) unawaited(_persistProgress());
+        if (_playing) {
+          unawaited(_persistProgress(reportNow: false));
+        }
         _updateWarmNext();
       });
     } catch (error) {
@@ -1902,7 +1906,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   /// （`br3/p0.java:47` -> `video/d.java:56-58`）。
   // Note: 已看标记曾挂首帧，2026-09-27 对齐官方保存点 —
   // 见 .agents/notes/implemented/bug-fix/2026-09-27-playlet-evidence-flips.md
-  Future<void> _persistProgress({bool markWatched = true}) {
+  Future<void> _persistProgress({
+    bool markWatched = true,
+    bool reportNow = true,
+  }) {
     final player = _player;
     final index = _activeIndex;
     if (player == null || index == null || !_hasDisplayed) {
@@ -1915,7 +1922,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final seconds =
         _watchTime.elapsedMicroseconds / Duration.microsecondsPerSecond;
     _watchTime.reset();
-    return _history.save(history, watchedSeconds: seconds);
+    return _history.save(history, watchedSeconds: seconds).then<void>((_) {
+      // 红果上报不阻塞原有进度保存和播放器退出；失败由按账号隔离的待发队列重试。
+      unawaited(
+        HongguoAccountCoordinator.instance
+            .reportVideoProgress(
+              history,
+              episodeCount: hongguoReportEpisodeCount(
+                loadedCount: widget.eps.length,
+                seriesCount: _seriesDetail?.episodeCount ?? 0,
+              ),
+              force: reportNow,
+            )
+            .catchError((_) {}),
+      );
+    });
   }
 
   Future<void> _selectEpisode(int index, {int? expectedGeneration}) {

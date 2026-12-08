@@ -12,6 +12,16 @@ import 'package:fqapp/services/quality_memory.dart';
 import 'support/controlled_player.dart';
 import 'support/fakes.dart';
 
+class _ReleaseOnSaveStore extends MemoryReaderStore {
+  Future<void> Function()? onAdd;
+
+  @override
+  Future<void> addHistory(Map<String, dynamic> value) async {
+    await super.addHistory(value);
+    await onAdd?.call();
+  }
+}
+
 MediaItem _series(String id) => MediaItem(
   id: id,
   title: '$id 作品',
@@ -31,6 +41,38 @@ void main() {
     QualityMemory.clearForTesting();
   });
   tearDown(QualityMemory.clearForTesting);
+
+  test('历史保存期间释放播放器仍上报保存前的总集数', () async {
+    final reports = <Map<String, dynamic>>[];
+    final episodeCounts = <int>[];
+    final historyStore = _ReleaseOnSaveStore();
+    late final InlineVideoPlayback session;
+    session = InlineVideoPlayback(
+      directoryLoader: (id, tab) async => [
+        [
+          Chapter(itemId: '$id-1', title: '第 1 集', volumeName: '剧集'),
+          Chapter(itemId: '$id-2', title: '第 2 集', volumeName: '剧集'),
+        ],
+      ],
+      contentLoader: (itemId, tab) async => {
+        'video_url': 'https://example.invalid/$itemId.mp4',
+      },
+      playerFactory: ControlledNativePlayer.new,
+      historyStore: historyStore,
+      progressReporter: (entry, {required episodeCount, force = true}) async {
+        reports.add(entry);
+        episodeCounts.add(episodeCount);
+      },
+    );
+    historyStore.onAdd = () => session.disposePlayer();
+    await session.activate(_series('a'));
+
+    await session.pause();
+    await Future<void>.delayed(Duration.zero);
+
+    expect(reports, hasLength(1));
+    expect(episodeCounts.single, 2);
+  });
 
   test('迟到 create 被丢弃：超前激活的播放器不被接管', () async {
     final gateA = Completer<void>();

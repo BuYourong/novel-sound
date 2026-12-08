@@ -9,6 +9,94 @@ import 'dart:isolate';
 
 bool isVideoKind(String kind) => kind == 'video' || kind == 'manju';
 
+/// 短剧频道与书架共用的内容分类。它和 [MediaItem.kind] 分开：
+/// kind 继续决定播放路由及存储身份，videoType 只负责展示与筛选。
+abstract final class VideoTypes {
+  static const liveAction = 'live_action';
+  static const motionComic = 'motion_comic';
+
+  /// 旧版本曾单独保存 AI 分类，现在统一并入漫剧；保留常量用于读取旧数据。
+  static const ai = 'ai';
+  static const other = 'other';
+
+  static const labels = <String, String>{
+    liveAction: '真人剧',
+    motionComic: '漫剧',
+    other: '其他',
+  };
+
+  /// 官方 `VideoContentType` 中明确的动态漫与非现实动态漫。
+  static const _motionComicContentTypes = {1004, 1007};
+
+  /// 官方 `VideoContentType` 中的短剧、短剧系列、影视剧等真人内容。
+  static const _liveActionContentTypes = {1, 2, 5, 6, 7, 1002};
+
+  /// 从官方原始字段判定分类。返回 null 表示证据不足，应保留已有分类。
+  static String? fromOfficialFields({
+    Iterable<Object?> contentTypes = const [],
+    int? aiUsageType,
+    Iterable<Object?> tags = const [],
+    Iterable<String> categories = const [],
+  }) {
+    final values = contentTypes
+        .map((value) => int.tryParse(value?.toString() ?? ''))
+        .whereType<int>()
+        .toSet();
+    final textual = <String>[
+      ...tags.map((value) => _tagTexts(value)).expand((value) => value),
+      ...categories,
+    ].map((value) => value.trim()).where((value) => value.isNotEmpty).toSet();
+
+    bool hasTag(Set<String> names) => textual.any(names.contains);
+
+    if (values.any(_motionComicContentTypes.contains) ||
+        hasTag({'漫剧', '动态漫', '动态漫画'})) {
+      return motionComic;
+    }
+    // AI 剧不再单独筛选；全 AI 或明确 AI 标签的内容并入漫剧。
+    if (aiUsageType == 2 || hasTag({'AI剧', 'AI 剧'})) return motionComic;
+    if (values.any(_liveActionContentTypes.contains) ||
+        hasTag({'真人剧', '真人短剧'})) {
+      return liveAction;
+    }
+    return null;
+  }
+
+  static List<String> _tagTexts(Object? value) {
+    if (value is String) return [value];
+    if (value is Map) {
+      return [
+        ..._tagTexts(value['text']),
+        ..._tagTexts(value['name']),
+        ..._tagTexts(value['tag_name']),
+      ];
+    }
+    if (value is Iterable) {
+      return [for (final entry in value) ..._tagTexts(entry)];
+    }
+    return const [];
+  }
+}
+
+/// 将旧 AI 分类并入漫剧；无法识别的值返回 null。
+String? normalizeVideoType(String? value) {
+  if (value == VideoTypes.ai) return VideoTypes.motionComic;
+  if (value != null && VideoTypes.labels.containsKey(value)) return value;
+  return null;
+}
+
+/// 旧数据没有 videoType 时，manju 是已确认的漫剧身份；普通 video 没有
+/// 足够信息，归入其他，不能再用它冒充“真人剧”。
+String effectiveVideoType(MediaItem item) {
+  final stored = normalizeVideoType(item.videoType);
+  if (stored != null) return stored;
+  if (item.kind == 'manju') return VideoTypes.motionComic;
+  return VideoTypes.other;
+}
+
+bool matchesVideoType(MediaItem item, String? filter) =>
+    filter == null || effectiveVideoType(item) == filter;
+
 /// Runs [parseMediaItems] on a background isolate so deep recursive payload
 /// traversal never janks the UI thread.
 Future<List<MediaItem>> parseMediaItemsAsync(Map<String, dynamic> payload) =>
@@ -37,6 +125,9 @@ class MediaItem {
   final String badge;
   final String ep;
   final String kind; // 'book' | 'video' | 'manju' | 'manga' | 'audio'
+
+  /// 官方类型补全后的展示分类；null 表示尚未确认，读取时按旧数据规则回退。
+  final String? videoType;
 
   /// 榜单条目自带的在读人数，可能是裸数字（`"12345"`）或现成文案
   /// （`"286万人在读"`）。空串表示未知。
@@ -109,6 +200,7 @@ class MediaItem {
     required this.badge,
     required this.ep,
     required this.kind,
+    this.videoType,
     this.readCount = '',
     this.creationStatus = -1,
     this.wordNumber = 0,
@@ -142,6 +234,7 @@ class MediaItem {
     String? badge,
     String? ep,
     String? kind,
+    String? videoType,
     String? readCount,
     int? creationStatus,
     int? wordNumber,
@@ -165,6 +258,7 @@ class MediaItem {
     badge: badge ?? this.badge,
     ep: ep ?? this.ep,
     kind: kind ?? this.kind,
+    videoType: videoType ?? this.videoType,
     readCount: readCount ?? this.readCount,
     creationStatus: creationStatus ?? this.creationStatus,
     wordNumber: wordNumber ?? this.wordNumber,
@@ -291,6 +385,24 @@ class MediaItem {
           _firstString(item, idKeys) ??
           '',
       kind: kind,
+      videoType: isVideoKind(kind)
+          ? VideoTypes.fromOfficialFields(
+              contentTypes: [
+                item['content_type'],
+                bd['content_type'],
+                item['video_content_type'],
+                bd['video_content_type'],
+              ],
+              aiUsageType: aiUsageType,
+              tags: [
+                item['tag_info'],
+                bd['tag_info'],
+                item['video_tag_info'],
+                bd['video_tag_info'],
+              ],
+              categories: categories,
+            )
+          : null,
       wordNumber: _asInt(bd['word_number']) ?? _asInt(item['word_number']) ?? 0,
       score: _validScore(bd['score'] ?? item['score']),
       seriesId: seriesId,
@@ -1594,6 +1706,7 @@ extension MediaItemJson on MediaItem {
     'badge': badge,
     'ep': ep,
     'kind': kind,
+    if (videoType != null) 'videoType': videoType,
     // 书旗 bookId 与番茄同为纯数字，来源必须随条目一起落盘，否则恢复后会被
     // 当成番茄书。`fanqie` 省略，旧缓存数据保持原样。
     if (source != 'fanqie') 'source': source,
@@ -1636,6 +1749,7 @@ extension MediaItemJson on MediaItem {
       badge: field('badge'),
       ep: field('ep'),
       kind: kind,
+      videoType: field('videoType').isEmpty ? null : field('videoType'),
       // 旧数据没有 source：默认番茄。
       source: source.isEmpty ? 'fanqie' : source,
       wordNumber: _asInt(map['wordNumber']) ?? 0,

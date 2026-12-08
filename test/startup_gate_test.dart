@@ -15,6 +15,8 @@ import 'package:fqapp/main.dart';
 import 'package:fqapp/pages/api_service_page.dart';
 import 'package:fqapp/pages/cached_books_page.dart';
 import 'package:fqapp/pages/home_page.dart';
+import 'package:fqapp/services/hongguo_account_coordinator.dart';
+import 'package:fqapp/services/hongguo_history_sync_service.dart';
 import 'package:fqapp/widgets/home/home_skeleton.dart';
 
 import 'support/pump_until.dart';
@@ -64,6 +66,34 @@ void main() {
     expect(find.byType(HomePage), findsOneWidget);
     expect(find.text('正在启动本地服务...'), findsNothing);
     expect(find.text('启动失败'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('回到前台时补发红果进度并拉取云端续播', (tester) async {
+    final hongguo = _RecordingHongguoLifecycleSync();
+    addTearDown(hongguo.dispose);
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: RootShell(
+            backendStarter: () async {
+              throw StateError('核心起不来');
+            },
+            hongguoAccountSync: hongguo,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    hongguo.flushCalls = 0;
+    hongguo.pullCalls = 0;
+
+    tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+    await tester.pump();
+
+    expect(hongguo.flushCalls, 1);
+    expect(hongguo.pullCalls, 1);
+    expect(hongguo.forceValues.single, isFalse);
     expect(tester.takeException(), isNull);
   });
 
@@ -206,4 +236,30 @@ void main() {
     expect(attempts, 2);
     expect(tester.takeException(), isNull);
   });
+}
+
+class _RecordingHongguoLifecycleSync extends HongguoAccountCoordinator {
+  int flushCalls = 0;
+  int pullCalls = 0;
+  final List<bool> forceValues = [];
+
+  _RecordingHongguoLifecycleSync() : super(androidOnly: false);
+
+  @override
+  bool get canWrite => true;
+
+  @override
+  bool get canPullHistory => true;
+
+  @override
+  Future<void> flushPendingProgress() async {
+    flushCalls++;
+  }
+
+  @override
+  Future<HongguoHistorySyncResult?> pullHistory({bool force = false}) async {
+    pullCalls++;
+    forceValues.add(force);
+    return null;
+  }
 }

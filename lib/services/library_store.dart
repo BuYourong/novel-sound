@@ -4,10 +4,14 @@ import 'package:flutter/foundation.dart';
 import 'package:hive_ce_flutter/hive_flutter.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/hongguo_cloud_favorite.dart';
+import '../models/media_item.dart'
+    show VideoTypes, isVideoKind, normalizeVideoType;
 import '../models/shelf_identity.dart';
 import '../models/shuqi_book.dart';
 import 'reader_bookmark_store.dart';
 import 'reader_underline_store.dart';
+import 'shelf_store.dart';
 import 'fanqie_progress_sync_service.dart';
 import 'startup_failure.dart';
 
@@ -15,6 +19,16 @@ part 'history_trim.dart';
 
 /// Source is part of a history identity. Existing records without one are
 /// Fanqie records, so defaulting here keeps old data compatible.
+class HongguoFavoriteMergeResult {
+  const HongguoFavoriteMergeResult({
+    required this.addedOrUpdated,
+    required this.skipped,
+  });
+
+  final int addedOrUpdated;
+  final int skipped;
+}
+
 String historySource(Map<String, dynamic> entry) =>
     ShelfIdentity.normalizeSource(
       entry['source']?.toString() ?? ShelfIdentity.fanqie,
@@ -566,6 +580,207 @@ class LibraryStore implements ReaderStore, FanqieProgressHistory {
       _localHistoryCount = null;
       await _histBox.flush();
       return changed;
+    });
+  }
+
+  /// 红果云端续播只更新短剧，不参与小说的整组导入或 WebDAV 删除同步。
+  /// 时间相同也视为本机较新，避免重复请求覆盖正在播放的位置。
+  Future<int> mergeHongguoCloudProgress(List<Map<String, dynamic>> records) {
+    final guard = ReadingDataWriteGuard(this);
+    return _serializeResult(() async {
+      if (!guard.canWriteHistory) throw StateError('历史已清理，请重新导入');
+      var changed = 0;
+      for (final incoming in records) {
+        final contentId =
+            incoming['seriesId']?.toString() ??
+            incoming['contentId']?.toString() ??
+            incoming['id']?.toString() ??
+            '';
+        final episodeId = incoming['episodeId']?.toString() ?? '';
+        final cloudTime = (incoming['time'] as num?)?.toInt() ?? 0;
+        if (contentId.isEmpty ||
+            episodeId.isEmpty ||
+            cloudTime <= 0 ||
+            incoming['kind'] != 'video') {
+          continue;
+        }
+        final key = historyStorageKeyFor(contentId, 'video');
+        final previous = _historyRecord(_histBox.get(key), id: key);
+        if (previous != null && previous['kind'] != 'video') continue;
+        final metadataOnly = incoming['metadataOnly'] == true;
+        final localTime = (previous?['time'] as num?)?.toInt() ?? 0;
+        if (previous != null && localTime >= cloudTime && !metadataOnly) {
+          continue;
+        }
+        if (metadataOnly) {
+          if (previous == null) continue;
+          final next = <String, dynamic>{...previous};
+          var metadataChanged = false;
+          for (final field in const ['videoType', 'categories']) {
+            final value = incoming[field];
+            if (value == null) continue;
+            final oldValue = previous[field];
+            if (field == 'videoType' &&
+                oldValue != null &&
+                oldValue.toString().isNotEmpty) {
+              continue;
+            }
+            if (oldValue?.toString() == value.toString()) continue;
+            next[field] = value;
+            metadataChanged = true;
+          }
+          if (!metadataChanged) continue;
+          next.remove('metadataOnly');
+          final clean = _historyRecord(next, id: key);
+          if (clean == null) continue;
+          await _histBox.put(key, clean);
+          changed++;
+          continue;
+        }
+
+        final next = <String, dynamic>{...?previous, ...incoming}
+          ..remove('metadataOnly');
+        // 已有展示资料不能被云端空字段覆盖；新剧才使用详情接口补齐的资料。
+        for (final field in const ['title', 'cover']) {
+          final oldValue = previous?[field]?.toString() ?? '';
+          final newValue = incoming[field]?.toString() ?? '';
+          if (oldValue.isNotEmpty && newValue.isEmpty) {
+            next[field] = oldValue;
+          }
+        }
+        next['id'] = key;
+        next['bookId'] = contentId;
+        next['seriesId'] = contentId;
+        next['source'] = ShelfIdentity.fanqie;
+        final clean = _historyRecord(next, id: key);
+        if (clean == null) continue;
+        await _histBox.put(key, clean);
+        _noteHistoryWrite(previous, clean);
+        changed++;
+      }
+      if (changed > 0) {
+        _localHistoryCount = null;
+        await _histBox.flush();
+      }
+      return changed;
+    });
+  }
+
+  /// 将红果真实追剧收藏合并到本机书架，不删除任何本机已有收藏。
+  Future<HongguoFavoriteMergeResult> mergeHongguoCloudFavorites(
+    List<HongguoCloudFavorite> favorites, {
+    int? nowMs,
+  }) {
+    return _serializeResult(() async {
+      final now = nowMs ?? DateTime.now().millisecondsSinceEpoch;
+      var merged = 0;
+      var skipped = 0;
+      for (final favorite in favorites) {
+        final history = _historyRecord(
+          _histBox.get(historyStorageKeyFor(favorite.seriesId, favorite.kind)),
+          id: favorite.seriesId,
+        );
+        final alternateHistory = favorite.kind == 'manju'
+            ? null
+            : _historyRecord(
+                _histBox.get(historyStorageKeyFor(favorite.seriesId, 'manju')),
+                id: favorite.seriesId,
+              );
+        final localTitle =
+            history?['title']?.toString() ??
+            alternateHistory?['title']?.toString() ??
+            '';
+        final localCover =
+            history?['cover']?.toString() ??
+            alternateHistory?['cover']?.toString() ??
+            '';
+        var item = favorite.toMediaItem(title: localTitle, cover: localCover);
+
+        // 已收藏条目的完整资料和分类缓存优先，不用云端空字段覆盖。
+        ShelfRecord? localRecord;
+        for (final record in ShelfStore.instance.records()) {
+          if (!isVideoKind(record.item.kind) ||
+              record.item.seriesId != favorite.seriesId) {
+            continue;
+          }
+          localRecord ??= record;
+        }
+        String? localType;
+        for (final old in [history, alternateHistory]) {
+          final value = normalizeVideoType(old?['videoType']?.toString());
+          if (value != null) {
+            localType = value;
+          } else if (old?['kind'] == 'manju') {
+            localType = VideoTypes.motionComic;
+          }
+        }
+        final recordItem = localRecord?.item;
+        if (recordItem != null) {
+          if (recordItem.videoType != null) {
+            localType =
+                normalizeVideoType(recordItem.videoType) ??
+                recordItem.videoType;
+          } else if (recordItem.kind == 'manju') {
+            localType = VideoTypes.motionComic;
+          }
+        }
+        final resolvedType =
+            normalizeVideoType(favorite.videoType) ??
+            normalizeVideoType(localType) ??
+            favorite.videoType ??
+            localType;
+        final targetKind = resolvedType == null
+            ? (localType == VideoTypes.motionComic ? 'manju' : item.kind)
+            : resolvedType == VideoTypes.motionComic
+            ? 'manju'
+            : 'video';
+        item = item.copyWith(
+          kind: targetKind,
+          videoType: resolvedType,
+          title: item.title.isEmpty ? recordItem?.title : null,
+          cover: item.cover.isEmpty ? recordItem?.cover : null,
+          episodeId: item.episodeId ?? recordItem?.episodeId,
+          ep: item.ep.isEmpty ? recordItem?.ep : null,
+          categories:
+              item.categories.isEmpty &&
+                  recordItem != null &&
+                  recordItem.categories.isNotEmpty
+              ? recordItem.categories
+              : null,
+        );
+
+        // 历史与收藏共用筛选；只补分类字段，绝不改写观看进度。
+        if (resolvedType != null) {
+          for (final entry in <(String, Map<String, dynamic>?)>[
+            (historyStorageKeyFor(favorite.seriesId, 'video'), history),
+            (
+              historyStorageKeyFor(favorite.seriesId, 'manju'),
+              alternateHistory,
+            ),
+          ]) {
+            final old = entry.$2;
+            if (old == null || old['videoType'] == resolvedType) continue;
+            old['videoType'] = resolvedType;
+            final clean = _historyRecord(old, id: entry.$1);
+            if (clean != null) await _histBox.put(entry.$1, clean);
+          }
+        }
+        if (item.title.trim().isEmpty) {
+          skipped++;
+          continue;
+        }
+        await ShelfStore.instance.importCloudFavorite(
+          item,
+          addedAt: DateTime.fromMillisecondsSinceEpoch(
+            favorite.addedAtMs > 0 ? favorite.addedAtMs : now,
+          ),
+        );
+        merged++;
+      }
+      return HongguoFavoriteMergeResult(
+        addedOrUpdated: merged,
+        skipped: skipped,
+      );
     });
   }
 

@@ -93,15 +93,16 @@ class ShelfEmptyState extends StatelessWidget {
   );
 }
 
-/// 收藏 tab 空态（官方收藏页形态）：文案随筛选变化（暂无短剧 / 暂无
-/// 漫剧 / 暂无收藏内容），下方给「找短剧」入口切到短剧 tab。
+/// 收藏 tab 空态：标题和找剧入口随当前视频分类变化。
 class ShelfCollectionEmptyState extends StatelessWidget {
   final String text;
+  final String findLabel;
   final VoidCallback? onFindDrama;
 
   const ShelfCollectionEmptyState({
     super.key,
     required this.text,
+    this.findLabel = '找短剧',
     this.onFindDrama,
   });
 
@@ -115,7 +116,7 @@ class ShelfCollectionEmptyState extends StatelessWidget {
         GlassPillButton(
           key: const Key('collection-find-drama-button'),
           icon: LucideIcons.clapperboard,
-          label: '找短剧',
+          label: findLabel,
           onPressed: onFindDrama,
         ),
     ],

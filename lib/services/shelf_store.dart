@@ -28,6 +28,10 @@ class ShelfStore {
 
   static final ShelfStore instance = ShelfStore._();
 
+  /// 用户主动收藏/取消的统一入口；云端导入和备份恢复不经过这里。
+  static Future<void> Function(MediaItem item, bool collected)?
+  userCollectionObserver;
+
   static const boxName = 'shelf';
 
   Box<dynamic>? _box;
@@ -150,27 +154,98 @@ class ShelfStore {
     if (box == null) return false;
     final key = keyOf(item);
     if (box.get(key) is Map) {
+      await _notifyUserChange(item, false);
       await box.delete(key);
       _revision.value++;
       return false;
     }
     await box.put(key, _recordOf(item, DateTime.now()));
     _revision.value++;
+    await _notifyUserChange(item, true);
     return true;
   }
 
   Future<void> add(MediaItem item) async {
     final box = _openBox;
     if (box == null) return;
-    await box.put(keyOf(item), _recordOf(item, DateTime.now()));
+    final key = keyOf(item);
+    final alreadyPresent = box.get(key) is Map;
+    await box.put(key, _recordOf(item, DateTime.now()));
+    _revision.value++;
+    if (!alreadyPresent) await _notifyUserChange(item, true);
+  }
+
+  /// 合并云端收藏：已有条目的收藏时间保持不变，避免每次同步都重排。
+  Future<void> importCloudFavorite(
+    MediaItem item, {
+    required DateTime addedAt,
+  }) async {
+    final box = _openBox;
+    if (box == null) return;
+    final key = keyOf(item);
+    final previous = box.get(key);
+    Map<dynamic, dynamic>? legacy;
+    String? legacyKey;
+    // 分类补全可能把同一部剧在 video/manju 两种旧身份间纠正。
+    // 迁移另一个视频键，保留收藏时间并避免两份重复卡片。
+    if (isVideoKind(item.kind)) {
+      final seriesId = item.seriesId ?? item.id;
+      for (final storedKey in box.keys) {
+        if (storedKey is! String || storedKey == key) continue;
+        final raw = box.get(storedKey);
+        if (raw is! Map) continue;
+        final oldItem = _itemFrom(raw, storageKey: storedKey);
+        if (oldItem == null ||
+            !isVideoKind(oldItem.kind) ||
+            oldItem.source != ShelfIdentity.fanqie ||
+            (oldItem.seriesId ?? oldItem.id) != seriesId) {
+          continue;
+        }
+        if (previous is Map) {
+          // 已有当前键时只清理重复旧键，不能用旧收藏时间覆盖当前记录。
+          if (oldItem.kind == item.kind) continue;
+          legacyKey ??= storedKey;
+          continue;
+        }
+        legacy = raw;
+        legacyKey = storedKey;
+        break;
+      }
+    }
+    final originalAddedAt = previous is Map
+        ? _addedAt(previous)
+        : legacy != null
+        ? _addedAt(legacy)
+        : addedAt;
+    final next = _recordOf(item, originalAddedAt);
+    final unchanged = previous is Map && mapEquals(previous, next);
+    if (unchanged && legacyKey == null) return;
+    if (!unchanged) await box.put(key, next);
+    if (legacyKey != null) await box.delete(legacyKey);
     _revision.value++;
   }
 
-  Future<void> removeKeys(Iterable<String> keys) async {
+  Future<void> removeKeys(
+    Iterable<String> keys, {
+    bool notifyUser = true,
+  }) async {
     final box = _openBox;
     if (box == null) return;
     final known = keys.toSet();
     if (known.isEmpty) return;
+    final removedItems = <MediaItem>[];
+    for (final key in known) {
+      final raw = box.get(key);
+      if (raw is Map) {
+        final item = _itemFrom(raw, storageKey: key);
+        if (item != null) removedItems.add(item);
+      }
+    }
+    if (notifyUser) {
+      for (final item in removedItems) {
+        await _notifyUserChange(item, false);
+      }
+    }
     await box.deleteAll(known.where(box.containsKey));
     _revision.value++;
   }
@@ -185,8 +260,11 @@ class ShelfStore {
     if (box == null) return;
     var wrote = false;
     for (final record in records) {
-      await box.put(keyOf(record.item), _recordOf(record.item, record.addedAt));
+      final key = keyOf(record.item);
+      if (box.get(key) is Map) continue;
+      await box.put(key, _recordOf(record.item, record.addedAt));
       wrote = true;
+      await _notifyUserChange(record.item, true);
     }
     if (wrote) _revision.value++;
   }
@@ -280,9 +358,22 @@ class ShelfStore {
     return true;
   }
 
+  static Future<void> _notifyUserChange(MediaItem item, bool collected) async {
+    final observer = userCollectionObserver;
+    if (observer == null ||
+        !isVideoKind(item.kind) ||
+        item.source != ShelfIdentity.fanqie) {
+      return;
+    }
+    final seriesId = item.seriesId ?? item.id;
+    if (!RegExp(r'^[0-9]{1,30}$').hasMatch(seriesId)) return;
+    await observer(item, collected);
+  }
+
   static Map<String, dynamic> _recordOf(MediaItem item, DateTime addedAt) => {
     'id': item.id,
     'kind': item.kind,
+    if (item.videoType != null) 'videoType': item.videoType,
     'title': item.title,
     'cover': item.cover,
     'author': item.author,
@@ -334,6 +425,7 @@ class ShelfStore {
       badge: raw['badge']?.toString() ?? '',
       ep: raw['ep']?.toString() ?? '',
       kind: raw['kind']?.toString() ?? 'book',
+      videoType: raw['videoType']?.toString(),
       source: source,
       intro: raw['intro']?.toString() ?? '',
       categories: [

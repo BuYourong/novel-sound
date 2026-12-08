@@ -20,7 +20,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageOps
+from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -61,6 +61,16 @@ BORDER_PAPER_SHARE = 0.008
 # than the same picture as a PNG.
 LOGO_SIZE = 384
 LOGO_QUALITY = 88
+
+# 共存版只增加左下角的“改”字徽章，主体仍与正式版一致。徽章中心和半径
+# 按 72dp 可视区归一化，确保圆形遮罩不会裁掉文字。
+COEXIST_FONT = ROOT / "assets/fonts/NotoSerifSC-Bold.otf"
+COEXIST_BADGE_CENTER = (0.275, 0.725)
+COEXIST_BADGE_RADIUS = 0.13
+COEXIST_BADGE_RING = 0.006
+COEXIST_BADGE_TEXT_SIZE = 0.18
+COEXIST_BADGE_FILL = "#E8A33D"
+COEXIST_BADGE_TEXT = "#073F4B"
 
 
 def save_png(image: Image.Image, path: Path) -> None:
@@ -204,6 +214,41 @@ def rounded_board(tile: Image.Image, size: int) -> Image.Image:
     return board
 
 
+def add_coexist_badge(tile: Image.Image,
+                      plate: tuple[int, int, int]) -> Image.Image:
+    """在共存版图标左下角绘制“改”字徽章。
+
+    所有位置均按完整画板的比例计算，先在高分辨率源图上绘制，再随图标
+    一起缩小，保证五档密度和自适应前景使用同一套几何比例。
+    """
+    badged = tile.copy()
+    width, height = badged.size
+    if width != height:
+        raise SystemExit("Coexist badge requires a square icon plate.")
+    center_x, center_y = COEXIST_BADGE_CENTER
+    center_x *= width
+    center_y *= height
+    radius = COEXIST_BADGE_RADIUS * width
+    ring = COEXIST_BADGE_RING * width
+    draw = ImageDraw.Draw(badged)
+    draw.ellipse(
+        (center_x - radius, center_y - radius,
+         center_x + radius, center_y + radius),
+        fill=COEXIST_BADGE_FILL,
+        outline=(*plate, 255),
+        width=round(ring),
+    )
+
+    font = ImageFont.truetype(
+        str(COEXIST_FONT), round(COEXIST_BADGE_TEXT_SIZE * width))
+    text = "改"
+    bounds = draw.textbbox((0, 0), text, font=font)
+    text_x = center_x - (bounds[0] + bounds[2]) / 2
+    text_y = center_y - (bounds[1] + bounds[3]) / 2
+    draw.text((text_x, text_y), text, font=font, fill=COEXIST_BADGE_TEXT)
+    return badged
+
+
 def main() -> None:
     with Image.open(SOURCE) as original:
         source = ImageOps.exif_transpose(original).convert("RGBA")
@@ -222,39 +267,49 @@ def main() -> None:
     plate = measure_plate(source)
     tile = strip_page_margin(source, plate, holes)
 
-    # Legacy and adaptive launchers see the same 72dp board; the round and
-    # adaptive variants only change the outer mask. 1152px is 6x the largest
-    # legacy output (192px), so the corner mask is cut before downsampling.
-    board = VISIBLE_SIZE * 16
-    legacy = rounded_board(tile, board)
-    round_legacy = legacy.copy()
-    round_mask = Image.new("L", legacy.size, 0)
-    ImageDraw.Draw(round_mask).ellipse(
-        (0, 0, board - 1, board - 1), fill=255)
-    round_legacy.putalpha(round_mask)
-
-    for density, scale in DENSITIES.items():
-        directory = RES / f"mipmap-{density}"
-        size = round(48 * scale)
-        save_png(legacy.resize((size, size), Image.Resampling.LANCZOS),
-                 directory / "ic_launcher.png")
-        save_png(round_legacy.resize((size, size), Image.Resampling.LANCZOS),
-                 directory / "ic_launcher_round.png")
-        foreground = place_picture(tile, round(ADAPTIVE_SIZE * scale),
-                                   round(VISIBLE_SIZE * scale), plate)
-        save_png(foreground, directory / "ic_launcher_foreground.png")
-
+    # 正式版与共存版共用主体，共存版额外生成带“_mod”后缀的整套资源。
+    android_variants = (
+        ("", tile),
+        ("_mod", add_coexist_badge(tile, plate)),
+    )
     adaptive = RES / "mipmap-anydpi-v26"
     adaptive.mkdir(parents=True, exist_ok=True)
-    adaptive_xml = '''<?xml version="1.0" encoding="utf-8"?>
+
+    for suffix, variant_tile in android_variants:
+        # Legacy and adaptive launchers see the same 72dp board; the round and
+        # adaptive variants only change the outer mask. 1152px is 6x the largest
+        # legacy output (192px), so the corner mask is cut before downsampling.
+        board = VISIBLE_SIZE * 16
+        legacy = rounded_board(variant_tile, board)
+        round_legacy = legacy.copy()
+        round_mask = Image.new("L", legacy.size, 0)
+        ImageDraw.Draw(round_mask).ellipse(
+            (0, 0, board - 1, board - 1), fill=255)
+        round_legacy.putalpha(round_mask)
+
+        for density, scale in DENSITIES.items():
+            directory = RES / f"mipmap-{density}"
+            size = round(48 * scale)
+            save_png(legacy.resize((size, size), Image.Resampling.LANCZOS),
+                     directory / f"ic_launcher{suffix}.png")
+            save_png(round_legacy.resize((size, size), Image.Resampling.LANCZOS),
+                     directory / f"ic_launcher_round{suffix}.png")
+            foreground = place_picture(
+                variant_tile, round(ADAPTIVE_SIZE * scale),
+                round(VISIBLE_SIZE * scale), plate)
+            save_png(foreground,
+                     directory / f"ic_launcher_foreground{suffix}.png")
+
+        adaptive_xml = f'''<?xml version="1.0" encoding="utf-8"?>
 <!-- Generated by scripts/generate_app_icons.py. -->
 <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
     <background android:drawable="@color/ic_launcher_background" />
-    <foreground android:drawable="@mipmap/ic_launcher_foreground" />
+    <foreground android:drawable="@mipmap/ic_launcher_foreground{suffix}" />
 </adaptive-icon>
 '''
-    for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
-        (adaptive / name).write_text(adaptive_xml, encoding="utf-8")
+        for name in (f"ic_launcher{suffix}.xml",
+                     f"ic_launcher_round{suffix}.xml"):
+            (adaptive / name).write_text(adaptive_xml, encoding="utf-8")
 
     (RES / "values").mkdir(parents=True, exist_ok=True)
     plate_hex = "#" + "".join(f"{value:02X}" for value in plate)

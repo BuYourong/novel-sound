@@ -22,6 +22,8 @@ import 'package:fqapp/services/connectivity_status.dart';
 import 'package:fqapp/services/drama_feature_preferences.dart';
 import 'package:fqapp/services/fanqie_account_sync_coordinator.dart';
 import 'package:fqapp/services/fanqie_progress_sync_service.dart';
+import 'package:fqapp/services/hongguo_account_coordinator.dart';
+import 'package:fqapp/services/hongguo_history_sync_service.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/reader_underline_store.dart';
 import 'package:fqapp/services/secure_key_provider.dart';
@@ -174,7 +176,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('收藏'), findsNothing);
       expect(find.byKey(const Key('library-shelf-kind-video')), findsNothing);
-      expect(find.byKey(const Key('library-shelf-kind-manju')), findsNothing);
+      expect(
+        find.byKey(const Key('library-video-type-motion_comic')),
+        findsNothing,
+      );
       expect(find.text('架上小说'), findsWidgets);
       expect(find.text('架上短剧'), findsNothing);
       expect(find.text('架上漫剧'), findsNothing);
@@ -217,6 +222,14 @@ void main() {
       expect(find.text('历史里的书'), findsWidgets);
       expect(find.text('书架里的书'), findsNothing);
       expect(find.text('第4章 · 50%'), findsWidgets);
+      expect(find.byKey(const Key('library-shelf-kind-video')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const Key('library-video-type-live_action')),
+        findsOneWidget,
+      );
+      expect(find.text('历史里的书'), findsNothing);
     });
 
     testWidgets('有总章数时显示「第 N/M 章」，读完整本显示「共 M 章·已读完」（issue #110）', (
@@ -514,20 +527,22 @@ void main() {
       expect(find.text('追的漫剧'), findsWidgets);
       expect(find.text('架上小说'), findsNothing);
 
-      // 类型筛选：短剧只剩 video，漫剧只剩 manju，全部恢复两条都在。
-      await tester.tap(
-        find.byKey(const Key('library-collection-filter-video')),
-      );
+      // 收藏不再默认选中短剧；先选第一层，再验证第二层分类。
+      await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+      await tester.pumpAndSettle();
+      expect(find.text('追的短剧'), findsWidgets);
+      expect(find.text('追的漫剧'), findsWidgets);
+      await tester.tap(find.byKey(const Key('library-video-type-live_action')));
       await tester.pumpAndSettle();
       expect(find.text('追的短剧'), findsWidgets);
       expect(find.text('追的漫剧'), findsNothing);
       await tester.tap(
-        find.byKey(const Key('library-collection-filter-manju')),
+        find.byKey(const Key('library-video-type-motion_comic')),
       );
       await tester.pumpAndSettle();
       expect(find.text('追的短剧'), findsNothing);
       expect(find.text('追的漫剧'), findsWidgets);
-      await tester.tap(find.byKey(const Key('library-collection-filter-all')));
+      await tester.tap(find.byKey(const Key('library-video-type-all')));
       await tester.pumpAndSettle();
       expect(find.text('追的短剧'), findsWidgets);
       expect(find.text('追的漫剧'), findsWidgets);
@@ -576,9 +591,11 @@ void main() {
       await tester.tap(find.text('收藏'));
       await tester.pumpAndSettle();
 
-      // 有短剧、无漫剧：切到漫剧筛选是「暂无漫剧」+ 找短剧入口。
+      // 有真人剧、无漫剧：先选短剧，再切到漫剧筛选。
+      await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+      await tester.pumpAndSettle();
       await tester.tap(
-        find.byKey(const Key('library-collection-filter-manju')),
+        find.byKey(const Key('library-video-type-motion_comic')),
       );
       await tester.pumpAndSettle();
       expect(find.text('暂无漫剧'), findsOneWidget);
@@ -786,12 +803,14 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     });
 
-    testWidgets('进入书架限频同步云进度，下拉刷新强制同步书架', (tester) async {
+    testWidgets('进入书架限频同步番茄与红果云进度，下拉强制刷新', (tester) async {
       final sync = _RecordingAccountSync();
+      final hongguo = _RecordingHongguoSync();
       final index = ValueNotifier<int?>(0);
       addTearDown(index.dispose);
       addTearDown(() {
         sync.dispose();
+        hongguo.dispose();
         return tester.pumpWidget(const SizedBox.shrink());
       });
       Widget host() => MaterialApp(
@@ -803,6 +822,7 @@ void main() {
               LibraryPage(
                 shellIndex: 0,
                 accountSync: sync,
+                hongguoAccountSync: hongguo,
                 cacheStore: MemoryChapterCache(),
                 connectivity: () async => (online: false, metered: false),
               ),
@@ -816,17 +836,22 @@ void main() {
       await tester.pumpAndSettle();
       expect(sync.pullCalls, 1);
       expect(sync.forceShelfValues.single, isFalse);
+      expect(hongguo.pullCalls, 1);
+      expect(hongguo.forceValues.single, isFalse);
 
       index.value = 1;
       await tester.pumpAndSettle();
       index.value = 0;
       await tester.pumpAndSettle();
       expect(sync.pullCalls, 1, reason: '60 秒内重复进入不重复请求');
+      expect(hongguo.pullCalls, 1, reason: '红果同样限频');
 
       await tester.drag(find.byType(RefreshIndicator), const Offset(0, 420));
       await tester.pumpAndSettle();
       expect(sync.pullCalls, 2);
       expect(sync.forceShelfValues.last, isTrue);
+      expect(hongguo.pullCalls, 2);
+      expect(hongguo.forceValues.last, isTrue);
     });
 
     testWidgets('空书架显示官方文案，去书城找书回调首页', (tester) async {
@@ -1385,11 +1410,26 @@ class _RecordingAccountSync extends FanqieAccountSyncCoordinator {
   }
 }
 
+class _RecordingHongguoSync extends HongguoAccountCoordinator {
+  int pullCalls = 0;
+  final List<bool> forceValues = [];
+
+  _RecordingHongguoSync() : super(androidOnly: false);
+
+  @override
+  Future<HongguoHistorySyncResult?> pullHistory({bool force = false}) async {
+    pullCalls++;
+    forceValues.add(force);
+    return null;
+  }
+}
+
 MediaItem _item(
   String id, {
   String? title,
   String kind = 'book',
   String? seriesId,
+  String? videoType,
 }) => MediaItem(
   id: id,
   title: title ?? id,
@@ -1399,6 +1439,7 @@ MediaItem _item(
   ep: '120',
   kind: kind,
   seriesId: seriesId,
+  videoType: videoType ?? (kind == 'video' ? VideoTypes.liveAction : null),
 );
 
 /// A `ChapterCacheStore` whose catalogue scan the test controls, so the page's

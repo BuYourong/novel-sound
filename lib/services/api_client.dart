@@ -108,6 +108,65 @@ class ApiClient {
     return _decodeAsync(response);
   }
 
+  /// 红果云端续播历史。Cookie 只放在本地 POST body，核心使用固定只读上游。
+  Future<Map<String, dynamic>> hongguoHistory({
+    required String cookie,
+    int limit = 50,
+  }) async {
+    final response = await _get(
+      '$_base/api/v1/account/hongguo/history',
+      method: 'POST',
+      body: Uint8List.fromList(
+        utf8.encode(jsonEncode({'cookie': cookie, 'limit': limit})),
+      ),
+    );
+    return _decodeAsync(response);
+  }
+
+  /// 红果当前账号的短剧追剧收藏，Cookie 不进入 URL 或日志。
+  Future<Map<String, dynamic>> hongguoFavorites({
+    required String cookie,
+    String targetUserId = '',
+  }) async {
+    final response = await _get(
+      '$_base/api/v1/account/hongguo/favorites',
+      method: 'POST',
+      body: Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({'cookie': cookie, 'target_user_id': targetUserId}),
+        ),
+      ),
+    );
+    return _decodeAsync(response);
+  }
+
+  /// 红果单部短剧追剧/取消。受理成功后仍需重新读取收藏列表确认。
+  Future<void> hongguoUpdateFavorite({
+    required String cookie,
+    required String seriesId,
+    required bool collected,
+  }) async {
+    final response = await _accountWrite(
+      '/api/v1/account/hongguo/favorites/update',
+      cookie: cookie,
+      body: {'series_id': seriesId, 'collected': collected},
+    );
+    _checkAccountWrite(response);
+  }
+
+  /// 受限的红果单集进度上传；是否允许自动调用由核心能力位决定。
+  Future<void> hongguoUploadProgress({
+    required String cookie,
+    required Map<String, dynamic> report,
+  }) async {
+    final response = await _accountWrite(
+      '/api/v1/account/hongguo/progress',
+      cookie: cookie,
+      body: {'report': report},
+    );
+    _checkAccountWrite(response);
+  }
+
   /// Preserve the detail payload for later interpretation instead of dropping
   /// fields through the display model. This endpoint needs no account cookie.
   Future<Map<String, dynamic>> fanqieBookMetadata(String bookId) async =>
@@ -240,7 +299,11 @@ class ApiClient {
     if (upstream is Map && upstream['code'] != 0) {
       final code = upstream['code'];
       final numeric = code is int ? code : int.tryParse('$code');
-      if (numeric == 401 || numeric == 403) {
+      final message = upstream['message']?.toString() ?? '';
+      if (numeric == 401 ||
+          numeric == 403 ||
+          numeric == 101108 ||
+          message.contains('NOT_LOGIN')) {
         throw ApiException('登录已失效，请重新登录', upstreamCode: numeric);
       }
       throw ApiException(

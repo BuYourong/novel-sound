@@ -67,6 +67,11 @@ android {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = if (coexistBuild) "com.fqapp.fqapp.mod" else "com.fqapp.fqapp"
         manifestPlaceholders["appLabel"] = if (coexistBuild) "什锦铺·改" else "什锦铺"
+        // 共存版使用带“改”字角标的图标，避免与正式版同时安装时混淆。
+        manifestPlaceholders["appIcon"] =
+            if (coexistBuild) "@mipmap/ic_launcher_mod" else "@mipmap/ic_launcher"
+        manifestPlaceholders["appRoundIcon"] =
+            if (coexistBuild) "@mipmap/ic_launcher_round_mod" else "@mipmap/ic_launcher_round"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion

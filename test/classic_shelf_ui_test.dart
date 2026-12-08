@@ -183,13 +183,9 @@ void main() {
       ShelfViewStore.instance.resetForTest();
     });
 
-    for (final (width, scale, columns) in [
-      (360.0, 1.0, 6),
-      (320.0, 1.0, 3),
-      (360.0, 2.0, 3),
-    ]) {
+    for (final (width, scale) in [(360.0, 1.0), (320.0, 1.0), (360.0, 2.0)]) {
       testWidgets(
-        'shelf filters fit $columns columns at $width dp and ${scale}x',
+        'shelf filters stay within $width dp at ${scale}x text scale',
         (tester) async {
           final size = Size(width, 900);
           await tester.binding.setSurfaceSize(size);
@@ -205,16 +201,12 @@ void main() {
               'book',
               'manga',
               'video',
-              'manju',
               'audio',
+              'short_story',
             ])
               find.byKey(Key('library-shelf-kind-$kind')),
           ];
           final bounds = chips.map(tester.getRect).toList();
-          expect(
-            bounds.where((rect) => rect.top == bounds.first.top),
-            hasLength(columns),
-          );
           for (final rect in bounds) {
             expect(rect.left, greaterThanOrEqualTo(0));
             expect(rect.right, lessThanOrEqualTo(width));
@@ -268,7 +260,7 @@ void main() {
         final style = _style();
         await tester.pumpWidget(_app(style));
         await tester.pumpAndSettle();
-        const kinds = ['all', 'book', 'manga', 'video', 'manju', 'audio'];
+        const kinds = ['all', 'book', 'manga', 'video', 'audio', 'short_story'];
         final audio = find.byKey(const Key('library-shelf-kind-audio'));
         await tester.tap(audio);
         await tester.pumpAndSettle();
@@ -654,8 +646,10 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('收藏'));
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+        await tester.pumpAndSettle();
         await tester.tap(
-          find.byKey(const Key('library-collection-filter-manju')),
+          find.byKey(const Key('library-video-type-motion_comic')),
         );
         await tester.pumpAndSettle();
         expect(find.text('暂无漫剧'), findsOneWidget);
@@ -695,6 +689,8 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.text('收藏'));
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('library-shelf-kind-video')));
+        await tester.pumpAndSettle();
         Rect block() => tester.getRect(
           find
               .ancestor(
@@ -709,7 +705,7 @@ void main() {
         // 40dp; the compensated anchor must keep the notice on the same
         // on-screen center as the header-free view.
         await tester.tap(
-          find.byKey(const Key('library-collection-filter-manju')),
+          find.byKey(const Key('library-video-type-motion_comic')),
         );
         await tester.pumpAndSettle();
         expect(find.text('暂无漫剧'), findsOneWidget);

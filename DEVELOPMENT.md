@@ -231,8 +231,8 @@ flutter build apk --release --target-platform android-arm64
 `--target-platform android-arm,android-arm64 --split-per-abi` 出两个分包；x86/x86_64 设备不提供。
 
 本地修改版需要与正式版共存时，在构建前设置 `FQAPP_COEXIST=true`。包名变为
-`com.fqapp.fqapp.mod`，显示名为「什锦铺·改」，两份应用的数据各自独立。未设置时使用正式包名和名称；
-该开关不改变签名要求。PowerShell 示例：
+`com.fqapp.fqapp.mod`，显示名为「什锦铺·改」，图标带“改”字角标，两份应用的数据各自独立。
+未设置时使用正式包名、名称和图标；该开关不改变签名要求。PowerShell 示例：
 
 ```powershell
 $env:FQAPP_COEXIST = 'true'

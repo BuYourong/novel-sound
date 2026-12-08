@@ -27,6 +27,7 @@ import '../services/classic_shelf_layout.dart';
 import '../services/connectivity_status.dart';
 import '../services/desktop_platform.dart';
 import '../services/fanqie_account_sync_coordinator.dart';
+import '../services/hongguo_account_coordinator.dart';
 import '../services/imported_book_store.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
@@ -39,7 +40,6 @@ import '../services/shelf_view_store.dart';
 import '../services/update_check_gate.dart';
 import '../widgets/bookshelf_card.dart';
 import '../widgets/desktop_shell_scope.dart';
-import '../widgets/home/home_chip.dart';
 import '../widgets/home/home_design.dart';
 import '../widgets/shelf/book_collection_tiles.dart';
 import '../widgets/shelf/shelf_collection_view.dart';
@@ -78,7 +78,6 @@ part 'library_page_actions.dart';
 part 'library_shelf_chrome.dart';
 part 'library_shelf_entry.dart';
 part 'library_shelf_views.dart';
-part 'library_shelf_widgets.dart';
 
 /// 顶栏一级 tab 的官方文案（amg.xml 的 SlidingTabLayout；顺序同官方
 /// 书架页：书架 / 历史 / 收藏）。官方还有「圈子」，本地无此功能不设。
@@ -139,6 +138,9 @@ class LibraryPage extends StatefulWidget {
   /// 番茄账号同步入口；测试可注入记录探针，缺省使用应用级协调器。
   final FanqieAccountSyncCoordinator? accountSync;
 
+  /// 红果观看进度同步入口；与番茄账号会话和限频状态完全独立。
+  final HongguoAccountCoordinator? hongguoAccountSync;
+
   /// 本页在壳层里的下标，用来判断 [shellVisibleTab] 是否指向自己。
   ///
   /// 独立页面/测试把它设成宿主的下标即可；默认按主壳层的顺序取 2。
@@ -156,6 +158,7 @@ class LibraryPage extends StatefulWidget {
     this.chapterCountLoader,
     this.updateCheckInterval = const Duration(minutes: 10),
     this.accountSync,
+    this.hongguoAccountSync,
     this.shellIndex = 2,
   });
 
@@ -186,6 +189,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     active: _tab == _cachedTabIndex,
     readerStore: widget.readerStore,
     onBrowse: widget.onBrowse,
+    selectedKind: _kindFilter,
+    selectedVideoType: _videoTypeFilter,
+    onKindChanged: (value) => setState(() => _setActiveKind(value)),
+    onVideoTypeChanged: (value) => setState(() => _setActiveVideoType(value)),
     emptyBuilder: AppStyleTokens.of(context).isClassic
         ? (_) => _ClassicEmptyNotice(
             icon: LucideIcons.book_open,
@@ -343,21 +350,35 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   List<_ShelfEntry> _browseHistory = const [];
   List<_ShelfEntry> _collection = const [];
 
-  /// 收藏 tab 的类型筛选：null 全部 / video 短剧 / manju 漫剧（官方还有
-  /// 「其他视频」，本地没有这种 kind，不放空壳胶囊）。
-  String? _collectionFilter;
+  /// 书架、浏览历史、收藏、已缓存共用同一组分类选择。
+  String? _kindFilter;
 
-  /// 书架 tab 的媒介类型筛选:null 全部 / book 小说 / manga 漫画 /
-  /// video 短剧 / manju 漫剧 / audio 听书。书架 tab 收全部条目,
-  /// 「收藏」tab 仍是视频源的独立视图。
-  String? _shelfKindFilter;
+  /// 短剧第一层选中后的第二层视频分类；null 表示该大类下的全部。
+  String? _videoTypeFilter;
+
+  String? get _activeKindFilter => _kindFilter;
+  String? get _activeVideoType => _videoTypeFilter;
+
+  void _setActiveKind(String? value) {
+    _kindFilter = value;
+    if (value != 'video') _videoTypeFilter = null;
+  }
+
+  void _setActiveVideoType(String? value) {
+    _videoTypeFilter = value;
+  }
+
   bool _visible = false;
   final Map<String, int> _latestChapterCounts = {};
   final _updateChecks = UpdateCheckGate();
   final _accountSyncChecks = UpdateCheckGate();
+  final _hongguoSyncChecks = UpdateCheckGate();
 
   FanqieAccountSyncCoordinator get _accountSync =>
       widget.accountSync ?? FanqieAccountSyncCoordinator.instance;
+
+  HongguoAccountCoordinator get _hongguoSync =>
+      widget.hongguoAccountSync ?? HongguoAccountCoordinator.instance;
 
   /// 离线缓存扫描结果（源限定键，如 `book:123`）。扫描完成前「已缓存」
   /// 来源筛选不匹配任何行，页面显示「正在检查离线缓存…」；扫描失败时
@@ -436,6 +457,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
       _load();
       unawaited(_refreshUpdates());
       unawaited(_refreshAccountSync());
+      unawaited(_refreshHongguoSync());
       if (!_cacheScanComplete) unawaited(_scanCache());
     }
   }
@@ -446,10 +468,10 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     final wasCached = _tab == _classicTabKeys.length - 1;
     if (!DramaFeaturePreferences.visible) {
       if (_tab == 2) _tab = 0;
-      if (!DramaFeaturePreferences.allowsKind(_shelfKindFilter)) {
-        _shelfKindFilter = null;
+      if (!DramaFeaturePreferences.allowsKind(_kindFilter)) {
+        _kindFilter = null;
       }
-      _collectionFilter = null;
+      _videoTypeFilter = null;
       _editing = false;
       _selected.clear();
       _tabProgress.value = 0;
@@ -531,10 +553,23 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
         force: force,
       );
 
+  Future<void> _refreshHongguoSync({bool force = false}) =>
+      _hongguoSyncChecks.run(
+        () async {
+          await Future.wait([
+            _hongguoSync.pullHistory(force: force),
+            _hongguoSync.pullFavorites(force: force),
+          ]);
+        },
+        interval: const Duration(seconds: 60),
+        force: force,
+      );
+
   Future<void> _refreshShelfContent({bool force = false}) async {
     await Future.wait([
       _refreshUpdates(force: force),
       _refreshAccountSync(force: force),
+      _refreshHongguoSync(force: force),
     ]);
     if (mounted && _visible) _load();
   }
@@ -602,6 +637,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     if (_visible && state == AppLifecycleState.resumed) {
       unawaited(_refreshUpdates());
       unawaited(_refreshAccountSync());
+      unawaited(_refreshHongguoSync());
     }
   }
 
@@ -618,8 +654,8 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     };
     setState(() {
       final records = ShelfStore.instance.records();
-      // 书架 tab 收全部条目(小说 / 漫画 / 短剧 / 漫剧 / 听书),媒介区分
-      // 交给 `_shelfKindFilter`;收藏 tab 保留视频源的独立视图。
+      // 书架包含全部内容大类；短剧/漫剧只是播放身份，统一由两层筛选处理。
+      // 收藏 tab 保留视频源的独立视图。
       _shelf = _shelfEntries(records, byIdentity);
       _collection = _shelfEntries([
         for (final record in records)

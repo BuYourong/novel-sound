@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 
+import '../models/media_item.dart';
 import '../services/cached_library.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/library_store.dart';
+import '../services/shelf_store.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/shelf/shelf_cover_image.dart';
 import '../widgets/shelf/shelf_empty.dart';
@@ -23,12 +25,22 @@ class LibraryCachedView extends StatefulWidget {
     this.onBrowse,
     this.readerStore,
     this.emptyBuilder,
+    this.selectedKind,
+    this.selectedVideoType,
+    this.onKindChanged,
+    this.onVideoTypeChanged,
   });
   final CachedLibrary library;
   final bool active;
   final VoidCallback? onBrowse;
   final ReaderStore? readerStore;
   final WidgetBuilder? emptyBuilder;
+
+  /// 与书架、历史、收藏共用的两层分类状态。
+  final String? selectedKind;
+  final String? selectedVideoType;
+  final ValueChanged<String?>? onKindChanged;
+  final ValueChanged<String?>? onVideoTypeChanged;
 
   @override
   State<LibraryCachedView> createState() => _LibraryCachedViewState();
@@ -37,7 +49,6 @@ class LibraryCachedView extends StatefulWidget {
 class _LibraryCachedViewState extends State<LibraryCachedView>
     with WidgetsBindingObserver {
   CachedLibrarySnapshot? _snapshot;
-  String? _kind;
   bool _failed = false;
   bool _refreshing = false;
   bool _pending = false;
@@ -67,7 +78,6 @@ class _LibraryCachedViewState extends State<LibraryCachedView>
   void didUpdateWidget(covariant LibraryCachedView oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.active && !oldWidget.active) {
-      _kind = null;
       unawaited(_reload());
     }
   }
@@ -87,6 +97,32 @@ class _LibraryCachedViewState extends State<LibraryCachedView>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) unawaited(_reload());
+  }
+
+  /// 未选大类时按内容类型分组；选中短剧子分类时只保留一个对应分组。
+  List<(String, List<CachedContent>)> _visibleGroups(
+    List<CachedContent> entries,
+  ) {
+    final kind = widget.selectedKind;
+    if (kind != null) {
+      final label = kind == 'video' && widget.selectedVideoType != null
+          ? VideoTypes.labels[widget.selectedVideoType] ?? '短剧'
+          : ShelfKindFilter.labels[kind] ?? '内容';
+      return [(label, entries)];
+    }
+    final groups = <(String, List<CachedContent>)>[];
+    for (final group in ShelfKindFilter.labels.entries) {
+      if (group.key == null) continue;
+      final rows = entries
+          .where(
+            (entry) => group.key == 'video'
+                ? isVideoKind(entry.item.kind)
+                : entry.item.kind == group.key,
+          )
+          .toList();
+      if (rows.isNotEmpty) groups.add((group.value, rows));
+    }
+    return groups;
   }
 
   Future<void> _reload() async {
@@ -230,11 +266,30 @@ class _LibraryCachedViewState extends State<LibraryCachedView>
   @override
   Widget build(BuildContext context) {
     final snapshot = _snapshot;
+    final shelfTypes = <String, String>{};
+    for (final record in ShelfStore.instance.records()) {
+      final type = record.item.videoType;
+      if (type != null) {
+        shelfTypes[record.item.seriesId ?? record.item.id] = type;
+      }
+    }
+    bool matches(CachedContent entry) {
+      final item = entry.item;
+      final kind = widget.selectedKind;
+      if (kind == 'video') {
+        if (!isVideoKind(item.kind)) return false;
+        final resolved =
+            normalizeVideoType(item.videoType) ??
+            shelfTypes[item.seriesId ?? item.id];
+        if (widget.selectedVideoType == null) return true;
+        return effectiveVideoType(item.copyWith(videoType: resolved)) ==
+            widget.selectedVideoType;
+      }
+      return kind == null || item.kind == kind;
+    }
+
     final entries =
-        snapshot?.entries
-            .where((entry) => _kind == null || entry.item.kind == _kind)
-            .toList() ??
-        const <CachedContent>[];
+        snapshot?.entries.where(matches).toList() ?? const <CachedContent>[];
     return RefreshIndicator(
       onRefresh: _reload,
       child: CustomScrollView(
@@ -269,17 +324,25 @@ class _LibraryCachedViewState extends State<LibraryCachedView>
               padding: const EdgeInsets.fromLTRB(24, 12, 24, 0),
               sliver: SliverToBoxAdapter(
                 child: ShelfKindFilter(
-                  selected: _kind,
+                  selected: widget.selectedKind,
+                  videoType: widget.selectedVideoType,
                   includeHiddenKinds: true,
-                  onChanged: (kind) => setState(() => _kind = kind),
+                  onChanged: (kind) => widget.onKindChanged?.call(kind),
+                  onVideoTypeChanged: (type) =>
+                      widget.onVideoTypeChanged?.call(type),
                 ),
               ),
             ),
-            if (_kind != null && entries.isEmpty)
+            if (widget.selectedKind != null && entries.isEmpty)
               SliverFillRemaining(
                 hasScrollBody: false,
                 child: Center(
-                  child: Text('暂无已缓存的${ShelfKindFilter.labels[_kind]}'),
+                  child: Text(
+                    widget.selectedKind == 'video' &&
+                            widget.selectedVideoType != null
+                        ? '暂无已缓存的${VideoTypes.labels[widget.selectedVideoType]}'
+                        : '暂无已缓存的${ShelfKindFilter.labels[widget.selectedKind]}',
+                  ),
                 ),
               )
             else if (snapshot.entries.isEmpty &&
@@ -292,29 +355,21 @@ class _LibraryCachedViewState extends State<LibraryCachedView>
                     ShelfCachedEmptyState(onBrowse: widget.onBrowse),
               )
             else
-              for (final group in ShelfKindFilter.labels.entries)
-                if (group.key != null &&
-                    entries.any((e) => e.item.kind == group.key)) ...[
-                  SliverToBoxAdapter(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
-                      child: Text(
-                        group.value,
-                        style: Theme.of(context).textTheme.titleMedium,
-                      ),
+              for (final group in _visibleGroups(entries)) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(24, 16, 24, 8),
+                    child: Text(
+                      group.$1,
+                      style: Theme.of(context).textTheme.titleMedium,
                     ),
                   ),
-                  SliverList.builder(
-                    itemCount: entries
-                        .where((e) => e.item.kind == group.key)
-                        .length,
-                    itemBuilder: (context, index) => _row(
-                      entries
-                          .where((e) => e.item.kind == group.key)
-                          .elementAt(index),
-                    ),
-                  ),
-                ],
+                ),
+                SliverList.builder(
+                  itemCount: group.$2.length,
+                  itemBuilder: (context, index) => _row(group.$2[index]),
+                ),
+              ],
             SliverToBoxAdapter(
               child: SizedBox(height: DockLayout.scrollPaddingOf(context) + 24),
             ),

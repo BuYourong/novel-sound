@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../pages/about_page.dart';
 import '../../pages/cached_books_page.dart';
 import '../../pages/cached_dramas_page.dart';
+import '../../pages/fanqie_history_import_page.dart';
 import '../../pages/library_backup_page.dart';
 import '../../pages/settings_page.dart';
 import '../../services/app_style_tokens.dart';
@@ -35,6 +36,15 @@ class MineEntries extends StatelessWidget {
           subtitle: '管理已下载的离线内容',
           icon: CupertinoIcons.tray_arrow_down,
           onTap: () => _showCacheChoices(context),
+        ),
+        SizedBox(height: style.entryGap),
+        FeatureEntry(
+          key: const ValueKey('mine-accounts'),
+          title: '账号管理',
+          subtitle: '管理番茄小说与红果短剧账号',
+          icon: CupertinoIcons.person_crop_circle_badge_checkmark,
+          onTap: () =>
+              _push(context, const FanqieHistoryImportPage(accountOnly: true)),
         ),
         SizedBox(height: style.entryGap),
         FeatureEntry(

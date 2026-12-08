@@ -146,7 +146,18 @@ mixin _LibraryClassicViews on _LibraryClassicChrome {
     final palette = HomePalette.of(context);
     return Column(
       children: [
-        if (!_editing && tab != 1) _classicToolbar(palette, tab),
+        if (!_editing && tab != 1)
+          _classicToolbar(palette, tab)
+        else if (!_editing)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+              ShelfTokens.screenPadding,
+              8,
+              ShelfTokens.screenPadding,
+              6,
+            ),
+            child: _classicKindFilter(),
+          ),
         if (_classicHasFiltersForTab(tab)) _classicFilterStatus(palette, tab),
         if (tab != 1 &&
             ShelfViewStore.instance.state.source == ShelfSourceFilter.cached)
@@ -243,14 +254,12 @@ mixin _LibraryClassicViews on _LibraryClassicChrome {
                 _categoryForTab(tab) == ShelfCategory.all))) {
       return _ClassicEmptyNotice(
         icon: LucideIcons.clapperboard,
-        title: switch (_collectionFilter) {
-          'video' => '暂无短剧',
-          'manju' => '暂无漫剧',
-          _ => '暂无收藏内容',
-        },
+        title: _videoTypeFilter == null
+            ? '暂无收藏内容'
+            : '暂无${VideoTypes.labels[_videoTypeFilter] ?? '收藏'}',
         actionLabel: widget.onFindDrama == null
             ? null
-            : _collectionFilter == 'manju'
+            : _videoTypeFilter == VideoTypes.motionComic
             ? '找漫剧'
             : '找短剧',
         actionKey: const Key('collection-find-drama-button'),

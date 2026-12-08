@@ -17,6 +17,9 @@ class FanqieAccountSession extends ChangeNotifier {
   static const storageKey = 'fanqie_account_cookie_v1';
   static const _sessionNames = {'sessionid', 'sessionid_ss', 'sid_tt'};
 
+  /// 子类使用独立存储键，避免两个账号互相覆盖或清除。
+  String get storageKeyName => storageKey;
+
   final SecureKeyStorage _storage;
   String? _cookie;
   bool _restored = false;
@@ -29,11 +32,11 @@ class FanqieAccountSession extends ChangeNotifier {
     if (_restored) return;
     _restored = true;
     try {
-      final saved = await _storage.read(storageKey);
+      final saved = await _storage.read(storageKeyName);
       if (saved != null && validCookie(saved)) {
         _cookie = saved;
       } else if (saved != null) {
-        await _storage.delete(storageKey);
+        await _storage.delete(storageKeyName);
       }
     } catch (_) {
       // 安全存储暂时不可用时按未登录处理，不阻塞阅读；下次启动允许重试。
@@ -47,7 +50,7 @@ class FanqieAccountSession extends ChangeNotifier {
     if (!validCookie(cookie)) {
       throw const FormatException('未取得有效登录态，请重新登录');
     }
-    await _storage.write(storageKey, cookie);
+    await _storage.write(storageKeyName, cookie);
     _cookie = cookie;
     _restored = true;
     notifyListeners();
@@ -56,7 +59,7 @@ class FanqieAccountSession extends ChangeNotifier {
   Future<void> clear() async {
     _cookie = null;
     try {
-      await _storage.delete(storageKey);
+      await _storage.delete(storageKeyName);
     } finally {
       notifyListeners();
     }
@@ -78,4 +81,20 @@ class FanqieAccountSession extends ChangeNotifier {
 
   @override
   String toString() => 'FanqieAccountSession(loggedIn=$isLoggedIn)';
+}
+
+/// 红果网页登录 Cookie 的独立安全存储与状态。
+///
+/// 红果与番茄的 WebView 会话、业务接口和存储键均分开，退出其中一个不会
+/// 删除另一个的登录态。Cookie 同样不得进入日志、备份或多端同步文件。
+class HongguoAccountSession extends FanqieAccountSession {
+  HongguoAccountSession({super.storage});
+
+  static const storageKey = 'hongguo_account_cookie_v1';
+
+  @override
+  String get storageKeyName => storageKey;
+
+  @override
+  String toString() => 'HongguoAccountSession(loggedIn=$isLoggedIn)';
 }

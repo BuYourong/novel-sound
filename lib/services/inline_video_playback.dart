@@ -16,6 +16,7 @@ import 'drama_download_store.dart';
 import 'drama_mute_preferences.dart';
 import 'desktop_platform.dart' show isWindowsDesktop;
 import 'episode_source_cache.dart';
+import 'hongguo_account_coordinator.dart';
 import 'library_store.dart';
 import 'native_player.dart';
 import 'playback_issue.dart';
@@ -47,6 +48,12 @@ class InlineVideoPlayback {
     this.playerFactory,
     EpisodeSourceCache? sources,
     this.historyStore,
+    Future<void> Function(
+      Map<String, dynamic> entry, {
+      required int episodeCount,
+      bool force,
+    })?
+    progressReporter,
     PlayerPool? pool,
   }) : pool = pool ?? PlayerPool() {
     // The address cache is page-local: it keeps {url,keyHex} for at most two
@@ -59,6 +66,9 @@ class InlineVideoPlayback {
                 await _content(chapter.itemId, prefetch: prefetch),
               ),
         );
+    _progressReporter =
+        progressReporter ??
+        HongguoAccountCoordinator.instance.reportVideoProgress;
   }
 
   /// The page's shared player pool (`ShortPlayerSharePool`). A parked player is
@@ -73,6 +83,12 @@ class InlineVideoPlayback {
   contentLoader;
   final NativePlayer Function()? playerFactory;
   final ReaderStore? historyStore;
+  late final Future<void> Function(
+    Map<String, dynamic> entry, {
+    required int episodeCount,
+    bool force,
+  })
+  _progressReporter;
   late final EpisodeSourceCache _sources;
 
   /// Texture of the current player, `null` while nothing is mounted.
@@ -1285,6 +1301,17 @@ class InlineVideoPlayback {
     // when a picker backgrounds the app after another player saved progress.
     // Playback or an explicit seek makes this session writable again.
     _progressDirty = false;
-    return _history.save(_historyEntry(series, contentId, index, player));
+    final entry = _historyEntry(series, contentId, index, player);
+    // 保存可能排队等待；期间销毁或换剧会清空/替换目录，必须使用当前快照。
+    final episodeCount = _episodes.length;
+    return _history.save(entry).then<void>((_) {
+      // 与全屏播放页一致：上报失败不能影响本地历史和播放器释放。
+      unawaited(
+        _progressReporter(
+          entry,
+          episodeCount: episodeCount,
+        ).catchError((Object _) {}),
+      );
+    });
   }
 }

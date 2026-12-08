@@ -155,9 +155,11 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     await _persist(() => view.setFilter(ShelfReadingFilter.all));
     await _persist(() => view.setSource(ShelfSourceFilter.all));
     await _persist(() => view.setCategoryOf(_scope, ShelfCategory.all));
-    if (mounted && _tab == 2) setState(() => _collectionFilter = null);
-    if (mounted && _tab == 0 && _shelfKindFilter != null) {
-      setState(() => _shelfKindFilter = null);
+    if (mounted && (_activeKindFilter != null || _activeVideoType != null)) {
+      setState(() {
+        _kindFilter = null;
+        _videoTypeFilter = null;
+      });
     }
   }
 
@@ -345,7 +347,7 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
   };
 
   /// 当前 tab 的可见条目：历史只按分类过滤、保持时间倒序；书架与收藏走
-  /// 同一套排序 / 阅读状态 / 来源 / 分类投影（收藏先按 video/manju 过滤）。
+  /// 同一套排序 / 阅读状态 / 来源 / 分类投影，四个 tab 共用两层分类选择。
   List<_ShelfEntry> get _visibleEntries => _visibleEntriesForTab(_tab);
 
   /// 邻页预览只读取目标 tab 的投影，不提前切换当前索引或触发副作用。
@@ -363,14 +365,14 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         return [
           for (final entry in _browseHistory)
             if (DramaFeaturePreferences.allowsKind(entry.item.kind) &&
+                _matchesKindFilter(entry.item) &&
                 store.matchesKey(entry.contentKey, entry.author, category))
               entry,
         ];
       case 2:
         final rows = [
           for (final entry in _collection)
-            if (_collectionFilter == null || entry.kind == _collectionFilter)
-              entry,
+            if (_matchesKindFilter(entry.item)) entry,
         ];
         return ShelfProjection.apply(
           rows,
@@ -383,13 +385,14 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
         );
       default:
         return ShelfProjection.apply(
-          _shelfKindFilter == null && DramaFeaturePreferences.visible
+          _activeKindFilter == null &&
+                  _activeVideoType == null &&
+                  DramaFeaturePreferences.visible
               ? _shelf
               : [
                   for (final entry in _shelf)
                     if (DramaFeaturePreferences.allowsKind(entry.item.kind) &&
-                        (_shelfKindFilter == null ||
-                            entry.item.kind == _shelfKindFilter))
+                        _matchesKindFilter(entry.item))
                       entry,
                 ],
           sort: view.sort,
@@ -400,6 +403,17 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
           categories: store,
         );
     }
+  }
+
+  /// 第一层短剧同时包含 video/manju 两种播放身份；第二层再按 videoType 过滤。
+  bool _matchesKindFilter(MediaItem item) {
+    final kind = _activeKindFilter;
+    if (kind == 'video') {
+      return isVideoKind(item.kind) &&
+          (_activeVideoType == null ||
+              matchesVideoType(item, _activeVideoType));
+    }
+    return kind == null || item.kind == kind;
   }
 
   bool get _allSelected {

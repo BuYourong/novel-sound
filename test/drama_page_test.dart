@@ -1368,6 +1368,7 @@ void main() {
         await history.put('d-video', {
           'id': 'd-video',
           'kind': 'video',
+          'videoType': 'live_action',
           'title': '全球杀机 作品',
           'episode': 0,
           'ep': '82',
@@ -1422,11 +1423,11 @@ void main() {
       expect(find.text('全球杀机 作品'), findsNothing);
       expect(find.text('已看到第1集'), findsOneWidget);
 
-      // 短剧 chip → 只剩短剧卡；全部 → 两张都回来。
+      // 真人剧 chip → 只剩真人剧卡；全部 → 两张都回来。
       await tester.tap(
         find.descendant(
           of: find.byKey(const Key('drama_recent_filter')),
-          matching: find.text('短剧'),
+          matching: find.text('真人剧'),
         ),
       );
       await _flush(tester);
@@ -1442,12 +1443,11 @@ void main() {
       expect(find.text('全球杀机 作品'), findsOneWidget);
       expect(find.text('仙渊道尘 作品'), findsOneWidget);
 
-      // 「其他视频」没有数据源，恒为空：空结果时筛选行必须留着，
-      // 否则用户被锁在这一类里，回不到「全部」。
+      // 当前没有其他类型：空结果时筛选行必须留着，否则用户无法切回全部。
       await tester.tap(
         find.descendant(
           of: find.byKey(const Key('drama_recent_filter')),
-          matching: find.text('其他视频'),
+          matching: find.text('其他'),
         ),
       );
       await _flush(tester);

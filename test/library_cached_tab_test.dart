@@ -214,7 +214,7 @@ void main() {
     );
 
     testWidgets(
-      '${classic ? 'classic' : 'archive'} filters groups with inline sizes and resets on tab return',
+      '${classic ? 'classic' : 'archive'} shares two-level filters across tabs',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(390, 1200));
         addTearDown(() => tester.binding.setSurfaceSize(null));
@@ -224,6 +224,12 @@ void main() {
           'video': '短剧',
           'manju': '漫剧',
           'audio': '听书',
+        };
+        const firstLevel = {
+          'book': 'book',
+          'video': 'video',
+          'manju': 'video',
+          'audio': 'audio',
         };
         library.replace(
           CachedLibrarySnapshot([
@@ -246,10 +252,10 @@ void main() {
         expect(tester.widgetList<HomeChip>(chips).map((chip) => chip.label), [
           '全部',
           '小说',
-          '漫画',
           '短剧',
-          '漫剧',
+          '漫画',
           '听书',
+          '短篇',
         ]);
         expect(tester.widget<HomeChip>(cachedChip('all')).selected, isTrue);
         for (final group in groups.entries) {
@@ -264,25 +270,34 @@ void main() {
             ),
             findsOneWidget,
           );
-          expect(find.text(group.value), findsNWidgets(2));
         }
-        for (final kind in groups.keys) {
+        for (final kind in const ['book', 'video', 'audio']) {
           await tester.tap(cachedChip(kind));
           await tester.pumpAndSettle();
           expect(tester.widget<HomeChip>(cachedChip(kind)).selected, isTrue);
           expect(tester.widget<HomeChip>(cachedChip('all')).selected, isFalse);
+          final visible = groups.entries
+              .where((group) => firstLevel[group.key] == kind)
+              .toList();
           for (final group in groups.entries) {
             expect(
               find.byKey(ValueKey('cached-${group.key}:${group.key}:')),
-              group.key == kind ? findsOneWidget : findsNothing,
-            );
-            expect(
-              find.text(group.value),
-              group.key == kind ? findsNWidgets(2) : findsOneWidget,
+              firstLevel[group.key] == kind ? findsOneWidget : findsNothing,
             );
           }
-          expect(find.textContaining(' · 25 B'), findsOneWidget);
+          expect(find.textContaining(' · 25 B'), findsNWidgets(visible.length));
         }
+        await tester.tap(cachedChip('video'));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const Key('library-video-type-motion_comic')),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('cached-manju:manju:')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('cached-video:video:')), findsNothing);
         await tester.tap(cachedChip('manga'));
         await tester.pumpAndSettle();
         expect(find.text('暂无已缓存的漫画'), findsOneWidget);
@@ -292,6 +307,7 @@ void main() {
         expect(chips, findsNWidgets(6));
         await tester.tap(cachedChip('all'));
         await tester.pumpAndSettle();
+        expect(find.byKey(const Key('library-video-type-all')), findsNothing);
         for (final kind in groups.keys) {
           expect(find.byKey(ValueKey('cached-$kind:$kind:')), findsOneWidget);
         }
@@ -303,10 +319,18 @@ void main() {
         await tester.ensureVisible(find.text('已缓存'));
         await tester.tap(find.text('已缓存'));
         await settle(tester);
-        expect(tester.widget<HomeChip>(cachedChip('all')).selected, isTrue);
-        for (final kind in groups.keys) {
-          expect(find.byKey(ValueKey('cached-$kind:$kind:')), findsOneWidget);
-        }
+        expect(tester.widget<HomeChip>(cachedChip('video')).selected, isTrue);
+        expect(find.byKey(const Key('library-video-type-all')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('cached-video:video:')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('cached-manju:manju:')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('cached-book:book:')), findsNothing);
+        expect(find.byKey(const ValueKey('cached-audio:audio:')), findsNothing);
         expect(tester.takeException(), isNull);
       },
     );
