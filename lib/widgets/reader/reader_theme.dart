@@ -320,7 +320,7 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
       return readerStyleColor(style.values['bgStr$styleModeSuffix']) ??
           themePreset.backgroundColor;
     }
-    if (activeBackgroundPath.isNotEmpty) return themePreset.backgroundColor;
+    if (activeBackgroundPath.isNotEmpty) return Colors.transparent;
     return useCustomImage
         ? Colors.transparent
         : customBackgroundColor == null ||

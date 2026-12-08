@@ -271,6 +271,10 @@ class _ReaderPageState extends State<ReaderPage>
 
   bool _autoReadDisposed = false;
   late final VoidCallback _autoReadChangedListener = _onAutoReadChanged;
+  late final VoidCallback _ruleConfigurationChangedListener =
+      _onRuleConfigurationChanged;
+  late final VoidCallback _readerAiFeaturesChangedListener =
+      _onReaderAiFeaturesChanged;
 
   late final ReaderAutoReadEngine _autoRead = ReaderAutoReadEngine(
     vsync: this,
@@ -560,10 +564,14 @@ class _ReaderPageState extends State<ReaderPage>
   void dispose() {
     _keepLightTimer?.cancel();
     ReaderHighlightRuleStore.instance.removeListener(
-      _onRuleConfigurationChanged,
+      _ruleConfigurationChangedListener,
     );
-    ReaderCharacterStore.instance.removeListener(_onRuleConfigurationChanged);
-    ReaderAiFeaturesStore.instance.removeListener(_onReaderAiFeaturesChanged);
+    ReaderCharacterStore.instance.removeListener(
+      _ruleConfigurationChangedListener,
+    );
+    ReaderAiFeaturesStore.instance.removeListener(
+      _readerAiFeaturesChangedListener,
+    );
     ReaderCharacterStore.instance.setActiveWork(null);
     _autoReadDisposed = true;
     _autoRead.removeListener(_autoReadChangedListener);

@@ -210,7 +210,10 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     } catch (e) {
       if (mounted) _showMessage('高亮规则读取失败：$e');
     }
-    ReaderHighlightRuleStore.instance.addListener(_onRuleConfigurationChanged);
+    if (!mounted) return fallback;
+    ReaderHighlightRuleStore.instance.addListener(
+      _ruleConfigurationChangedListener,
+    );
     _bookAuthor = widget.shelfItem?.author ?? '';
     if (ImportedBookStore.isLocalBookId(widget.bookId)) {
       final book = await ImportedBookStore.instance.book(widget.bookId);
@@ -219,20 +222,26 @@ extension _ReaderPageConfiguration on _ReaderPageState {
     }
     await _loadEpubConfiguration();
     await ReaderCharacterStore.instance.load();
+    if (!mounted) return fallback;
     final profile = await ReaderCharacterStore.instance.ensureProfile(
       bookName: widget.title,
       bookAuthor: _bookAuthor,
       latestBookUrl: widget.bookId,
     );
+    if (!mounted) return fallback;
     ReaderCharacterStore.instance.setActiveWork(profile.workKey);
-    ReaderCharacterStore.instance.addListener(_onRuleConfigurationChanged);
+    ReaderCharacterStore.instance.addListener(
+      _ruleConfigurationChangedListener,
+    );
     try {
       await ReaderAiFeaturesStore.instance.load();
     } catch (e) {
       if (mounted) _showMessage('AI 扩展记录读取失败：$e');
     }
     if (mounted) {
-      ReaderAiFeaturesStore.instance.addListener(_onReaderAiFeaturesChanged);
+      ReaderAiFeaturesStore.instance.addListener(
+        _readerAiFeaturesChangedListener,
+      );
     }
     return ReaderStyleStore.instance.resolve(widget.bookId, fallback);
   }
