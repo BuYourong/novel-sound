@@ -960,6 +960,30 @@ class DesktopPlatform with WindowListener {
           // iOS 的分享面板写的是应用私有临时目录,不能报成「下载目录」。
           return {'path': path, 'public': !isIOSPlatform};
         }
+        if (method == 'saveImage') {
+          final fileName = args['fileName'] as String;
+          final rawBytes = args['bytes'];
+          if (rawBytes is! Uint8List || rawBytes.isEmpty) {
+            throw PlatformException(
+              code: 'invalid_argument',
+              message: '图片内容为空',
+            );
+          }
+          final ext = switch (fileName.split('.').last.toLowerCase()) {
+            'png' => 'png',
+            'gif' => 'gif',
+            'webp' => 'webp',
+            'heic' || 'heif' => 'heic',
+            'avif' => 'avif',
+            'bmp' => 'bmp',
+            _ => 'jpg',
+          };
+          final path = await _save(fileName, rawBytes, [ext]);
+          if (path == null) {
+            throw PlatformException(code: 'cancelled', message: '已取消保存');
+          }
+          return {'path': path, 'public': !isIOSPlatform};
+        }
       case 'fqapp/reader':
         return _reader(method, args);
       case 'fqapp/system_tts':
