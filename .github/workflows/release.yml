@@ -604,6 +604,12 @@ jobs:
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
         run: |
           set -euo pipefail
+          # Temporary CI capability probe; do not publish during this run.
+          gh --version
+          gh release edit --help
+          gh release upload --help
+          echo 'CI capability probe complete; preview publication skipped.'
+          exit 0
           base_version="${{ steps.assemble.outputs.base_version }}"
           built_at="${{ steps.assemble.outputs.built_at }}"
           short_sha="${SHA:0:7}"
