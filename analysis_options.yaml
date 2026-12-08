@@ -22,6 +22,7 @@ analyzer:
     - android/**
     - ios/**
     - linux/**
+    - macos/**
     - windows/**
 
 linter:
