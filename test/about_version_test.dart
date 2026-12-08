@@ -18,27 +18,59 @@ void main() {
     expect(AboutPage.versionText, expected);
   });
 
-  test('build identity includes the channel and a valid short source SHA', () {
-    final expectedChannel = switch (const String.fromEnvironment(
+  test(
+    'channel and revision formatting handles all channels and SHA forms',
+    () {
+      expect(AppBuildInfo.channelLabelFor('release'), '正式版');
+      expect(AppBuildInfo.channelLabelFor('preview'), '预览版');
+      expect(AppBuildInfo.channelLabelFor('ci'), 'CI 构建');
+      expect(AppBuildInfo.channelLabelFor('experimental'), '实验版');
+      expect(AppBuildInfo.channelLabelFor('local'), '本地构建');
+      expect(AppBuildInfo.channelLabelFor('nightly'), '渠道未知');
+      expect(AppBuildInfo.channelLabelFor(''), '渠道未知');
+
+      expect(
+        AppBuildInfo.shortRevisionFor(
+          'B32FC9F19D57BA07AD712406960053A46DF64921',
+        ),
+        'b32fc9f',
+      );
+      expect(AppBuildInfo.shortRevisionFor('1234567'), '1234567');
+      expect(AppBuildInfo.shortRevisionFor('123456'), isNull);
+      expect(AppBuildInfo.shortRevisionFor('not-a-sha'), isNull);
+      expect(AppBuildInfo.shortRevisionFor(''), isNull);
+      expect(AppBuildInfo.shortRevisionFor('a' * 41), isNull);
+
+      expect(
+        AppBuildInfo.formatLabel(
+          channel: 'preview',
+          revision: 'ABCDEF1234567890',
+          version: '1.0.207 (212)',
+        ),
+        '1.0.207 (212) · 预览版 · abcdef1',
+      );
+      expect(
+        AppBuildInfo.formatLabel(
+          channel: 'local',
+          revision: '',
+          version: '1.0.207 (212)',
+        ),
+        '1.0.207 (212) · 本地构建',
+      );
+    },
+  );
+
+  test('build identity matches compile-time defines', () {
+    const channel = String.fromEnvironment(
       'FQAPP_BUILD_CHANNEL',
       defaultValue: 'local',
-    )) {
-      'release' => '正式版',
-      'preview' => '预览版',
-      'ci' => 'CI 构建',
-      'experimental' => '实验版',
-      'local' => '本地构建',
-      _ => '渠道未知',
-    };
-    expect(
-      AppBuildInfo.label,
-      startsWith('${AppBuildInfo.version} · $expectedChannel'),
     );
     const revision = String.fromEnvironment('FQAPP_BUILD_SHA');
-    final validRevision = RegExp(r'^[a-fA-F0-9]{7,40}$').hasMatch(revision);
+    expect(AppBuildInfo.channelLabel, AppBuildInfo.channelLabelFor(channel));
+    expect(AppBuildInfo.shortRevision, AppBuildInfo.shortRevisionFor(revision));
     expect(
-      AppBuildInfo.shortRevision,
-      validRevision ? revision.substring(0, 7).toLowerCase() : null,
+      AppBuildInfo.label,
+      AppBuildInfo.formatLabel(channel: channel, revision: revision),
     );
   });
 }

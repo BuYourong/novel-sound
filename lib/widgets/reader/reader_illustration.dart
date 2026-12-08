@@ -193,7 +193,12 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
     // decoder, so the retry stays useful.
     final url = widget.image.url;
     final attempt = _attempt;
-    final configuration = createLocalImageConfiguration(context);
+    // Image passes width/height = double.infinity, so Flutter resolves with
+    // Size.infinite; EinkImageKey includes configuration.size.
+    final configuration = createLocalImageConfiguration(
+      context,
+      size: Size.infinite,
+    );
     setState(() => _retrying = true);
     try {
       // Injected providers own their own source; the original code left their
@@ -248,7 +253,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
       );
       if (!mounted) return;
       await Clipboard.setData(ClipboardData(text: report));
-    } on Exception {
+    } on Object {
       message = '复制失败，请重试';
     } finally {
       if (mounted) setState(() => _copying = false);

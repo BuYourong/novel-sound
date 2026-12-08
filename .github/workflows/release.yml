@@ -398,6 +398,7 @@ jobs:
     uses: ./.github/workflows/ios.yml
     with:
       source_sha: ${{ needs.runs.outputs.sha }}
+      build_channel: ${{ github.event_name == 'workflow_dispatch' && inputs.tag != '' && 'release' || 'preview' }}
 
   release:
     needs: [runs, ios]

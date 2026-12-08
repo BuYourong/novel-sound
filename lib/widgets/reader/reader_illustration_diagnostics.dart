@@ -27,7 +27,15 @@ Future<String> illustrationDiagnostics({
           FileSystemException() => '读取图片文件',
           _ => '加载或解码',
         };
-  final suffix = Uri.tryParse(url)?.path.split('.').last.toLowerCase();
+  final parsedPath = Uri.tryParse(url)?.path;
+  final effectivePath = (parsedPath != null && parsedPath.isNotEmpty)
+      ? parsedPath
+      : url.split('?').first;
+  final dot = effectivePath.lastIndexOf('.');
+  final slash = effectivePath.lastIndexOf('/');
+  final suffix = dot > slash
+      ? effectivePath.substring(dot + 1).toLowerCase()
+      : null;
   final hint = switch (suffix) {
     'jpeg' || 'jpg' => 'JPEG',
     'png' => 'PNG',
@@ -66,7 +74,7 @@ Future<String> _cacheEntry(
       key,
       label,
     ).timeout(const Duration(seconds: 2), onTimeout: () => '$label：检查超时');
-  } on Exception {
+  } on Object {
     return '$label：无法检查';
   }
 }
@@ -109,9 +117,25 @@ String _format(Uint8List header) {
   if (startsWith('RIFF'.codeUnits) && startsWith('WEBP'.codeUnits, 8)) {
     return 'WebP';
   }
-  if (startsWith('ftyp'.codeUnits, 4) &&
-      (startsWith('avif'.codeUnits, 8) || startsWith('avis'.codeUnits, 8))) {
-    return 'AVIF';
+  if (startsWith('ftyp'.codeUnits, 4)) {
+    if (startsWith('avif'.codeUnits, 8) || startsWith('avis'.codeUnits, 8)) {
+      return 'AVIF';
+    }
+    final boxSize =
+        (header[0] << 24) | (header[1] << 16) | (header[2] << 8) | header[3];
+    final end = boxSize >= 16 && boxSize <= header.length
+        ? boxSize
+        : header.length;
+    if (startsWith('mif1'.codeUnits, 8) ||
+        startsWith('mif2'.codeUnits, 8) ||
+        startsWith('msf1'.codeUnits, 8)) {
+      for (var offset = 16; offset + 4 <= end; offset += 4) {
+        if (startsWith('avif'.codeUnits, offset) ||
+            startsWith('avis'.codeUnits, offset)) {
+          return 'AVIF';
+        }
+      }
+    }
   }
   return '格式未知';
 }
