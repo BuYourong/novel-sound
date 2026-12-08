@@ -159,7 +159,15 @@ class ReaderCharacterStore extends ChangeNotifier {
   String? activeWork;
   int revision = 0;
 
-  Future<void> load() => _loading ??= _load();
+  Future<void> load() {
+    if ((_profiles != null && !_profiles!.isOpen) ||
+        (_characters != null && !_characters!.isOpen)) {
+      _profiles = null;
+      _characters = null;
+      _loading = null;
+    }
+    return _loading ??= _load();
+  }
 
   Future<File> _marksFile() async {
     final directory = await getApplicationSupportDirectory();

@@ -116,8 +116,9 @@ class _ReaderNumericControlState extends State<ReaderNumericControl> {
   }
 
   @override
-  Widget build(BuildContext context) => Row(
-    mainAxisAlignment: MainAxisAlignment.end,
+  Widget build(BuildContext context) => Wrap(
+    alignment: WrapAlignment.end,
+    crossAxisAlignment: WrapCrossAlignment.center,
     children: [
       _button(-1),
       TextButton(onPressed: _input, child: Text(widget.format(widget.value))),

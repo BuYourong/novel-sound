@@ -1667,11 +1667,33 @@ class ReaderBlockText extends StatelessWidget {
       if (block.lines.isEmpty) return const SizedBox.shrink();
       return Semantics(
         label: block.text,
+        header: true,
+        excludeSemantics: true,
         child: SizedBox(
           key: key,
           width: spec.width,
           height: block.height,
-          child: CustomPaint(painter: _ReaderTitlePainter(block, spec)),
+          child: CustomPaint(
+            painter: _ReaderTitleDecorationPainter(block, spec),
+            child: Stack(
+              children: [
+                for (final piece in block.titlePieces)
+                  Positioned(
+                    left: 0,
+                    top: piece.top,
+                    width: spec.width,
+                    child: Text.rich(
+                      piece.span,
+                      style: spec.titleStyle.copyWith(inherit: false),
+                      textAlign: spec.titleAlign,
+                      textDirection: TextDirection.ltr,
+                      textScaler: spec.textScaler,
+                      locale: const Locale('zh', 'CN'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
       );
     }

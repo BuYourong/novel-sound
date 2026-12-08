@@ -538,7 +538,7 @@ class ReaderPreferences {
       style: _normalizeReaderStyle(style).update({'_unitsV1': true}),
       fontSize: snapFontSize(fontSize),
       fontWeight: normalizedWeight,
-      lineHeight: lineHeight.isFinite ? lineHeight.clamp(0, 2) : 1.2,
+      lineHeight: lineHeight.isFinite ? lineHeight.clamp(0, 2.5) : 1.2,
       paragraphSpacing: paragraphSpacing.isFinite
           ? paragraphSpacing.clamp(0, 20)
           : 2,

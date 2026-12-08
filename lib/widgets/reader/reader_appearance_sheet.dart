@@ -310,6 +310,7 @@ class _ReaderAppearanceSheetState
     try {
       final image = await widget.onPickBackgroundImage?.call();
       if (!_alive || image == null) return;
+      final previousPath = value.customImagePath;
       _apply(
         value.copyWith(
           customImagePath: image.path,
@@ -321,6 +322,8 @@ class _ReaderAppearanceSheetState
           }),
         ),
       );
+      flushPreferences();
+      await _deleteUnusedBackgroundImage(previousPath);
     } catch (_) {
       if (mounted && !_closing) {
         ScaffoldMessenger.maybeOf(
@@ -331,6 +334,7 @@ class _ReaderAppearanceSheetState
   }
 
   Future<void> _deleteBackgroundImage() async {
+    final previousPath = value.customImagePath;
     _apply(
       value.copyWith(
         useCustomImage: false,
@@ -338,6 +342,19 @@ class _ReaderAppearanceSheetState
         style: _themeStyle(value.themePreset),
       ),
     );
+    flushPreferences();
+    await _deleteUnusedBackgroundImage(previousPath);
+  }
+
+  Future<void> _deleteUnusedBackgroundImage(String path) async {
+    if (path.isEmpty || value.customImagePath == path) return;
+    for (final suffix in const ['', 'Night', 'EInk']) {
+      if (value.style.integer('bgType$suffix') > 0 &&
+          value.style.text('bgStr$suffix') == path) {
+        return;
+      }
+    }
+    await widget.onDeleteBackgroundImage?.call(path);
   }
 
   @override
@@ -1401,9 +1418,9 @@ class _ReaderAppearanceSheetState
     child: ReaderSettingsChipRow(
       children: [
         for (final option in const [
-          ('compact', '紧凑', 1.0, 1.0, 12.0, 8.0),
+          ('compact', '紧凑', 1.5, 6.0, 12.0, 8.0),
           ('standard', '标准', 1.2, 2.0, 20.0, 16.0),
-          ('loose', '宽松', 1.6, 4.0, 32.0, 28.0),
+          ('loose', '宽松', 2.1, 20.0, 32.0, 28.0),
         ])
           ReaderSettingsChip(
             key: ValueKey('reader-spacing-${option.$1}'),

@@ -216,7 +216,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       await draining;
-      await tester.runAsync(Hive.close);
+      await completeReaderIo(tester, Hive.close);
     });
 
     testWidgets('renders on light and dark surfaces', (tester) async {

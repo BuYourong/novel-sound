@@ -188,6 +188,20 @@ class ChapterCacheStore implements ChapterCache {
   @visibleForTesting
   int get textEncodes => _byteCounter.encodes;
 
+  @visibleForTesting
+  Future<void> drainWritesForTesting() async {
+    Future<void> pending;
+    do {
+      await Future.wait(_wordCountFlushes.values.toList());
+      pending = _writes;
+      await pending;
+    } while (!identical(pending, _writes) || _wordCountFlushes.isNotEmpty);
+    _writes = Future<void>.value();
+    _opening = null;
+    _catalogOpening = null;
+    _catalogMigrated = false;
+  }
+
   Future<Box<dynamic>> _box() async {
     // Make sure the catalogue has been migrated before the chapter box is
     // opened. Migration only reads book records from the old box lazily, so it

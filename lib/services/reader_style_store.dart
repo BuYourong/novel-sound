@@ -80,6 +80,38 @@ class ReaderStyleStore extends ChangeNotifier {
   ReaderConfigValues book(String id) =>
       _books[id] ?? const ReaderConfigValues();
 
+  /// Background files may be shared by a saved style or an independent book.
+  /// A sheet can release its own choice without deleting another style's file.
+  Future<bool> referencesBackgroundImage(String path) async {
+    if (path.isEmpty) return false;
+    await load();
+    await _pending;
+    bool references(ReaderPreferences preferences) {
+      if (preferences.customImagePath == path) return true;
+      for (final suffix in const ['', 'Night', 'EInk']) {
+        if (preferences.style.integer('bgType$suffix') > 0 &&
+            preferences.style.text('bgStr$suffix') == path) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    if (_presets.any((preset) => references(preset.preferences))) return true;
+    for (final config in _books.values) {
+      for (final key in const [
+        'independentReadStyle',
+        'savedIndependentReadStyle',
+      ]) {
+        final style = config.values[key];
+        if (style is Map && references(ReaderPreferences.fromJson(style))) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   String? chapterContentEdit(String bookId, String chapterId) {
     final edits = book(bookId).values['chapterContentEdits'];
     return edits is Map && edits[chapterId] is String

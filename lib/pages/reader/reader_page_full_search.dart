@@ -19,7 +19,15 @@ extension _ReaderPageFullSearch on _ReaderPageState {
       return;
     }
     if (!mounted || generation != _readerNavigationGeneration) return;
-    final snapshot = _replacementStore.snapshot;
+    final bookConfig = ReaderStyleStore.instance.book(widget.bookId);
+    final storedSnapshot = _replacementStore.snapshot;
+    final snapshot = bookConfig.flag('useReplaceRule', true)
+        ? storedSnapshot
+        : TextReplacementSnapshot(
+            enabled: false,
+            rules: storedSnapshot.rules,
+            revision: storedSnapshot.revision,
+          );
     final preset = _effectivePreset;
     var active = true;
     ReaderFullSearchHit? hit;
@@ -59,7 +67,10 @@ extension _ReaderPageFullSearch on _ReaderPageState {
               replacementEngine: widget.replacementEngine,
             );
             cancellation.throwIfCancelled();
-            return view.composition.replacement;
+            return ReaderContentConfig.transformReplacement(
+              view.composition.replacement,
+              bookConfig,
+            );
           },
         ),
       );

@@ -513,7 +513,7 @@ void main() {
           [0, 1, 2],
         );
 
-        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpReaderWidget(tester, const SizedBox.shrink());
         await pumpReaderAndSettle(tester);
         await pumpReaderWidget(tester, app());
         await pumpReaderAndSettle(tester);

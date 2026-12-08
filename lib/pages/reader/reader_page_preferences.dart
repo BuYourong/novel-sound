@@ -196,7 +196,6 @@ extension _ReaderPagePreferences on _ReaderPageState {
     });
     _syncDesktopShell();
     if (_controlsVisible) _loadReaderMenuData();
-    _syncSystemBars();
     _syncVolumeKeyEnabled();
     await _loadFont(preferences.fontPath);
     await _loadTitleFont(preferences.style.text('titleFont'));
@@ -273,8 +272,10 @@ extension _ReaderPagePreferences on _ReaderPageState {
     return image;
   }
 
-  Future<void> _deleteBackgroundImage(String path) =>
-      _device.deleteBackgroundImage(path);
+  Future<void> _deleteBackgroundImage(String path) async {
+    await _savePreferences();
+    await _device.deleteBackgroundImage(path);
+  }
 
   Future<void> _savePreferences({bool applyKeepScreenOn = true}) async {
     if (applyKeepScreenOn) {

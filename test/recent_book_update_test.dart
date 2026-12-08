@@ -43,21 +43,21 @@ void main() {
       expect(_reader(tester).chapters, hasLength(2));
       expect(find.textContaining('第二章的正文'), findsWidgets);
       pending.complete(_chapters);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(_reader(tester).chapters.map((c) => c.itemId), ['1', '2', '3']);
       expect((await cache.savedCatalogue(_book.id))!.chapters, hasLength(3));
       await tester.tapAt(
         tester.getCenter(find.byKey(const ValueKey('reader-page-surface'))),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.text('目录'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byTooltip('搜索'), findsOneWidget);
       expect(find.text('已读 2 / 3 章 · 66.7%'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('reader-directory-chapter-3')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.textContaining('第三章的正文'), findsWidgets);
     });
   }
@@ -75,13 +75,13 @@ void main() {
       } else {
         pending.complete([]);
       }
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(_reader(tester).chapters, hasLength(2));
       expect(find.textContaining('第二章的正文'), findsWidgets);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       await tester.pump();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(_reader(tester).chapters, hasLength(3));
       expect(tester.takeException(), isNull);
     });
@@ -92,9 +92,9 @@ void main() {
     final cache = await _cache();
     await _open(tester, cache, _history(), (_) => pending.future);
     Navigator.of(tester.element(find.byType(ReaderPage))).pop();
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     pending.complete(_chapters);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect((await cache.savedCatalogue(_book.id))!.chapters, hasLength(2));
     expect(tester.takeException(), isNull);
   });
@@ -140,7 +140,8 @@ Future<void> _open(
   BookDirectoryLoader loader,
 ) async {
   addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     MaterialApp(
       home: Builder(
         builder: (context) => TextButton(
@@ -157,5 +158,5 @@ Future<void> _open(
     ),
   );
   await tester.tap(find.text('封面续读'));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }

@@ -56,15 +56,23 @@ Future<void> prepareReaderPortTestConfiguration(WidgetTester tester) async {
         // Drain it before binding.postTest discards this test's fake zone.
         await tester.pumpWidget(const SizedBox.shrink());
         await pumpReaderAndSettle(tester);
+        // Stream listeners opened by ReaderPage belong to this widget zone.
+        // Close them while it can still run, before postTest discards it.
+        await completeReaderIo(tester, () async {
+          await ChapterCacheStore.instance.drainWritesForTesting();
+          await Hive.close();
+        });
       } finally {
         _readerPortCleanupRegistered = false;
       }
     });
   }
-  await _completeReaderIo(tester, _prepareReaderPortTestConfiguration);
+  await completeReaderIo(tester, _prepareReaderPortTestConfiguration);
 }
 
-Future<void> _completeReaderIo(
+/// Complete real file I/O while also advancing callbacks in the widget zone.
+/// Closing Hive can wait on stream events created by the reader in that zone.
+Future<void> completeReaderIo(
   WidgetTester tester,
   Future<void> Function() operation,
 ) async {
@@ -95,6 +103,7 @@ Future<void> _completeReaderIo(
     }
     await setup;
     if (error != null) Error.throwWithStackTrace(error!, stack!);
+    await tester.pump();
   });
 }
 
@@ -102,6 +111,9 @@ Future<void> _prepareReaderPortTestConfiguration() async {
   _readerPortDirectory ??= await Directory.systemTemp.createTemp(
     'fqapp-reader-port-test-',
   );
+  if ((Hive as dynamic).homePath == null) {
+    Hive.init(_readerPortDirectory!.path);
+  }
   final messenger =
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
   messenger.setMockMethodCallHandler(
@@ -137,6 +149,7 @@ Future<void> _prepareReaderPortTestConfiguration() async {
       );
     }
   }
+  await AiSettingsStore.instance.init();
   await ReaderContentConfig.load();
   final styles = ReaderStyleStore.instance;
   await styles.load();
@@ -168,10 +181,12 @@ Future<int> pumpReaderAndSettle(
   // Finish persistence before this test's fake zone is discarded. A pending
   // style write must not leave the singleton waiting on an abandoned zone in
   // the next test, even when the write does not schedule a frame.
-  await _completeReaderIo(
-    tester,
-    ReaderStyleStore.instance.drainWritesForTesting,
-  );
+  await completeReaderIo(tester, () async {
+    // ReaderPage saves shared preferences before queuing its style snapshot.
+    await ReaderPreferences.load();
+    await ReaderStyleStore.instance.drainWritesForTesting();
+    await AiSettingsStore.instance.drainWritesForTesting();
+  });
   return count;
 });
 

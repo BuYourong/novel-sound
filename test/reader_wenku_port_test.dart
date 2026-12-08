@@ -70,7 +70,7 @@ void main() {
       );
       expect(pager.layout.blocks.first.text, contains('第二章'));
       expect(pager.pageIndex, greaterThan(0));
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 4));
     },
   );
@@ -101,7 +101,7 @@ void main() {
       tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex,
       greaterThan(0),
     );
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });
 
@@ -145,7 +145,7 @@ void main() {
       slider.onInteractionChanged!(false);
       await pumpReaderAndSettle(tester);
       expect(store.entry!['textOffset'], anchor);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -201,7 +201,7 @@ void main() {
         pager.layout.pageForOffset(pager.layout.displayOffsetForSource(700)),
       );
       expect(store.entry?['chapterId'], 'one');
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 4));
     },
   );
@@ -232,7 +232,7 @@ void main() {
       expect(find.text('晨光'), findsOneWidget);
       expect(find.text('暮色'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('volume:b')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.text('暮色'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('volume:b')));
       await pumpReaderAndSettle(tester);
@@ -250,7 +250,7 @@ void main() {
       await tester.pump();
       expect(find.text('暮色'), findsOneWidget);
       expect(find.text('晨光'), findsNothing);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -285,7 +285,7 @@ void main() {
         find.byKey(const ValueKey('reader-liquid-dock')).hitTestable(),
         findsOneWidget,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -328,7 +328,7 @@ void main() {
       );
       await pumpReaderAndSettle(tester);
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     });
   }
 
@@ -374,7 +374,7 @@ void main() {
         find.byKey(const ValueKey('reader-settings-category-grid')),
         findsOneWidget,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -407,7 +407,7 @@ void main() {
         find.byType(ReaderPagedView),
       );
       expect(pager.pageIndex, pager.layout.pages.length - 1);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -448,7 +448,7 @@ void main() {
         tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex,
         page,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
       await tester.pump(const Duration(seconds: 4));
     },
   );
@@ -471,7 +471,7 @@ void main() {
     expect(mark.text, isNot('第一章'));
     expect(mark.text, contains('这是第0段的正文'));
     expect(mark.sourceOffset, 0);
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
     await tester.pump(const Duration(seconds: 4));
   });
 
@@ -531,7 +531,7 @@ void main() {
         find.byKey(const ValueKey('reader-settings-close')).hitTestable(),
         findsOneWidget,
       );
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -557,7 +557,7 @@ void main() {
     expect(store.entry?['chapterId'], 'one');
     expect(store.entry?['episode'], 0);
     expect(store.entry?['position'], greaterThan(0));
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
   });
 }
 

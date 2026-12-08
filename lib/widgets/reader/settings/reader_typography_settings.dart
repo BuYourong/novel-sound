@@ -150,6 +150,7 @@ class ReaderTypographySettings extends StatelessWidget {
             format: (n) => '${n.round()} pt',
             apply: (prefs, n) => prefs.copyWith(fontSize: n),
           ),
+          _item(_weightPresets()),
           _item(_weightRow()),
           _slider(
             id: 'reader-letter-spacing',
@@ -344,8 +345,8 @@ class ReaderTypographySettings extends StatelessWidget {
             label: '行距',
             current: value.lineHeight - 1,
             min: -1,
-            max: 1,
-            divisions: 20,
+            max: 1.5,
+            divisions: 25,
             format: (n) => n.toStringAsFixed(1),
             apply: (prefs, n) => prefs.copyWith(lineHeight: n + 1),
           ),
@@ -365,6 +366,19 @@ class ReaderTypographySettings extends StatelessWidget {
             const ReaderSettingsDivider(),
             const ReaderSettingsSectionHeader(title: '页面留白'),
           ],
+          _slider(
+            id: 'reader-vertical-padding',
+            label: '上下边距',
+            current: value.verticalPadding,
+            min: 0,
+            max: 100,
+            divisions: 100,
+            format: (n) => '${n.round()} px',
+            apply: (prefs, n) => prefs.copyWith(
+              verticalPadding: n,
+              style: prefs.style.update({'paddingTop': n, 'paddingBottom': n}),
+            ),
+          ),
           _item(
             ReaderSettingsRow(
               label: '双页模式',
@@ -523,8 +537,28 @@ class ReaderTypographySettings extends StatelessWidget {
     }
   }
 
-  Widget _weightRow() => ReaderSettingsRow(
+  Widget _weightPresets() => ReaderSettingsRow(
     label: '字重',
+    child: ReaderSettingsChipRow(
+      children: [
+        for (final entry in const {
+          300: '细',
+          400: '适中',
+          500: '偏粗',
+          700: '粗',
+        }.entries)
+          ReaderSettingsChip(
+            label: entry.value,
+            selected: value.fontWeight == entry.key,
+            onTap: () =>
+                _apply((prefs) => prefs.copyWith(fontWeight: entry.key)),
+          ),
+      ],
+    ),
+  );
+
+  Widget _weightRow() => ReaderSettingsRow(
+    label: '精细字重',
     child: ReaderSettingsChipRow(
       children: [
         for (final entry in const {

@@ -54,21 +54,21 @@ void main() {
       const bookId = 'local:ai-merge-original';
       await _prepare(tester, bookId: bookId);
       await _enableAi(bookId);
-      await tester.pumpWidget(_app(_reader(bookId)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(bookId)));
+      await pumpReaderAndSettle(tester);
       expect(_pager(tester).layout.blocks[1].text, _snapshotA.paragraphs.first);
 
       final toggle = await _openAiPanel(tester);
       expect(tester.widget<SwitchListTile>(toggle).value, isFalse);
       await tester.tap(toggle);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(tester.widget<SwitchListTile>(toggle).value, isTrue);
       await _closePanel(tester, toggle);
 
       final controls = _controls(tester);
       expect(controls.onNext, isNotNull);
       controls.onNext!();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(_controls(tester).chapterIndex, 1);
       expect(_pager(tester).layout.blocks[1].text, _snapshotB.paragraphs.first);
       final bToggle = await _openAiPanel(tester);
@@ -93,8 +93,8 @@ void main() {
         'reader_scroll_chapter_mode': 'joined',
       });
       await _enableAi(bookId);
-      await tester.pumpWidget(_app(_reader(bookId)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(bookId)));
+      await pumpReaderAndSettle(tester);
       final joinedFinder = find.byType(ReaderJoinedScroll);
       final state = tester.state<ReaderJoinedScrollState>(joinedFinder);
       expect(
@@ -141,7 +141,7 @@ void main() {
       expect(adopted.chapter.aiView, same(view));
       expect(adopted.chapter.content, same(neighbor.content));
       expect(adopted.chapter.displayRevision, view.composition.displayRevision);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(state.position!.index, 1);
       expect(_controls(tester).chapterIndex, 1);
       final toggle = await _openAiPanel(tester);
@@ -161,7 +161,8 @@ void main() {
     final calls = <String>[];
     for (final withAi in [false, true]) {
       calls.clear();
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         _app(
           Scaffold(
             body: ReaderControls(
@@ -187,7 +188,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       for (final key in [
         'reader-catalogue-entry',
         'reader-bookmarks-entry',
@@ -199,14 +200,14 @@ void main() {
         final action = find.byKey(ValueKey(key));
         expect(action.hitTestable(), findsOneWidget);
         await tester.tap(action);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
       }
       final ai = find.byKey(const ValueKey('reader-ai'));
       expect(ai, withAi ? findsOneWidget : findsNothing);
       if (withAi) {
         expect(ai.hitTestable(), findsOneWidget);
         await tester.tap(ai);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
       }
       expect(calls, [
         'catalogue',
@@ -246,7 +247,8 @@ void main() {
         ),
         5,
       );
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         _app(
           Scaffold(
             body: Stack(
@@ -267,7 +269,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final bar = tester.getRect(
         find.byKey(const ValueKey('reader-selection-glass-bar')),
       );
@@ -280,10 +282,10 @@ void main() {
       for (final key in ['reader-action-bookmark', 'reader-action-missed']) {
         final action = find.byKey(ValueKey(key));
         await tester.ensureVisible(action);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(action.hitTestable(), findsOneWidget);
         await tester.tap(action);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
       }
       expect(calls, [
         ReaderParagraphAction.bookmark,
@@ -319,8 +321,8 @@ Future<void> _prepare(
 }) async {
   await tester.binding.setSurfaceSize(size);
   addTearDown(() async {
-    await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
+    await pumpReaderWidget(tester, const SizedBox.shrink());
+    await pumpReaderAndSettle(tester);
     await tester.pump(const Duration(seconds: 4));
     if (bookId != null) {
       await AiSettingsStore.instance.clearBookOverride(bookId, 'enabled');
@@ -382,17 +384,17 @@ Future<Finder> _openAiPanel(WidgetTester tester) async {
     reason: 'Current chapter must own an enabled AI view.',
   );
   onAi!();
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   final toggle = find.widgetWithText(SwitchListTile, '本次看原文');
   expect(toggle, findsOneWidget);
   await tester.ensureVisible(toggle);
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   return toggle;
 }
 
 Future<void> _closePanel(WidgetTester tester, Finder panelChild) async {
   Navigator.of(tester.element(panelChild)).pop();
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _openMissed(WidgetTester tester) async {
@@ -401,14 +403,14 @@ Future<void> _openMissed(WidgetTester tester) async {
       .hitTestable();
   expect(paragraph, findsOneWidget);
   await tester.longPress(paragraph);
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   final menu = tester.widget<ReaderParagraphMenu>(
     find.byType(ReaderParagraphMenu),
   );
   expect(menu.showBookmark, isTrue);
   expect(menu.showAi, isTrue);
   menu.onAction(ReaderParagraphAction.missedChange);
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   expect(find.byType(AiMissedSheet), findsOneWidget);
 }
 

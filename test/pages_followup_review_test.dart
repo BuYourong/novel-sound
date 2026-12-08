@@ -125,7 +125,8 @@ void main() {
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetViewInsets);
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-    await tester.pumpWidget(
+    await pumpReaderWidget(
+      tester,
       MaterialApp(
         home: ReaderPage(
           bookId: 'directory',
@@ -143,17 +144,17 @@ void main() {
     );
     await _flush(tester);
     await tester.tap(find.byKey(const ValueKey('reader-page-surface')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     await tester.tap(find.text('目录'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     // 目录搜索默认收起（与上游一致），展开后才挂载输入框。
     expect(find.byType(TextField), findsNothing);
     await tester.tap(find.byTooltip('搜索'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byKey(const ValueKey('reader-chapter-search')), findsOneWidget);
     await tester.tap(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     final list = find.descendant(
       of: find.byType(ReaderDirectorySheet),
       matching: find.byKey(const ValueKey('reader-directory-scroll')),
@@ -169,7 +170,8 @@ Future<void> _mountSearch(
   SearchSuggestLoader suggest,
 ) async {
   addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     MaterialApp(
       home: SearchPage(
         historyStore: _MemorySearchHistory(),
@@ -178,7 +180,7 @@ Future<void> _mountSearch(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _mountAudio(
@@ -187,7 +189,8 @@ Future<void> _mountAudio(
   String bookId = 'book',
 }) async {
   addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     MaterialApp(
       home: AudioPage(
         key: ValueKey(bookId),

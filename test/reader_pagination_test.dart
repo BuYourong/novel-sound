@@ -24,7 +24,8 @@ import 'support/reader_settings_nav.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    // These page-count/anchor scenarios use the original 24 pt typography.
+    SharedPreferences.setMockInitialValues({'reader_font_size': 24.0});
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
@@ -655,6 +656,10 @@ Future<void> _tapSide(WidgetTester tester, int direction) async {
   await tester.tapAt(
     Offset(rect.left + rect.width * (direction > 0 ? .9 : .1), rect.center.dy),
   );
+  await pumpReaderAndSettle(tester);
+  // The page callback deliberately defers persistence until its animation has
+  // settled. Assertions using the store need the final saved position.
+  await tester.pump(const Duration(milliseconds: 600));
   await pumpReaderAndSettle(tester);
 }
 

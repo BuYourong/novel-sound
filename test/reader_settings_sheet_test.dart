@@ -547,7 +547,8 @@ void _sizeView(WidgetTester tester, Size size) {
 
 Future<void> _mountReader(WidgetTester tester) async {
   _sizeView(tester, const Size(390, 844));
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     MaterialApp(
       home: ReaderPage(
         bookId: 'settings-sheet-test',
@@ -565,7 +566,7 @@ Future<void> _mountReader(WidgetTester tester) async {
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _openMenu(WidgetTester tester) async {

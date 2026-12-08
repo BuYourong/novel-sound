@@ -172,6 +172,7 @@ void main() {
           requests.update(id, (value) => value + 1, ifAbsent: () => 1);
           return id == 'c1' ? nextIdeas.future : ideas;
         },
+        settle: false,
       );
       final state = tester.state<ReaderJoinedScrollState>(
         find.byType(ReaderJoinedScroll),
@@ -413,6 +414,7 @@ Future<void> _mountReader(
   ChapterTextLoader? loader,
   ChapterIdeasLoader? ideasLoader,
   ParagraphCommentResolver? commentResolver,
+  bool settle = true,
 }) async {
   tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
   await tester.binding.setSurfaceSize(const Size(400, 600));
@@ -430,7 +432,13 @@ Future<void> _mountReader(
       commentResolver: commentResolver,
     ),
   );
-  await pumpReaderAndSettle(tester);
+  if (settle) {
+    await pumpReaderAndSettle(tester);
+  } else {
+    // The neighbour's ideas are intentionally pending. Its loading indicator
+    // keeps scheduling frames until the test completes that request.
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 String _text(Chapter chapter) => List.generate(

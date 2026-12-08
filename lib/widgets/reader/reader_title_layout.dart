@@ -174,8 +174,8 @@ ReaderContentBlock _measureReaderTitle(
   );
 }
 
-class _ReaderTitlePainter extends CustomPainter {
-  const _ReaderTitlePainter(this.block, this.spec);
+class _ReaderTitleDecorationPainter extends CustomPainter {
+  const _ReaderTitleDecorationPainter(this.block, this.spec);
   final ReaderContentBlock block;
   final ReaderLayoutSpec spec;
   @override
@@ -200,12 +200,11 @@ class _ReaderTitlePainter extends CustomPainter {
         offset: offset,
         fullWidth: spec.width,
       );
-      painter.paint(canvas, offset);
       painter.dispose();
     }
   }
 
   @override
-  bool shouldRepaint(_ReaderTitlePainter oldDelegate) =>
+  bool shouldRepaint(_ReaderTitleDecorationPainter oldDelegate) =>
       oldDelegate.block != block || oldDelegate.spec != spec;
 }

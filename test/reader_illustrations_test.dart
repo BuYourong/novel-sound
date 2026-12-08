@@ -979,7 +979,7 @@ Future<void> _size(WidgetTester tester) async {
 }
 
 Future<void> _leave(WidgetTester tester) async {
-  await tester.pumpWidget(const SizedBox.shrink());
+  await pumpReaderWidget(tester, const SizedBox.shrink());
   await tester.pump();
 }
 
