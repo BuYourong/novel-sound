@@ -264,6 +264,9 @@ class _ReaderPageState extends State<ReaderPage>
   ReaderPreferences get debugPreferences => _preferences;
 
   @visibleForTesting
+  bool get debugPreferencesReady => _preferencesReady;
+
+  @visibleForTesting
   ReaderPreferences get debugDisplayPreferences => _displayPreferences;
 
   @visibleForTesting

@@ -36,10 +36,10 @@ Future<ReaderFullSearchPanel> _mountSearch(
   await style.select(AppThemeStyle.classic);
   addTearDown(() async {
     await tester.pumpWidget(const SizedBox.shrink());
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     style.dispose();
   });
-  await tester.pumpWidget(
+  await pumpReaderWidget(tester, 
     AppUiHost(
       store: style,
       home: ReaderPage(
@@ -56,15 +56,15 @@ Future<ReaderFullSearchPanel> _mountSearch(
       ),
     ),
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   await tester.tapAt(
     tester.getRect(find.byKey(const ValueKey('reader-page-surface'))).center,
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   await tester.tap(find.byKey(const ValueKey('reader-classic-more')));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   await tester.tap(find.byKey(const ValueKey('classic-reader-full-search')));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
   return tester.widget<ReaderFullSearchPanel>(
     find.byType(ReaderFullSearchPanel),
   );

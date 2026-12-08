@@ -46,22 +46,22 @@ void main() {
           createdAt: 1,
         ),
       );
-      await tester.pumpWidget(_app(_reader(bookmarks: marks, device: device)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(bookmarks: marks, device: device)));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       device.immersive.clear();
       await tester.tap(find.byKey(const ValueKey('reader-settings')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(device.immersive, isNotEmpty);
       expect(device.immersive.every((enabled) => enabled), isTrue);
       await tester.tap(find.byKey(const ValueKey('reader-settings-close')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(
         find.byKey(ValueKey('reader-bookmark-${marks.entries.single.key}')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final pager = tester.widget<ReaderPagedView>(
         find.byType(ReaderPagedView),
       );
@@ -76,15 +76,15 @@ void main() {
     tester,
   ) async {
     await _size(tester);
-    await tester.pumpWidget(_app(_reader()));
-    await tester.pumpAndSettle();
+    await pumpReaderWidget(tester, _app(_reader()));
+    await pumpReaderAndSettle(tester);
     await _menu(tester);
     await tester.tap(find.byKey(const ValueKey('reader-find-entry')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     // Simulate a geometry change while the input is focused. Search addresses
     // original text, not the old measured-layout object's identity.
     await tester.binding.setSurfaceSize(const Size(420, 720));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     await tester.enterText(
       find.byKey(const ValueKey('reader-find-field')),
       '唯一目标',
@@ -92,7 +92,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 220));
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey('reader-find-result-0')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.text('正文已更新，请重新查找'), findsNothing);
     expect(
       tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex,
@@ -108,22 +108,22 @@ void main() {
       await _size(tester);
       setSingleChapterPrefs({'reader_page_mode': 'scroll'});
       final store = _CountingStore();
-      await tester.pumpWidget(_app(_reader(store: store)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(store: store)));
+      await pumpReaderAndSettle(tester);
       final list = tester.widget<ListView>(
         find.byKey(const ValueKey('reader-paragraph-list')),
       );
       list.controller!.jumpTo(700);
       await tester.pump(const Duration(milliseconds: 600));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final anchor = store.entry!['textOffset'] as int;
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-settings')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(
         find.byKey(const ValueKey('reader-settings-category-font')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final before = store.writes;
       final slider = tester.widget<ReaderValueSlider>(
         find.ancestor(
@@ -140,7 +140,7 @@ void main() {
       expect(store.writes, before);
       slider.onCommitted!(18);
       slider.onInteractionChanged!(false);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(store.entry!['textOffset'], anchor);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -170,22 +170,22 @@ void main() {
       );
       await marks.add(older);
       await marks.add(newer);
-      await tester.pumpWidget(_app(_reader(store: store, bookmarks: marks)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(store: store, bookmarks: marks)));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final blocked = Completer<void>();
       store.nextWrite = blocked.future;
       await tester.tap(find.byKey(ValueKey('reader-bookmark-${older.key}')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(ValueKey('reader-bookmark-${newer.key}')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       blocked.complete();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final pager = tester.widget<ReaderPagedView>(
         find.byType(ReaderPagedView),
       );
@@ -204,7 +204,7 @@ void main() {
     'directory groups available volumes and search finds collapsed chapters',
     (tester) async {
       await _size(tester);
-      await tester.pumpWidget(
+      await pumpReaderWidget(tester, 
         _app(
           ReaderDirectorySheet(
             chapters: [
@@ -219,18 +219,18 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.text('晨光'), findsOneWidget);
       expect(find.text('暮色'), findsNothing);
       await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.text('暮色'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(
         find.byKey(const ValueKey('reader-catalogue-search-toggle')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.enterText(
         find.byKey(const ValueKey('reader-chapter-search')),
         '卷二',
@@ -248,8 +248,8 @@ void main() {
     (tester) async {
       await _size(tester);
       final store = _CountingStore();
-      await tester.pumpWidget(_app(_reader(store: store)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(store: store)));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       final before = store.writes;
       final rect = tester.getRect(
@@ -268,7 +268,7 @@ void main() {
         findsNothing,
       );
       await gesture.up();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(store.writes, greaterThan(before));
       expect(
         find.byKey(const ValueKey('reader-liquid-dock')).hitTestable(),
@@ -282,7 +282,7 @@ void main() {
     testWidgets('category layout fits $size with large type', (tester) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await tester.pumpWidget(
+      await pumpReaderWidget(tester, 
         MaterialApp(
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
@@ -309,12 +309,12 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(tester.takeException(), isNull);
       await tester.tap(
         find.byKey(const ValueKey('reader-settings-category-font')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });
@@ -324,8 +324,8 @@ void main() {
     'six dock actions are real and the appearance scope is a category grid',
     (tester) async {
       await _size(tester);
-      await tester.pumpWidget(_app(_reader()));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader()));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       for (final key in [
         'reader-catalogue-entry',
@@ -338,7 +338,7 @@ void main() {
         expect(find.byKey(ValueKey(key)).hitTestable(), findsOneWidget);
       }
       await tester.tap(find.byKey(const ValueKey('reader-settings')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(
         find.byKey(const ValueKey('reader-settings-category-grid')),
         findsOneWidget,
@@ -354,10 +354,10 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('reader-settings-category-font')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byKey(const ValueKey('reader-font-size')), findsOneWidget);
       await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(
         find.byKey(const ValueKey('reader-settings-category-grid')),
         findsOneWidget,
@@ -371,8 +371,8 @@ void main() {
     (tester) async {
       await _size(tester);
       final store = _CountingStore();
-      await tester.pumpWidget(_app(_reader(store: store)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(store: store)));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       final before = store.writes;
       var control = tester.widget<ReaderControls>(find.byType(ReaderControls));
@@ -387,7 +387,7 @@ void main() {
       );
       control = tester.widget<ReaderControls>(find.byType(ReaderControls));
       control.onCommitted(1);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(store.entry?['chapterId'], 'one');
       expect(store.entry?['episode'], 0);
       expect(store.writes, greaterThan(before));
@@ -404,11 +404,11 @@ void main() {
     (tester) async {
       await _size(tester);
       final marks = _Bookmarks();
-      await tester.pumpWidget(_app(_reader(bookmarks: marks)));
-      await tester.pumpAndSettle();
+      await pumpReaderWidget(tester, _app(_reader(bookmarks: marks)));
+      await pumpReaderAndSettle(tester);
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-find-entry')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.enterText(
         find.byKey(const ValueKey('reader-find-field')),
         '唯一目标',
@@ -416,22 +416,22 @@ void main() {
       await tester.pump(const Duration(milliseconds: 220));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('reader-find-result-0')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final page = tester
           .widget<ReaderPagedView>(find.byType(ReaderPagedView))
           .pageIndex;
       expect(page, greaterThan(0));
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const ValueKey('reader-add-bookmark')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(marks.entries, hasLength(1));
       expect(marks.entries.single.sourceOffset, greaterThan(0));
       await tester.tap(
         find.byKey(ValueKey('reader-bookmark-${marks.entries.single.key}')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(
         tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex,
         page,
@@ -446,13 +446,13 @@ void main() {
   ) async {
     await _size(tester);
     final marks = _Bookmarks();
-    await tester.pumpWidget(_app(_reader(bookmarks: marks)));
-    await tester.pumpAndSettle();
+    await pumpReaderWidget(tester, _app(_reader(bookmarks: marks)));
+    await pumpReaderAndSettle(tester);
     await _menu(tester);
     await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     await tester.tap(find.byKey(const ValueKey('reader-add-bookmark')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(marks.entries, hasLength(1));
     final mark = marks.entries.single;
     expect(mark.title, '第一章');
@@ -469,7 +469,7 @@ void main() {
       await _size(tester);
       final changes = <ReaderPreferences>[];
       final previews = <bool>[];
-      await tester.pumpWidget(
+      await pumpReaderWidget(tester, 
         _app(
           ReaderAppearanceSheet(
             initialValue: const ReaderPreferences(),
@@ -489,7 +489,7 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('reader-settings-category-font')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final slider = tester.widget<ReaderValueSlider>(
         find.byType(ReaderValueSlider).first,
       );
@@ -511,7 +511,7 @@ void main() {
       expect(changes.last.fontSize, 23);
       slider.onCommitted!(9);
       slider.onInteractionChanged!(false);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(changes.last.fontSize, 24);
       expect(previews, [true, false]);
       expect(
@@ -531,8 +531,8 @@ void main() {
       'reader_scroll_chapter_mode': 'joined',
     });
     final store = _CountingStore();
-    await tester.pumpWidget(_app(_reader(store: store)));
-    await tester.pumpAndSettle();
+    await pumpReaderWidget(tester, _app(_reader(store: store)));
+    await pumpReaderAndSettle(tester);
     await _menu(tester);
     final controls = tester.widget<ReaderControls>(find.byType(ReaderControls));
     controls.onPreviewChanged(true);
@@ -540,7 +540,7 @@ void main() {
     await tester.pump();
     await tester.pump();
     controls.onCommitted(1);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(store.entry?['chapterId'], 'one');
     expect(store.entry?['episode'], 0);
     expect(store.entry?['position'], greaterThan(0));
@@ -557,7 +557,7 @@ Future<void> _menu(WidgetTester tester) async {
   await tester.tapAt(
     tester.getRect(find.byKey(const ValueKey('reader-page-surface'))).center,
   );
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Widget _app(Widget child) => MaterialApp(

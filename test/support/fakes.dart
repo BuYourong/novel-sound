@@ -32,17 +32,11 @@ Future<void> pumpReaderWidget(WidgetTester tester, Widget widget) async {
   await prepareReaderPortTestConfiguration(tester);
   await tester.pumpWidget(widget);
   final loading = Stopwatch()..start();
-  // The reader replaces its initial const preferences after resolving the
-  // configuration. Do not wait for chapter content: pending-load cases need
-  // to exercise navigation before their loader completes.
+  // Default preferences can be identical before and after configuration load.
+  // Wait for the actual ready state, independently of pending chapter content.
   while (tester
       .stateList(find.byType(ReaderPage))
-      .any(
-        (state) => identical(
-          (state as dynamic).debugPreferences,
-          const ReaderPreferences(),
-        ),
-      )) {
+      .any((state) => !((state as dynamic).debugPreferencesReady as bool))) {
     if (loading.elapsed > const Duration(seconds: 10)) {
       throw StateError('Reader configuration did not finish initializing');
     }
