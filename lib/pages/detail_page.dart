@@ -2056,7 +2056,13 @@ class _DetailPageState extends State<DetailPage> {
         // History is optional. Its absence must not block opening a book.
         saved = null;
       }
-      await ReaderChapterOrder.instance.load();
+      if (saved == null ||
+          ReaderChapterOrder.instance.needsOrderForResume(
+            saved,
+            audioOnly: true,
+          )) {
+        await ReaderChapterOrder.instance.load();
+      }
       if (!mounted || generation != _openGeneration || _allChapters.isEmpty) {
         return;
       }
@@ -2322,7 +2328,13 @@ class _DetailPageState extends State<DetailPage> {
   Future<void> _refreshResume() async {
     final generation = ++_historyGeneration;
     final saved = await _readSavedRecord();
-    if (_isBook || _isAudio) await ReaderChapterOrder.instance.load();
+    if ((_isBook || _isAudio) &&
+        ReaderChapterOrder.instance.needsOrderForResume(
+          saved,
+          audioOnly: _isAudio,
+        )) {
+      await ReaderChapterOrder.instance.load();
+    }
     if (!mounted || generation != _historyGeneration) return;
     final next = _savedIndex(saved);
     final time = switch (saved?['time']) {
@@ -2433,7 +2445,14 @@ class _DetailPageState extends State<DetailPage> {
     setState(() => _opening = true);
     try {
       final saved = await _readSavedRecord();
-      if (_isBook || _isAudio) await ReaderChapterOrder.instance.load();
+      if ((_isBook || _isAudio) &&
+          (saved == null ||
+              ReaderChapterOrder.instance.needsOrderForResume(
+                saved,
+                audioOnly: _isAudio,
+              ))) {
+        await ReaderChapterOrder.instance.load();
+      }
       if (!mounted || generation != _openGeneration || _allChapters.isEmpty) {
         return;
       }

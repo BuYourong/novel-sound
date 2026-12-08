@@ -72,6 +72,23 @@ class ReaderChapterOrder {
     return source.indexWhere(test);
   }
 
+  /// Whether resolving [saved] depends on this book's reading order.
+  ///
+  /// Records carrying a stable chapter/episode ID map directly in source order
+  /// and do not need to await preferences before resolving.
+  bool needsOrderForResume(
+    Map<String, dynamic>? saved, {
+    bool audioOnly = false,
+  }) {
+    if (saved == null) return false;
+    if (audioOnly && saved['kind'] != 'audio') return false;
+    final id = audioOnly
+        ? (saved['chapterId'] ?? saved['episodeId'])
+        : (saved['episodeId'] ?? saved['chapterId']);
+    if (id is String && id.isNotEmpty) return false;
+    return saved['episode'] != null;
+  }
+
   /// Resolves a saved history record to a source-order chapter index.
   ///
   /// Stable chapter identity wins; legacy `episode` indices belong to effective

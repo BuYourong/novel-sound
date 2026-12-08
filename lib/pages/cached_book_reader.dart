@@ -61,7 +61,10 @@ Future<bool> openRecentBook(
       if (saved['chapterId'] != null)
         'chapterId': saved['chapterId'].toString(),
     };
-    if (!isManga) await ReaderChapterOrder.instance.load();
+    if (!isManga &&
+        ReaderChapterOrder.instance.needsOrderForResume(normalizedSaved)) {
+      await ReaderChapterOrder.instance.load();
+    }
     index = isManga
         ? resumeEpisodeIndex(normalizedSaved, book.chapters)
         : ReaderChapterOrder.instance.resolveResumeSourceIndex(

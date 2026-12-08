@@ -289,12 +289,13 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
     try {
       saved = await ReaderHistory(readerStore).load(book.id);
     } catch (_) {}
-    await ReaderChapterOrder.instance.load();
     if (!mounted) return;
     var startIndex = book.chapters.indexWhere(
       (chapter) => chapter.itemId == saved?['chapterId']?.toString(),
     );
     if (startIndex < 0) {
+      await ReaderChapterOrder.instance.load();
+      if (!mounted) return;
       final episode = num.tryParse(saved?['episode']?.toString() ?? '');
       if (episode != null && episode.isFinite) {
         final clamped = episode.toInt().clamp(0, book.chapters.length - 1);

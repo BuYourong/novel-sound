@@ -146,11 +146,13 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
   Future<void> _loadHistory() async {
     Map<String, dynamic>? saved;
     try {
-      await ReaderChapterOrder.instance.load();
       saved = await ReaderHistory(
         _readerStore,
       ).load(shuqiReaderId(widget.bookId));
       if (saved?['kind'] != null && saved?['kind'] != 'book') saved = null;
+      if (ReaderChapterOrder.instance.needsOrderForResume(saved)) {
+        await ReaderChapterOrder.instance.load();
+      }
     } catch (_) {
       // An unavailable history store must not prevent online reading.
     }
@@ -162,12 +164,19 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
     // followed by reopening. Explicit catalogue choices bypass this index.
     await _loadHistory();
     if (!mounted) return;
+    final resumed = _resumeIndex;
+    if (resumed != null) {
+      await _openChapter(resumed);
+      return;
+    }
+    await ReaderChapterOrder.instance.load();
+    if (!mounted) return;
     final chapters = _toc?.toReaderChapters() ?? const [];
     final fallback = ReaderChapterOrder.instance.defaultStartIndex(
       shuqiReaderId(widget.bookId),
       chapters,
     );
-    await _openChapter(_resumeIndex ?? fallback);
+    await _openChapter(fallback);
   }
 
   Future<void> _loadBook() async {
