@@ -602,14 +602,10 @@ jobs:
 
       - name: Publish the rolling preview release
         if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.tag == '')
+        env:
+          IOS_AVAILABLE: ${{ steps.ios_status.outputs.available }}
         run: |
           set -euo pipefail
-          # Temporary CI capability probe; do not publish during this run.
-          gh --version
-          gh release edit --help
-          gh release upload --help
-          echo 'CI capability probe complete; preview publication skipped.'
-          exit 0
           base_version="${{ steps.assemble.outputs.base_version }}"
           built_at="${{ steps.assemble.outputs.built_at }}"
           short_sha="${SHA:0:7}"
@@ -662,18 +658,117 @@ jobs:
             git log --oneline -20 "$SHA" | sed 's/^/- /' >> notes.md
           fi
 
-          # Replace the old preview release + tag, then republish at the
-          # new commit. The pushes below use GITHUB_TOKEN, which does not
+          publish_preview() {
+          # Keep the release available while moving its tag. The pushes
+          # below use GITHUB_TOKEN, which does not
           # retrigger workflows, and "preview" does not match the v* build
           # triggers either — no release loop.
-          gh release delete "$RELEASE_TAG" --cleanup-tag --yes 2>/dev/null || true
+          # Uploads are not atomic: failure can leave mixed or missing assets.
+          # Re-run release.yml with an empty tag to repair via --clobber;
+          # keep the old title/notes until every asset has been verified.
+          python3 - <<'PY'
+          import json, os
+          from pathlib import Path
+
+          available = os.environ["IOS_AVAILABLE"]
+          if available not in {"true", "false"}:
+              raise SystemExit(f"Invalid iOS availability: {available!r}")
+          files = list(Path("out").iterdir())
+          expected = {p.name: p.stat().st_size for p in files if p.is_file()}
+          count = 7 + (available == "true")
+          if (len(files) != len(expected) or len(expected) != count
+                  or sum(name.endswith(".ipa") for name in expected) != (available == "true")):
+              raise SystemExit(f"Expected {count} assets (iOS={available}), got {sorted(expected)}")
+          Path("expected-preview-assets.json").write_text(json.dumps(expected))
+          print(f"Local inventory: {count} assets (iOS={available})", flush=True)
+          PY
           git tag -f "$RELEASE_TAG" "$SHA"
           git push -f origin "refs/tags/$RELEASE_TAG"
-          gh release create "$RELEASE_TAG" out/* \
+          if gh release view "$RELEASE_TAG" --json id; then
+            gh release upload "$RELEASE_TAG" out/* --clobber
+          else
+            gh release create "$RELEASE_TAG" out/* \
+              --title "最新预览版（$base_version @ $short_sha）" \
+              --notes-file notes.md \
+              --prerelease
+          fi
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+
+          tag = os.environ["RELEASE_TAG"]
+          expected = json.loads(Path("expected-preview-assets.json").read_text())
+
+          def assets():
+              return json.loads(subprocess.check_output(
+                  ["gh", "release", "view", tag, "--json", "assets"], text=True))["assets"]
+
+          for asset in assets():
+              if asset["name"] not in expected:
+                  print(f"Deleting stale asset: {asset['name']} ({asset['size']} bytes)", flush=True)
+                  subprocess.run(["gh", "release", "delete-asset", tag,
+                                  asset["name"], "--yes"], check=True)
+          current = assets()
+          actual = {asset["name"]: asset["size"] for asset in current}
+          if (len(current) != len(expected) or actual != expected
+                  or any(asset["state"] != "uploaded" for asset in current)):
+              raise SystemExit(f"Asset inventory mismatch: expected={expected}, actual={actual}")
+          for name, size in sorted(actual.items()):
+              print(f"Verified asset: {name} ({size} bytes)")
+          print(f"Release inventory matches out/: {len(actual)} assets", flush=True)
+          PY
+          gh release edit "$RELEASE_TAG" --target "$SHA" \
             --title "最新预览版（$base_version @ $short_sha）" \
             --notes-file notes.md \
             --prerelease
           echo "Preview refreshed at $SHA."
+          }
+
+          # Temporary CI lifecycle exercise. Only this unique temporary tag is touched.
+          set -x
+          real_sha="$SHA"
+          export RELEASE_TAG="preview-b27-test-$GITHUB_RUN_ID"
+          trap 'gh release delete "$RELEASE_TAG" --cleanup-tag --yes || true' EXIT
+          temp_dir=$(mktemp -d "$GITHUB_WORKSPACE/.b27.XXXXXX")
+          cd "$temp_dir"
+          mkdir out
+          for asset in app-arm64-v8a-release.apk app-armeabi-v7a-release.apk fqapp-windows-v0.0.0.zip fqapp-linux-arch-v0.0.0-x86_64.pkg.tar.zst fqapp-linux-v0.0.0-x86_64.tar.zst fqapp-ios-v0.0.0-unsigned.ipa SHA256SUMS VALIDATION.md; do
+            printf 'first generation: %s\n' "$asset" > "out/$asset"
+          done
+          base_version='B2-7 temporary verification'
+          SHA=1953c047c46c2272f6a1fbd9c4bfcedb888b0215
+          short_sha="${SHA:0:7}"
+          export IOS_AVAILABLE=true
+          printf 'B2-7 temporary create path\n' > notes.md
+          publish_preview
+          first_id=$(gh release view "$RELEASE_TAG" --json id --jq .id)
+          gh release view "$RELEASE_TAG" --json id,name,body,targetCommitish,assets
+          # Exercise --clobber with changed sizes and remove the old IPA by name.
+          rm -- out/fqapp-ios-v0.0.0-unsigned.ipa
+          for asset in out/*; do
+            printf 'second generation, changed bytes and size: %s\n' "$asset" > "$asset"
+          done
+          SHA="$real_sha"
+          short_sha="${SHA:0:7}"
+          export IOS_AVAILABLE=false
+          printf 'B2-7 temporary in-place update path\n' > notes.md
+          publish_preview
+          second_id=$(gh release view "$RELEASE_TAG" --json id --jq .id)
+          [ "$first_id" = "$second_id" ]
+          gh release view "$RELEASE_TAG" --json id,name,body,targetCommitish,assets
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG" --jq .object.sha
+          # Retry the identical update to demonstrate idempotent upload and verification.
+          publish_preview
+          [ "$first_id" = "$(gh release view "$RELEASE_TAG" --json id --jq .id)" ]
+          gh release delete "$RELEASE_TAG" --cleanup-tag --yes
+          trap - EXIT
+          if gh release view "$RELEASE_TAG"; then
+            echo '::error::Temporary release was not deleted'; exit 1
+          fi
+          if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$RELEASE_TAG"; then
+            echo '::error::Temporary tag was not deleted'; exit 1
+          fi
+          echo 'Temporary create/update/retry/stale-IPA cleanup lifecycle passed; release and tag removed.'
 
       - name: Publish the manually selected formal release
         if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
