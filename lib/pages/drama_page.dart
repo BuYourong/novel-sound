@@ -582,6 +582,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
     });
     if (isWindowsDesktop) {
       DesktopPlatform.fullscreen.addListener(_desktopFullscreenChanged);
+      DesktopPlatform.miniWindowMode.addListener(_desktopFullscreenChanged);
+      DesktopShellState.playerCleanScreen.addListener(
+        _desktopFullscreenChanged,
+      );
     }
     WidgetsBinding.instance.addObserver(this);
     // 壳层可见性：切走时暂停播放，切回时恢复，但都不触发整页重建。
@@ -640,6 +644,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
   void dispose() {
     if (isWindowsDesktop) {
       DesktopPlatform.fullscreen.removeListener(_desktopFullscreenChanged);
+      DesktopPlatform.miniWindowMode.removeListener(_desktopFullscreenChanged);
+      DesktopShellState.playerCleanScreen.removeListener(
+        _desktopFullscreenChanged,
+      );
     }
     WidgetsBinding.instance.removeObserver(this);
     shellVisibleTab.removeListener(_syncTickerMode);
@@ -1802,7 +1810,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
                 ),
               ),
             if (!_recentEditing &&
-                !(isWindowsDesktop && DesktopPlatform.fullscreen.value))
+                !(isWindowsDesktop &&
+                    (DesktopPlatform.fullscreen.value ||
+                        DesktopPlatform.isMiniWindow ||
+                        DesktopShellState.playerCleanScreen.value != null)))
               Positioned(
                 // 推荐（视频流）与看剧/漫剧（浅色页）切换时，下面的浅色
                 // 渐变背板会整体插入或移除，Stack 的子项下标随之错位。
@@ -1831,7 +1842,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
                   ),
                 ),
               ),
-            if (isWindowsDesktop && !DesktopPlatform.fullscreen.value)
+            if (isWindowsDesktop &&
+                !DesktopPlatform.fullscreen.value &&
+                !DesktopPlatform.isMiniWindow &&
+                DesktopShellState.playerCleanScreen.value == null)
               Positioned(
                 bottom: 12,
                 left: 16,
@@ -2282,7 +2296,12 @@ class _DramaPageState extends ConsumerState<DramaPage>
         },
         child: Padding(
           padding: EdgeInsets.only(
-            top: DesktopPlatform.fullscreen.value ? 0 : _topChromeHeight,
+            top:
+                DesktopPlatform.fullscreen.value ||
+                    DesktopPlatform.isMiniWindow ||
+                    DesktopShellState.playerCleanScreen.value != null
+                ? 0
+                : _topChromeHeight,
           ),
           child: Column(
             children: [
@@ -2328,7 +2347,8 @@ class _DramaPageState extends ConsumerState<DramaPage>
                         playback: _inline,
                         entries: _feedDanmaku.entries,
                         enabled: _feedDanmakuEnabled,
-                        clearScreen: false,
+                        clearScreen:
+                            DesktopShellState.playerCleanScreen.value != null,
                         settings: _feedDanmakuSettings,
                       ),
                       _InlineVideoError(
@@ -2340,7 +2360,9 @@ class _DramaPageState extends ConsumerState<DramaPage>
                   ),
                 ),
               ),
-              if (!DesktopPlatform.fullscreen.value)
+              if (!DesktopPlatform.fullscreen.value &&
+                  !DesktopPlatform.isMiniWindow &&
+                  DesktopShellState.playerCleanScreen.value == null)
                 Container(
                   height: 46,
                   decoration: BoxDecoration(
