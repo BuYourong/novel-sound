@@ -343,7 +343,10 @@ extension ReaderPreferencesThemeColors on ReaderPreferences {
         themePreset.isOled) {
       return themePreset.textColor;
     }
-    return effectiveBackgroundColor.computeLuminance() > 0.179
+    final textContrastBackground = activeBackgroundPath.isNotEmpty
+        ? Color(customBackgroundColor!)
+        : effectiveBackgroundColor;
+    return textContrastBackground.computeLuminance() > 0.179
         ? Colors.black
         : Colors.white;
   }

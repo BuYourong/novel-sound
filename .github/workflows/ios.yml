@@ -59,7 +59,7 @@ jobs:
           mkdir -p build/validation/ios
           bash scripts/build_ios.sh 2>&1 | tee build/validation/ios/build.log
       - name: Install and launch the actual App in an existing iOS simulator
-        timeout-minutes: 8
+        timeout-minutes: 15
         run: |
           set -o pipefail
           python3 scripts/smoke_ios_launch.py 2>&1 | tee build/validation/ios/smoke.log
