@@ -177,16 +177,18 @@ class SettingsGroupCard extends StatelessWidget {
     super.key,
     required this.children,
     this.showDividers = true,
+    this.indent = dividerIndent,
   });
 
   /// 设置卡片的唯一圆角。
   static const double radius = 20;
 
-  /// 行间分隔线的左侧缩进。
+  /// 行间分隔线的默认左侧缩进（38dp 图标砖 + 12dp 间距 + 16dp 边距）。
   static const double dividerIndent = 68;
 
   final List<Widget> children;
   final bool showDividers;
+  final double indent;
 
   @override
   Widget build(BuildContext context) {
@@ -198,7 +200,7 @@ class SettingsGroupCard extends StatelessWidget {
         children: [
           for (var i = 0; i < children.length; i++) ...[
             if (i > 0 && showDividers)
-              Divider(height: 1, indent: dividerIndent, color: palette.line),
+              Divider(height: 1, indent: indent, color: palette.line),
             children[i],
           ],
         ],
