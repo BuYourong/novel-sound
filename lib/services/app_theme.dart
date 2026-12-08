@@ -287,7 +287,7 @@ class AppTheme {
         ? (isDark ? const Color(0xFF151517) : const Color(0xFFF6F6F6))
         : (isDark ? const Color(0xFF191919) : const Color(0xFFF4F3EF));
     final surface = oled
-        ? (minimal ? const Color(0xFF0D0D0F) : const Color(0xFF0C0C0E))
+        ? const Color(0xFF0C0C0E)
         : minimal
         ? (isDark ? const Color(0xFF1B1B1E) : Colors.white)
         : (isDark ? const Color(0xFF242427) : Colors.white);

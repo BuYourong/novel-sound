@@ -58,9 +58,7 @@ class HomePalette {
 
   Color get surface {
     if (eink) return Colors.white;
-    if (oled && dark) {
-      return isMinimal ? const Color(0xFF0D0D0F) : const Color(0xFF0C0C0E);
-    }
+    if (oled && dark) return const Color(0xFF0C0C0E);
     if (isMinimal) return dark ? const Color(0xFF1B1B1E) : Colors.white;
     if (style == AppThemeStyle.classic) {
       return dark ? const Color(0xFF242427) : Colors.white;

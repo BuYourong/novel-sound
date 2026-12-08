@@ -115,7 +115,7 @@ class ClassicDetailReadBar extends StatelessWidget {
                             onTap: onRead,
                             borderRadius: BorderRadius.circular(14),
                             child: Container(
-                              constraints: const BoxConstraints(minHeight: 46),
+                              constraints: const BoxConstraints(minHeight: 48),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 16,
                                 vertical: 8,

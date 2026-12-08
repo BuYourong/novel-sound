@@ -73,18 +73,24 @@ class ClassicDetailDirectorySection extends StatelessWidget {
     final color = enabled
         ? palette.muted
         : palette.muted.withValues(alpha: 0.5);
-    final label = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(
-            labelText,
-            style: TextStyle(color: color, fontSize: 12.5, height: 1.3),
+    final label = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Center(
+        widthFactor: 1,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                labelText,
+                style: TextStyle(color: color, fontSize: 12.5, height: 1.3),
+              ),
+              const SizedBox(width: 2),
+              Icon(LucideIcons.chevron_right, size: 15, color: color),
+            ],
           ),
-          const SizedBox(width: 2),
-          Icon(LucideIcons.chevron_right, size: 15, color: color),
-        ],
+        ),
       ),
     );
     if (!enabled) {
@@ -194,14 +200,14 @@ class ClassicDetailDirectorySection extends StatelessWidget {
             ],
           );
     return Padding(
-      padding: const EdgeInsets.fromLTRB(homeGutter, 12, homeGutter, 0),
+      padding: const EdgeInsets.symmetric(horizontal: homeGutter),
       child: SurfacePanel(
         ink: true,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 12, 12, 8),
+              padding: const EdgeInsets.fromLTRB(16, 4, 10, 4),
               child: stackedHeader
                   ? Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,

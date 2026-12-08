@@ -172,10 +172,12 @@ extension _DetailPageClassic on _DetailPageState {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        const SizedBox(height: 12),
         KeyedSubtree(
           key: contentAnchorKey('synopsis'),
           child: _classicIntroSection(),
         ),
+        const SizedBox(height: 12),
         KeyedSubtree(
           key: contentAnchorKey('directory'),
           child: _classicDirectorySection(),
@@ -205,7 +207,7 @@ extension _DetailPageClassic on _DetailPageState {
   /// unfolding survives the classic ⇄ archive swap.
   Widget _classicIntroSection() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(homeGutter, 12, homeGutter, 0),
+      padding: const EdgeInsets.symmetric(horizontal: homeGutter),
       child: SurfacePanel(
         padding: const EdgeInsets.all(16),
         child: Column(
