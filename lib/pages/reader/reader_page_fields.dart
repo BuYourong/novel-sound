@@ -3,8 +3,14 @@ part of '../reader_page.dart';
 /// State storage for [ReaderPage]: chapter text, paging layout, selection,
 /// listening and device state.
 mixin _ReaderPageFields on State<ReaderPage> {
-  final _joinedKey = GlobalKey<ReaderJoinedScrollState>();
+  var _joinedKey = GlobalKey<ReaderJoinedScrollState>();
   late int _index;
+  late List<Chapter> _chapters;
+  int _chapterOrderRevision = 0;
+  VoidCallback? _unsubscribeChapterOrder;
+  Future<Set<String>>? _tocCachedIdsFuture;
+  Future<List<AiChapterCheckStatus>>? _tocAiStatusesFuture;
+  final _tocWordCounts = <String, int>{};
   final ScrollController _scrollController = ScrollController();
   Timer? _saveTimer;
   // 小米公平运行内存 KILL 广播的刷盘注销函数：dispose 时注销，避免 KILL

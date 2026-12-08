@@ -13,7 +13,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
   bool get _ownsDesktopShell =>
       isWindowsDesktop &&
       mounted &&
-      widget.chapters.isNotEmpty &&
+      _chapters.isNotEmpty &&
       (_routeCurrent || _ideasSheetOpen || _readerPanelOpen);
 
   void _setDesktopSidebarOpen(bool open) {
@@ -129,7 +129,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
       _device.setImmersive(
         _appActive &&
             (_routeCurrent || _ideasSheetOpen || _readerPanelOpen) &&
-            widget.chapters.isNotEmpty,
+            _chapters.isNotEmpty,
         showStatusBar: _preferences.showSystemStatusBar,
         showNavigationBar: _preferences.showSystemNavigationBar,
       ),
@@ -182,7 +182,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
   }
 
   Future<void> _refreshDevice() async {
-    if (!_preferencesReady || !_appActive || widget.chapters.isEmpty) return;
+    if (!_preferencesReady || !_appActive || _chapters.isEmpty) return;
     final generation = ++_deviceGeneration;
     final status = await _device.start(
       followSystem: _preferences.followSystemBrightness,
@@ -581,75 +581,36 @@ extension _ReaderPagePreferences on _ReaderPageState {
     unawaited(_savePreferences());
   }
 
-  Future<void> _showDirectory() async {
+  Future<void> _showCache() async {
     _pauseAutoTurn();
-    if (AppUiScope.isClassic(context)) return _showClassicBookPanel();
     _readerPanelOpen = true;
     _setControlsVisible(false);
-    Set<String> cachedIds = {};
+    final preset = _effectivePreset;
     try {
-      cachedIds = await _diskCache.cachedChapterIds(widget.bookId);
-    } catch (_) {}
-    var aiStatuses = const <AiChapterCheckStatus>[];
-    try {
-      final controller = AiReadingController.instance;
-      if (controller.isReady) {
-        aiStatuses = await controller.chapterStatuses(widget.bookId);
-      }
-    } catch (_) {
-      // AI storage may still be opening (or unavailable in a test); the
-      // directory is still usable and live statuses keep updating.
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        clipBehavior: Clip.antiAlias,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+        ),
+        builder: (context) => ChapterCacheSheet(
+          book: _cachedBook,
+          readingOrder: _chapters,
+          currentIndex: _index,
+          cache: _diskCache,
+          loader: _fetchChapter,
+          onContentAvailable: _onChapterContentAvailable,
+          shell: ChapterCacheShell.reader,
+          readerPreset: preset,
+        ),
+      );
+    } finally {
+      _readerPanelOpen = false;
+      _tocCachedIdsFuture = null;
+      if (mounted) _setState(() {});
     }
-    if (!mounted) return;
-    final preset = _effectivePreset;
-    final selected = await showModalBottomSheet<int>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      // 与 ReaderSettingsSheetFrame 的顶部圆角一致，只用于裁掉越界内容。
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (context) => ReaderDirectorySheet(
-        chapters: widget.chapters,
-        currentIndex: _index,
-        cachedIds: cachedIds,
-        bookId: widget.bookId,
-        aiStatuses: aiStatuses,
-        aiController: AiReadingController.instance,
-        preset: preset,
-      ),
-    );
-    // 墨水屏：目录关闭后刷一次（选了章节时切章本身也会刷一次，不叠加也无妨）。
-    _maybeEinkRefresh();
-    if (selected != null && mounted) await _jumpToChapter(selected);
-  }
-
-  Future<void> _showCache() {
-    _pauseAutoTurn();
-    _readerPanelOpen = true;
-    _setControlsVisible(false);
-    final preset = _effectivePreset;
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      clipBehavior: Clip.antiAlias,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
-      ),
-      builder: (context) => ChapterCacheSheet(
-        book: _cachedBook,
-        currentIndex: _index,
-        cache: _diskCache,
-        loader: _fetchChapter,
-        onContentAvailable: _onChapterContentAvailable,
-        shell: ChapterCacheShell.reader,
-        readerPreset: preset,
-      ),
-    );
   }
 }

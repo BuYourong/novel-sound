@@ -12,6 +12,7 @@ import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/pages/search_page.dart';
 import 'package:fqapp/services/listening_session.dart';
 import 'package:fqapp/services/search_history_store.dart';
+import 'package:fqapp/widgets/reader/reader_directory_sheet.dart';
 
 import 'support/controlled_player.dart';
 import 'support/fakes.dart';
@@ -147,16 +148,14 @@ void main() {
     await tester.pumpAndSettle();
     // 目录搜索默认收起（与上游一致），展开后才挂载输入框。
     expect(find.byType(TextField), findsNothing);
-    await tester.tap(
-      find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-    );
+    await tester.tap(find.byTooltip('搜索'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('reader-chapter-search')), findsOneWidget);
     await tester.tap(find.byType(TextField));
     tester.view.viewInsets = const FakeViewPadding(bottom: 300);
     await tester.pumpAndSettle();
     final list = find.descendant(
-      of: find.byType(BottomSheet),
+      of: find.byType(ReaderDirectorySheet),
       matching: find.byKey(const ValueKey('reader-directory-scroll')),
     );
     expect(list, findsOneWidget);

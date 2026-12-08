@@ -491,7 +491,16 @@ class DesktopPlatform with WindowListener {
           final path = await _save(
             args['fileName'] as String,
             Uint8List.fromList(utf8.encode(args['text'] as String)),
-            ['txt'],
+            [
+              switch ((args['fileName'] as String)
+                  .split('.')
+                  .last
+                  .toLowerCase()) {
+                'json' => 'json',
+                'md' => 'md',
+                _ => 'txt',
+              },
+            ],
           );
           if (path == null) {
             throw PlatformException(code: 'cancelled', message: '已取消保存');

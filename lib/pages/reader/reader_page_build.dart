@@ -274,7 +274,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                     DesktopChapterSidebar(
                       key: const ValueKey('reader-desktop-chapter-sidebar'),
                       width: sidebarWidth,
-                      chapters: widget.chapters,
+                      chapters: _chapters,
                       currentIndex: _index,
                       backgroundColor: chromeColors.barBackground,
                       borderColor: chromeColors.border,
@@ -287,6 +287,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                       collapseTooltip: '收起目录 (Ctrl+B)',
                       onCollapse: () => _setDesktopSidebarOpen(false),
                       onSelected: (index) => unawaited(_jumpToChapter(index)),
+                      content: _desktopTocContent(),
                     ),
                   Expanded(
                     child: Stack(
@@ -549,7 +550,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                                         status: _deviceStatus,
                                         progress: _chapterProgress(),
                                         chapterIndex: _index,
-                                        chapterCount: widget.chapters.length,
+                                        chapterCount: _chapters.length,
                                         paged: _paged,
                                         pageIndex: _chapterLayout == null
                                             ? null
@@ -941,12 +942,11 @@ extension _ReaderPageBuild on _ReaderPageState {
                       key: const ValueKey('reader-classic-controls'),
                       preset: preset,
                       chapterIndex: _index,
-                      chapterCount: widget.chapters.length,
-                      chapterTitleAt: (index) => widget
-                          .chapters[index.clamp(0, widget.chapters.length - 1)]
-                          .title,
+                      chapterCount: _chapters.length,
+                      chapterTitleAt: (index) =>
+                          _chapters[index.clamp(0, _chapters.length - 1)].title,
                       onPrevious: _index > 0 && !_loading ? _prev : null,
-                      onNext: _index < widget.chapters.length - 1 && !_loading
+                      onNext: _index < _chapters.length - 1 && !_loading
                           ? _next
                           : null,
                       onSeekEnd: (index) => unawaited(_jumpToChapter(index)),
@@ -999,7 +999,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                     : _chrome,
                 previewing: _progressPreviewActive,
                 onPrevious: _index > 0 && !_loading ? _prev : null,
-                onNext: _index < widget.chapters.length - 1 && !_loading
+                onNext: _index < _chapters.length - 1 && !_loading
                     ? _next
                     : null,
                 onPreview: _previewChapterFraction,
@@ -1048,7 +1048,7 @@ extension _ReaderPageBuild on _ReaderPageState {
               if (_index > 0)
                 TextButton(onPressed: _prev, child: const Text('上一章')),
               TextButton(onPressed: _showDirectory, child: const Text('目录')),
-              if (_index < widget.chapters.length - 1)
+              if (_index < _chapters.length - 1)
                 TextButton(onPressed: _next, child: const Text('下一章')),
             ],
           ),

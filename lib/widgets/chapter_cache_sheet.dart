@@ -21,6 +21,7 @@ enum ChapterCacheShell { home, reader }
 class ChapterCacheSheet extends StatefulWidget {
   final CachedBook book;
   final int currentIndex;
+  final List<Chapter>? readingOrder;
   final bool includeCurrentChapter;
   final ChapterCache cache;
   final Future<String> Function(Chapter) loader;
@@ -42,6 +43,7 @@ class ChapterCacheSheet extends StatefulWidget {
     super.key,
     required this.book,
     required this.currentIndex,
+    this.readingOrder,
     this.includeCurrentChapter = false,
     required this.cache,
     required this.loader,
@@ -74,13 +76,15 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
   // .agents/notes/implemented/feature/2026-09-20-offline-whole-book-download.md
   static const _presetCounts = [20, 50, 100];
 
+  List<Chapter> get _ordered => widget.readingOrder ?? widget.book.chapters;
+
   // Detail pages have not loaded the current chapter's body yet. The reader
   // already has it and keeps its existing "following chapters" behavior.
   // Note: .agents/notes/implemented/bug-fix/2026-09-17-persistent-data-and-web-cancellation.md
   int get _startIndex =>
       (widget.currentIndex +
               (widget.includeCurrentChapter || _includeIllustrations ? 0 : 1))
-          .clamp(0, widget.book.chapters.length);
+          .clamp(0, _ordered.length);
 
   Future<void> _start(int count, {bool pin = false}) => _batch.start(
     startIndex: _startIndex,
@@ -106,6 +110,7 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
     _batch = ChapterDownload(
       cache: widget.cache,
       book: widget.book,
+      readingOrder: widget.readingOrder,
       loader: widget.loader,
       onContentAvailable: widget.onContentAvailable,
     )..addListener(_onBatchChanged);
@@ -145,10 +150,9 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
   @override
   Widget build(BuildContext context) {
     final state = _batch.value;
-    final remaining = widget.book.chapters.length - _startIndex;
-    final validIds = widget.book.chapters
-        .map((chapter) => chapter.itemId)
-        .toSet();
+    final ordered = _ordered;
+    final remaining = ordered.length - _startIndex;
+    final validIds = ordered.map((chapter) => chapter.itemId).toSet();
     final cachedCount = _cached.intersection(validIds).length;
     final children = _content(
       context,
@@ -204,7 +208,7 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
     return [
       Text(widget.book.title),
       const SizedBox(height: 6),
-      Text('已缓存 $cachedCount / ${widget.book.chapters.length} 章'),
+      Text('已缓存 $cachedCount / ${_ordered.length} 章'),
       const SizedBox(height: 16),
       Text(_description),
       if (_supportsIllustrations) _illustrationOption(running),
@@ -275,7 +279,7 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
       height: 1.5,
       color: preset.textColor.withValues(alpha: 0.78),
     );
-    final total = widget.book.chapters.length;
+    final total = _ordered.length;
     final buttonStyle = OutlinedButton.styleFrom(
       minimumSize: const Size(0, 48),
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 12),

@@ -52,13 +52,11 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('目录'));
       await tester.pumpAndSettle();
-      // 上游目录头部只写「目录」，不再带总章数；用搜索入口确认目录面板
-      // 已按新契约打开。
-      expect(
-        find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-        findsOneWidget,
+      expect(find.byTooltip('搜索'), findsOneWidget);
+      expect(find.text('已读 2 / 3 章 · 66.7%'), findsOneWidget);
+      await tester.tap(
+        find.byKey(const ValueKey('reader-directory-chapter-3')),
       );
-      await tester.tap(find.text('第三章'));
       await tester.pumpAndSettle();
       expect(find.textContaining('第三章的正文'), findsWidgets);
     });

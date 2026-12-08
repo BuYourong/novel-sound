@@ -529,7 +529,7 @@ void main() {
       await tester.tap(find.text('目录'));
       await tester.pumpAndSettle();
       await tester.tap(
-        find.descendant(of: find.byType(ListTile), matching: find.text('尾声')),
+        find.byKey(const ValueKey('reader-directory-chapter-chapter-3')),
       );
       await tester.pumpAndSettle();
       expect(store.entry?['chapterId'], 'chapter-3');

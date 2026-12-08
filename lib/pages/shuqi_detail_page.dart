@@ -9,7 +9,7 @@ import '../services/api_client.dart';
 import '../services/app_style_tokens.dart';
 import '../services/app_theme_style.dart';
 import '../services/library_store.dart';
-import '../services/player_history.dart';
+import '../services/reader_chapter_order.dart';
 import '../services/reader_history.dart';
 import '../services/shuqi_reader_source.dart';
 import '../services/user_facing_error.dart';
@@ -79,8 +79,11 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
 
   ReaderStore get _readerStore => widget.readerStore ?? LibraryStore.instance;
 
-  int? get _resumeIndex =>
-      resumeEpisodeIndex(_savedHistory, _toc?.toReaderChapters() ?? const []);
+  int? get _resumeIndex => ReaderChapterOrder.instance.resolveResumeSourceIndex(
+    shuqiReaderId(widget.bookId),
+    _toc?.toReaderChapters() ?? const [],
+    _savedHistory,
+  );
 
   String get _readLabel => _resumeIndex == null ? '开始阅读' : '继续阅读';
 
@@ -149,6 +152,9 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
         _readerStore,
       ).load(shuqiReaderId(widget.bookId));
       if (saved?['kind'] != null && saved?['kind'] != 'book') saved = null;
+      if (ReaderChapterOrder.instance.needsOrderForResume(saved)) {
+        await ReaderChapterOrder.instance.load();
+      }
     } catch (_) {
       // An unavailable history store must not prevent online reading.
     }
@@ -159,7 +165,20 @@ class _ShuqiDetailPageState extends State<ShuqiDetailPage> {
     // Wait for the previous reader's saves, including an exit immediately
     // followed by reopening. Explicit catalogue choices bypass this index.
     await _loadHistory();
-    if (mounted) await _openChapter(_resumeIndex ?? 0);
+    if (!mounted) return;
+    final resumed = _resumeIndex;
+    if (resumed != null) {
+      await _openChapter(resumed);
+      return;
+    }
+    await ReaderChapterOrder.instance.load();
+    if (!mounted) return;
+    final chapters = _toc?.toReaderChapters() ?? const [];
+    final fallback = ReaderChapterOrder.instance.defaultStartIndex(
+      shuqiReaderId(widget.bookId),
+      chapters,
+    );
+    await _openChapter(fallback);
   }
 
   Future<void> _loadBook() async {

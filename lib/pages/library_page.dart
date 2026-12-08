@@ -30,6 +30,7 @@ import '../services/imported_book_store.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
+import '../services/reader_chapter_order.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';

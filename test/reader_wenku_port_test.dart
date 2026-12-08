@@ -220,16 +220,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('卷一'), findsOneWidget);
+      expect(find.text('卷二'), findsOneWidget);
       expect(find.text('晨光'), findsOneWidget);
+      expect(find.text('暮色'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
+      await tester.pumpAndSettle();
       expect(find.text('暮色'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await tester.pumpAndSettle();
       expect(find.text('暮色'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-      );
+      expect(find.text('暮色'), findsNothing);
+      await tester.tap(find.byTooltip('搜索'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('reader-chapter-search')),
@@ -643,7 +647,8 @@ class _Bookmarks extends ReaderBookmarkStore {
   Future<List<ReaderBookmark>> loadBook(String bookId) async =>
       entries.where((m) => m.bookId == bookId).toList();
   @override
-  Future<void> add(ReaderBookmark mark) async {
+  Future<void> add(ReaderBookmark mark, {bool preserveExisting = false}) async {
+    if (preserveExisting && entries.any((m) => m.key == mark.key)) return;
     entries.removeWhere((m) => m.key == mark.key);
     entries.add(mark);
     changes.value++;
