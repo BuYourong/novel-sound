@@ -540,9 +540,16 @@ void main() {
     expect(history.writes, writesBefore);
     await tester.pump(const Duration(milliseconds: 200));
     await pumpReaderAndSettle(tester);
-    // The final uncached chapter waits for the 300ms network pacing slot.
-    await tester.pump(const Duration(milliseconds: 300));
-    await pumpReaderAndSettle(tester);
+    // Search also awaits the configuration Future created in the real zone.
+    // Finish all four chapters, including the final network pacing slot.
+    for (
+      var i = 0;
+      i < 12 && find.text('全书 4 章 · 1 处匹配').evaluate().isEmpty;
+      i++
+    ) {
+      await tester.runAsync(() => Future<void>.delayed(Duration.zero));
+      await tester.pump(const Duration(milliseconds: 300));
+    }
     final result = find.byKey(const ValueKey('reader-full-search-result-2-0'));
     expect(result, findsOneWidget);
     expect(loads.toSet(), containsAll(['c1', 'c2', 'c3', 'c4']));

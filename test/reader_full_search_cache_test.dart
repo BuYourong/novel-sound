@@ -98,10 +98,22 @@ Future<void> _search(
   var finished = false;
   final task = controller.search(query).then((_) => finished = true);
   for (var i = 0; i < 12 && !finished; i++) {
+    await _flushSearchIo(tester);
     await tester.pump(const Duration(milliseconds: 300));
   }
   expect(finished, isTrue, reason: 'Eight serial chapter loads must finish');
   await task;
+}
+
+// A chapter passes through several Futures created in different zones. Flush
+// both zones without advancing the fake network-pacing clock between them.
+Future<void> _flushSearchIo(WidgetTester tester) async {
+  await tester.runAsync(() async {
+    for (var i = 0; i < 10; i++) {
+      await tester.pump();
+      await Future<void>.delayed(Duration.zero);
+    }
+  });
 }
 
 void main() {
@@ -175,6 +187,7 @@ void main() {
       final task = controller.search('needle').then((_) => finished = true);
       // Only zero-delay scan yields are needed, with no 300ms network waits.
       for (var i = 0; i < 30 && !finished; i++) {
+        await _flushSearchIo(tester);
         await tester.pump(const Duration(microseconds: 1));
       }
       expect(finished, isTrue);
@@ -276,10 +289,12 @@ void main() {
     var finished = false;
     final task = controller.search('needle').then((_) => finished = true);
     for (var i = 0; i < 20 && calls.length < 3; i++) {
+      await _flushSearchIo(tester);
       await tester.pump(const Duration(microseconds: 1));
     }
     expect(calls, ['0', '1', '2']);
     controller.cancel();
+    await _flushSearchIo(tester);
     await tester.pump();
     expect(finished, isTrue);
     await task;
