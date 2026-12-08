@@ -118,7 +118,7 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsItem(
             icon: CupertinoIcons.paintbrush,
             title: '主题风格',
-            subtitle: '经典主题、档案主题',
+            subtitle: '经典主题、档案主题、极简主题',
             trailingBuilder: (_) =>
                 Text(AppThemeStyleStore.instance.value.label),
             onTap: (context, _) => Navigator.push(

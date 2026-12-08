@@ -205,7 +205,7 @@ class _DetailPageState extends State<DetailPage> {
   /// AppBar above the body. Desktop shares one widget tree for both styles and
   /// has no anchor keys.
   double _anchorTopInset(BuildContext context, AppThemeStyle style) =>
-      style == AppThemeStyle.classic ? 0 : archiveChromeInset(context);
+      style != AppThemeStyle.archive ? 0 : archiveChromeInset(context);
 
   /// Data index of an anchored catalogue row, or null for section anchors.
   int? _anchorIndexOf(String anchorId) {
@@ -697,7 +697,7 @@ class _DetailPageState extends State<DetailPage> {
     final palette = HomePalette.of(context);
     final style = AppUiScope.of(context);
     _anchors.noteLayoutStyle(style);
-    final classic = style == AppThemeStyle.classic;
+    final classic = style != AppThemeStyle.archive;
     final desktop =
         (isWindowsDesktop && MediaQuery.sizeOf(context).width >= 700) ||
         TabletLayout.activeOf(context, minWidth: 840);
