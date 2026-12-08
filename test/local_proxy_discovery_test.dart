@@ -82,6 +82,26 @@ Active Connections
     }
   }
 
+  test(
+    'slow but progressing fragments do not consume one total deadline',
+    () async {
+      final proxy = await _Server.start(
+        (socket, owner) => _socksProxy(
+          socket,
+          owner,
+          fragmentDelay: const Duration(milliseconds: 40),
+        ),
+      );
+      addTearDown(proxy.close);
+      final results = await _discovery([
+        proxy.endpoint,
+      ], timeout: const Duration(milliseconds: 500)).discover();
+      expect(results.map((candidate) => candidate.url), [
+        'socks5://127.0.0.1:${proxy.port}',
+      ]);
+    },
+  );
+
   test('rejects SOCKS5 greeting success without CONNECT support', () async {
     final proxy = await _Server.start((socket, owner) async {
       await socket.first;
@@ -259,10 +279,11 @@ Active Connections
   });
 }
 
-LocalProxyDiscovery _discovery(List<Uri> endpoints) => LocalProxyDiscovery(
-  readListeners: () async => endpoints,
-  timeout: const Duration(milliseconds: 250),
-);
+LocalProxyDiscovery _discovery(
+  List<Uri> endpoints, {
+  Duration timeout = const Duration(milliseconds: 250),
+}) =>
+    LocalProxyDiscovery(readListeners: () async => endpoints, timeout: timeout);
 
 Future<void> _httpProxy(Socket socket, _Server owner) async {
   final input = StreamIterator<List<int>>(socket);
@@ -307,13 +328,14 @@ Future<void> _socksProxy(
   int replyCode = 0,
   bool forward = true,
   bool wrongToken = false,
+  Duration fragmentDelay = const Duration(milliseconds: 1),
 }) async {
   final reader = _TestReader(socket);
   try {
     final greeting = await reader.read(3);
     if (greeting == null || greeting[0] != 5) return;
     expect(greeting, [5, 1, 0]);
-    await _fragment(socket, [5, 0]);
+    await _fragment(socket, [5, 0], delay: fragmentDelay);
     final header = await reader.read(4);
     if (header == null) return;
     expect(header.sublist(0, 3), [5, 1, 0]);
@@ -344,7 +366,7 @@ Future<void> _socksProxy(
       ...boundAddress,
       0,
       80,
-    ]);
+    ], delay: fragmentDelay);
     if (replyCode != 0 || boundType == 9) return;
     if (!forward) {
       await reader.read(
@@ -358,6 +380,7 @@ Future<void> _socksProxy(
       await _fragment(
         socket,
         wrongToken ? List.filled(bytes.length, 120) : bytes,
+        delay: fragmentDelay,
       );
     }
   } finally {
@@ -365,12 +388,16 @@ Future<void> _socksProxy(
   }
 }
 
-Future<void> _fragment(Socket socket, List<int> bytes) async {
+Future<void> _fragment(
+  Socket socket,
+  List<int> bytes, {
+  Duration delay = const Duration(milliseconds: 1),
+}) async {
   for (var offset = 0; offset < bytes.length; offset += 3) {
     final end = offset + 3 < bytes.length ? offset + 3 : bytes.length;
     socket.add(bytes.sublist(offset, end));
     await socket.flush();
-    await Future<void>.delayed(const Duration(milliseconds: 1));
+    await Future<void>.delayed(delay);
   }
 }
 

@@ -110,7 +110,7 @@ class LocalProxyDiscovery {
     List<int> token,
   ) => _withSocket(endpoint, (socket, reader) async {
     socket.add([5, 1, 0]);
-    await socket.flush();
+    await socket.flush().timeout(timeout);
     final method = await reader.readBytes(2);
     if (method[0] != 5 || method[1] != 0) return false;
 
@@ -125,7 +125,7 @@ class LocalProxyDiscovery {
       port >> 8,
       port & 255,
     ]);
-    await socket.flush();
+    await socket.flush().timeout(timeout);
     final reply = await reader.readBytes(4);
     if (reply[0] != 5 || reply[1] != 0 || reply[2] != 0) return false;
     final int boundLength;
@@ -159,7 +159,7 @@ class LocalProxyDiscovery {
           'Host: $authority\r\n'
           'Connection: close\r\n\r\n',
         );
-        await socket.flush();
+        await socket.flush().timeout(timeout);
         final header = ascii.decode(
           await reader.readHeader(),
           allowInvalid: true,
@@ -186,8 +186,8 @@ class LocalProxyDiscovery {
         endpoint.port,
         timeout: timeout,
       );
-      reader = _SocketReader(socket);
-      return await handshake(socket, reader).timeout(timeout);
+      reader = _SocketReader(socket, timeout);
+      return await handshake(socket, reader);
     } on Exception {
       return false;
     } finally {
@@ -256,12 +256,17 @@ class LocalProxyDiscovery {
 }
 
 class _SocketReader {
-  _SocketReader(Socket socket) : _input = StreamIterator<List<int>>(socket);
+  _SocketReader(Socket socket, this._timeout)
+    : _input = StreamIterator<List<int>>(socket);
   final StreamIterator<List<int>> _input;
+  final Duration _timeout;
   final _buffer = <int>[];
 
   Future<void> _more() async {
-    if (!await _input.moveNext()) {
+    // 超时限制的是等待下一段数据，而不是整个多阶段握手。慢速但持续推进
+    // 的分片回复可以累计超过 timeout，完全无响应的代理仍会被及时关闭。
+    final hasData = await _input.moveNext().timeout(_timeout);
+    if (!hasData) {
       throw const FormatException('Incomplete proxy reply');
     }
     _buffer.addAll(_input.current);
