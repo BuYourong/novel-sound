@@ -93,6 +93,10 @@ extension _ReaderPageContent on _ReaderPageState {
             key: const ValueKey('reader-page-surface'),
             behavior: HitTestBehavior.translucent,
             onTapUp: (details) {
+              if (isMediaDesktop &&
+                  FocusManager.instance.primaryFocus != _desktopFocusNode) {
+                _desktopFocusNode.requestFocus();
+              }
               _clearLocationHighlight();
               if (_selection != null) {
                 // A tap outside the selection cancels it without turning the

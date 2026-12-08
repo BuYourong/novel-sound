@@ -540,7 +540,12 @@ class _ReaderPageState extends State<ReaderPage>
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);
     if (isWindowsDesktop) {
       DesktopShellState.clearReaderChrome(_desktopShellOwner);
+      if (DesktopPlatform.miniWindowMode.value ==
+          DesktopMiniWindowMode.reader) {
+        unawaited(DesktopPlatform.instance.exitMiniWindow());
+      }
     }
+    _desktopFocusNode.dispose();
     _bookmarkStore.changes.removeListener(_refreshPageBookmarks);
     _pageBookmarksGeneration++;
     _readerToastTimer?.cancel();
@@ -662,9 +667,20 @@ class _ReaderPageState extends State<ReaderPage>
       child: Builder(builder: _buildReader),
     );
     if (!isMediaDesktop) return reader;
+    // Windows handles desktop shortcuts (including find, sidebar, fullscreen,
+    // mini-window and space/arrow/page paging) inside _buildReader so the
+    // FocusNode stays synced with sidebar/fullscreen/mini-window state.
+    if (isWindowsDesktop) return reader;
     return Focus(
-      autofocus: !isWindowsDesktop,
-      onKeyEvent: _handleFindShortcut,
+      focusNode: _desktopFocusNode,
+      autofocus: true,
+      onKeyEvent: (node, event) => _handleDesktopKeyEvent(
+        node,
+        event,
+        canDockSidebar: false,
+        fullscreen: DesktopPlatform.fullscreen.value,
+        miniWindow: false,
+      ),
       child: reader,
     );
   }

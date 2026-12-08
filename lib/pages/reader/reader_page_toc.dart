@@ -194,7 +194,13 @@ extension _ReaderToc on _ReaderPageState {
 
   Future<void> _jumpToChapterId(String id) async {
     final index = _chapters.indexWhere((chapter) => chapter.itemId == id);
-    if (index >= 0) await _jumpToChapter(index);
+    if (index >= 0) {
+      if (isMediaDesktop) {
+        FocusManager.instance.primaryFocus?.unfocus();
+        _desktopFocusNode.requestFocus();
+      }
+      await _jumpToChapter(index);
+    }
   }
 
   Future<void> _openTocBookmark(ReaderBookmark mark) async {

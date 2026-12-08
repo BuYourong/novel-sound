@@ -76,8 +76,10 @@ mixin _ReaderPageFields on State<ReaderPage> {
   bool _readerPanelOpen = false;
   bool _findSheetOpen = false;
   final Object _desktopShellOwner = Object();
+  final FocusNode _desktopFocusNode = FocusNode(debugLabel: 'reader-desktop');
   bool _desktopCanToggleSidebar = false;
   bool _desktopCanToggleFullscreen = false;
+  bool _desktopCanToggleMiniWindow = false;
   double? _pendingChapterPreview;
   bool _chapterPreviewScheduled = false;
   int? _previewLoadGeneration;
