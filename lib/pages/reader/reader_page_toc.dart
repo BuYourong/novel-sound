@@ -62,6 +62,12 @@ extension _ReaderToc on _ReaderPageState {
       if (chapters.isEmpty) return;
       final matched = chapters.indexWhere((c) => c.itemId == chapterId);
       final next = matched < 0 ? _index.clamp(0, chapters.length - 1) : matched;
+      final retainLayout =
+          matched >= 0 &&
+          !_joined &&
+          _chapterLayout != null &&
+          chapters[next].title == _chapter.title &&
+          chapters[next].version == _chapter.version;
       ++_readerNavigationGeneration;
       AiReadingController.instance.cancelPrefetch();
       _closeSelectionBar(clearSelection: true);
@@ -94,7 +100,11 @@ extension _ReaderToc on _ReaderPageState {
           'time': DateTime.now().millisecondsSinceEpoch,
         });
       }
-      if (mounted) await _load(restorePosition: matched >= 0 ? anchor : null);
+      // An unchanged loaded chapter keeps its exact scroll/page position.
+      // Reloading through a text anchor would snap a partial line to its top.
+      if (mounted && !retainLayout) {
+        await _load(restorePosition: matched >= 0 ? anchor : null);
+      }
     } finally {
       _changingChapter = false;
       _chapterNavigationCompletion = null;

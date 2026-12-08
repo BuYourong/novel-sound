@@ -211,6 +211,8 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final oldExtent = _rowExtent;
+    final oldOffset = _chapterScroll.hasClients ? _chapterScroll.offset : null;
     final scaler = MediaQuery.textScalerOf(context);
     // Uniform row height keeps current positioning and fast scrolling exact.
     _rowExtent = math.max(
@@ -219,7 +221,14 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
           (scaler.scale(12) * 1.3).ceilToDouble() +
           20,
     );
-    _positionCurrent();
+    if (oldOffset == null) {
+      _positionCurrent();
+    } else if (_rowExtent != oldExtent) {
+      _scheduleScroll(
+        (oldOffset / oldExtent).floor() * _rowExtent +
+            math.min(oldOffset % oldExtent, _rowExtent - 1),
+      );
+    }
   }
 
   @override
@@ -605,9 +614,10 @@ class _ReaderDirectorySheetState extends State<ReaderDirectorySheet>
 
   @override
   Widget build(BuildContext context) {
+    final theme = _preset.theme(Theme.of(context));
     final content = Theme(
-      data: Theme.of(context).copyWith(
-        colorScheme: Theme.of(context).colorScheme.copyWith(
+      data: theme.copyWith(
+        colorScheme: theme.colorScheme.copyWith(
           primary: _preset.accentColor,
           onSurface: _preset.textColor,
           surface: _surface,

@@ -220,16 +220,20 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      expect(find.text('卷一'), findsOneWidget);
+      expect(find.text('卷二'), findsOneWidget);
       expect(find.text('晨光'), findsOneWidget);
+      expect(find.text('暮色'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
+      await tester.pumpAndSettle();
       expect(find.text('暮色'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await tester.pumpAndSettle();
       expect(find.text('暮色'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await tester.pumpAndSettle();
-      await tester.tap(
-        find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-      );
+      expect(find.text('暮色'), findsNothing);
+      await tester.tap(find.byTooltip('搜索'));
       await tester.pumpAndSettle();
       await tester.enterText(
         find.byKey(const ValueKey('reader-chapter-search')),

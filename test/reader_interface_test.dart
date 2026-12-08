@@ -234,10 +234,7 @@ void main() {
         Brightness.dark,
       );
       await tester.tap(
-        find.descendant(
-          of: find.byType(ListTile),
-          matching: find.text('第二章 远山'),
-        ),
+        find.byKey(const ValueKey('reader-directory-chapter-chapter-2')),
       );
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('reader-controls')), findsNothing);
