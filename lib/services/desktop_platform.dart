@@ -257,6 +257,19 @@ class DesktopPlatform with WindowListener {
                 try {
                   await windowManager.maximize();
                 } catch (_) {}
+                // Re-affirm maximized state after the first Flutter frame in
+                // case the native runner's first-frame show raced with zoom.
+                WidgetsBinding.instance.addPostFrameCallback((_) {
+                  unawaited(() async {
+                    if (isMiniWindow || fullscreen.value) return;
+                    try {
+                      if (!await windowManager.isMaximized()) {
+                        await windowManager.maximize();
+                      }
+                      maximized.value = await windowManager.isMaximized();
+                    } catch (_) {}
+                  }());
+                });
               }
               try {
                 maximized.value = await windowManager.isMaximized();
