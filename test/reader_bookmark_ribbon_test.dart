@@ -70,7 +70,9 @@ void main() {
     persisted.changes.dispose();
     style.dispose();
     ReaderBookmarkStore.hiveReady = previousHiveReady;
-    await Hive.box<dynamic>('reader_bookmarks_v1').close();
+    if (Hive.isBoxOpen('reader_bookmarks_v1')) {
+      await Hive.box<dynamic>('reader_bookmarks_v1').close();
+    }
     await directory.delete(recursive: true);
   });
 

@@ -355,6 +355,7 @@ void main() {
       ReaderPageMode mode = ReaderPageMode.paged,
       TextScaler scaler = TextScaler.noScaling,
       bool showBubbles = true,
+      String html = _html,
     }) async {
       SharedPreferences.setMockInitialValues({
         'reader_page_mode': '$mode',
@@ -376,8 +377,7 @@ void main() {
             startIndex: 0,
             readerStore: MemoryReaderStore(),
             chapterCache: MemoryChapterCache(),
-            chapterLoader: (_) async =>
-                parseChapterContent(_html).toCacheText(),
+            chapterLoader: (_) async => parseChapterContent(html).toCacheText(),
             ideasLoader: (_) async => ideas ?? ChapterIdeas.empty,
             commentResolver: (_, _, _) async => const BookCommentPage(),
           ),
@@ -642,7 +642,13 @@ void main() {
     testWidgets('the bubble sits inside the paragraph, after its text', (
       tester,
     ) async {
-      await pumpReader(tester, ideas: _ideas());
+      // The placement assertions exercise a wrapped paragraph. The default
+      // five-character sample and its bubble both fit on a single line.
+      await pumpReader(
+        tester,
+        ideas: _ideas(),
+        html: _html.replaceFirst('第一段话。', '清晨的风穿过山林，读者沿着溪流走向远处的小镇。'),
+      );
       final bubble = tester.getRect(find.byType(ReaderParagraphBubble).first);
       // The paragraph that owns it: the first text block.
       final paragraph = tester.getRect(

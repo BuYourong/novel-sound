@@ -509,9 +509,9 @@ void main() {
       final sliderRect = tester.getRect(
         find.byKey(const ValueKey('reader-font-size')),
       );
-      // 滑条走官方档位表下标：第 8 格 = 23pt，第 9 格 = 24pt。
+      // The typography slider exposes point values after the style-unit port.
       slider.onInteractionChanged!(true);
-      slider.onPreview!(8);
+      slider.onPreview!(23);
       await tester.pump(const Duration(milliseconds: 150));
       expect(
         tester.getRect(find.byKey(const ValueKey('reader-font-size'))),
@@ -522,7 +522,7 @@ void main() {
         findsNothing,
       );
       expect(changes.last.fontSize, 23);
-      slider.onCommitted!(9);
+      slider.onCommitted!(24);
       slider.onInteractionChanged!(false);
       await pumpReaderAndSettle(tester);
       expect(changes.last.fontSize, 24);

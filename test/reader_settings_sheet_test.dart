@@ -262,7 +262,7 @@ void main() {
       // 面板按 120ms 尾随合并写入阅读页，等合并窗口过去再取终值。
       await tester.pump(const Duration(milliseconds: 150));
       final loose = changes.last;
-      expect(loose.lineHeight, 2.1);
+      expect(loose.lineHeight, 1.6);
       expect(loose.paragraphSpacing, 20);
       expect(loose.horizontalPadding, 32);
       expect(loose.verticalPadding, 28);

@@ -11,6 +11,7 @@ import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/reader_device.dart';
+import 'package:fqapp/services/reader_tap_zones.dart';
 import 'package:fqapp/widgets/reader/reader_illustration.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
 
@@ -25,7 +26,7 @@ void main() {
   });
   tearDownAll(() => portrait.dispose());
   setUp(() {
-    setSingleChapterPrefs({});
+    _setReaderPrefs({});
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
@@ -573,7 +574,7 @@ void main() {
       tester,
     ) async {
       await _size(tester);
-      setSingleChapterPrefs({'reader_page_mode': mode});
+      _setReaderPrefs({'reader_page_mode': mode});
       final cache = MemoryChapterCache();
       final onlyImage = ChapterContent(blocks: const [_image]);
       await _cache(cache, onlyImage.toCacheText());
@@ -613,7 +614,7 @@ void main() {
       'legacy cache gains pictures without losing the $mode text anchor',
       (tester) async {
         await _size(tester);
-        setSingleChapterPrefs({'reader_page_mode': mode});
+        _setReaderPrefs({'reader_page_mode': mode});
         final content = _content();
         final cache = MemoryChapterCache();
         await _cache(cache, content.legacyText);
@@ -878,6 +879,19 @@ const _image = ChapterImage(
 final _chapter = Chapter(itemId: 'first', title: '第一章', volumeName: '正文');
 final _nextChapter = Chapter(itemId: 'second', title: '第二章', volumeName: '正文');
 final _scrollList = find.byKey(const ValueKey('reader-paragraph-list'));
+
+void _setReaderPrefs(Map<String, Object> values) {
+  // Full-page pictures handle their central tap by opening the image viewer.
+  // Keep the top margin available for the menu gestures used by this fixture.
+  setSingleChapterPrefs({
+    'reader_tap_zones': encodeReaderTapZones([
+      ...defaultReaderTapZones.take(1),
+      ReaderTapZoneAction.menu,
+      ...defaultReaderTapZones.skip(2),
+    ]),
+    ...values,
+  });
+}
 
 ChapterContent _content({String firstUrl = 'https://images.test/first'}) =>
     ChapterContent(

@@ -42,8 +42,8 @@ void main() {
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
-    // Do not initialize Hive, the controller, settings, or credentials. These
-    // regressions exercise read-only composition with cloud consent absent.
+    // Only local settings are prepared for book overrides. Controller storage,
+    // credentials and generation remain uninitialized with consent absent.
     expect(AiSettingsStore.instance.device.cloudConsent, isFalse);
     expect(AiReadingController.instance.isReady, isFalse);
   });
@@ -53,7 +53,7 @@ void main() {
     (tester) async {
       const bookId = 'local:ai-merge-original';
       await _prepare(tester, bookId: bookId);
-      await _enableAi(bookId);
+      await _enableAi(tester, bookId);
       await pumpReaderWidget(tester, _app(_reader(bookId)));
       await pumpReaderAndSettle(tester);
       expect(_pager(tester).layout.blocks[1].text, _snapshotA.paragraphs.first);
@@ -92,7 +92,7 @@ void main() {
         'reader_page_mode': 'scroll',
         'reader_scroll_chapter_mode': 'joined',
       });
-      await _enableAi(bookId);
+      await _enableAi(tester, bookId);
       await pumpReaderWidget(tester, _app(_reader(bookId)));
       await pumpReaderAndSettle(tester);
       final joinedFinder = find.byType(ReaderJoinedScroll);
@@ -302,14 +302,17 @@ AiChapterSnapshot _snapshot(String text, String title) =>
       title,
     );
 
-Future<void> _enableAi(String bookId) async {
+Future<void> _enableAi(WidgetTester tester, String bookId) async {
   expect(_textA.length, _textB.length);
   expect(
     _snapshotA.paragraphBoundaryFingerprint,
     _snapshotB.paragraphBoundaryFingerprint,
   );
   expect(_snapshotA.canonicalHash, isNot(_snapshotB.canonicalHash));
-  await AiSettingsStore.instance.setBookOverride(bookId, 'enabled', true);
+  await completeReaderIo(
+    tester,
+    () => AiSettingsStore.instance.setBookOverride(bookId, 'enabled', true),
+  );
   expect(AiSettingsStore.instance.resolve(bookId).enabled, isTrue);
   expect(AiSettingsStore.instance.device.cloudConsent, isFalse);
 }
@@ -320,12 +323,18 @@ Future<void> _prepare(
   Size size = const Size(390, 800),
 }) async {
   await tester.binding.setSurfaceSize(size);
+  // Register the shared close after this fixture's own unmount and override
+  // cleanup have run, while both settings I/O and widget callbacks can finish.
+  await prepareReaderPortTestConfiguration(tester);
   addTearDown(() async {
     await pumpReaderWidget(tester, const SizedBox.shrink());
     await pumpReaderAndSettle(tester);
     await tester.pump(const Duration(seconds: 4));
     if (bookId != null) {
-      await AiSettingsStore.instance.clearBookOverride(bookId, 'enabled');
+      await completeReaderIo(
+        tester,
+        () => AiSettingsStore.instance.clearBookOverride(bookId, 'enabled'),
+      );
     }
     await tester.binding.setSurfaceSize(null);
   });

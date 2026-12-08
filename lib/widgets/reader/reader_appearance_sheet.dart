@@ -1420,7 +1420,7 @@ class _ReaderAppearanceSheetState
         for (final option in const [
           ('compact', '紧凑', 1.5, 6.0, 12.0, 8.0),
           ('standard', '标准', 1.2, 2.0, 20.0, 16.0),
-          ('loose', '宽松', 2.1, 20.0, 32.0, 28.0),
+          ('loose', '宽松', 1.6, 20.0, 32.0, 28.0),
         ])
           ReaderSettingsChip(
             key: ValueKey('reader-spacing-${option.$1}'),

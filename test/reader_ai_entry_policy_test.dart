@@ -36,8 +36,8 @@ void main() {
     TestWidgetsFlutterBinding.instance.handleAppLifecycleStateChanged(
       AppLifecycleState.resumed,
     );
-    // These are real read-only controller compositions. No AI storage,
-    // credentials, providers, cloud consent, or generation are initialized.
+    // The fixture opens only local settings for the book override. Controller
+    // storage, credentials, cloud consent and generation remain uninitialized.
     expect(AiReadingController.instance.isReady, isFalse);
     expect(AiSettingsStore.instance.device.cloudConsent, isFalse);
   });
@@ -55,7 +55,12 @@ void main() {
           final loads = <String>[];
           final controller = AiReadingController.instance;
           await store.select(style);
-          await controller.settings.setBookOverride(bookId, 'enabled', enabled);
+          await prepareReaderPortTestConfiguration(tester);
+          await completeReaderIo(
+            tester,
+            () =>
+                controller.settings.setBookOverride(bookId, 'enabled', enabled),
+          );
           expect(controller.configFor(bookId).aiRequestEnabled, enabled);
           await tester.binding.setSurfaceSize(const Size(390, 844));
           addTearDown(() async {
@@ -65,7 +70,10 @@ void main() {
             if (!second.isCompleted) second.complete(_textB);
             await pumpReaderAndSettle(tester);
             await tester.pump(const Duration(seconds: 4));
-            await controller.settings.clearBookOverride(bookId, 'enabled');
+            await completeReaderIo(
+              tester,
+              () => controller.settings.clearBookOverride(bookId, 'enabled'),
+            );
             store.dispose();
             await tester.binding.setSurfaceSize(null);
           });
@@ -201,11 +209,11 @@ void _expectEntry(
   if (classic) {
     final row = tester.widget<Row>(
       find.byKey(
-        const ValueKey('reader-classic-action-row'),
+        const ValueKey('reader-classic-shortcuts'),
         skipOffstage: false,
       ),
     );
-    expect(row.children, hasLength(4));
+    expect(row.children, hasLength(3));
     expect(
       find.descendant(
         of: find.byWidget(row.children.last, skipOffstage: false),

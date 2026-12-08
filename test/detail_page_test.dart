@@ -25,6 +25,18 @@ import 'support/fakes.dart';
 import 'support/series_detail_fixtures.dart' show gappedVideoDirectory;
 
 void main() {
+  setUp(() {
+    const nativeChannel = MethodChannel('fqapp/native_player');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    // Navigation may mount a PlayerPage while real reader I/O is being drained.
+    // This suite inspects route intent; no native player plugin is installed.
+    messenger.setMockMethodCallHandler(nativeChannel, (_) async => null);
+    addTearDown(() {
+      messenger.setMockMethodCallHandler(nativeChannel, null);
+    });
+  });
+
   for (final action in ['directory', 'resume']) {
     testWidgets('Windows gapped video $action keeps ordinal 99 and entry ID', (
       tester,

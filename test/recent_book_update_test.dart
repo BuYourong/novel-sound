@@ -2,7 +2,6 @@ import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/cached_book_reader.dart';
@@ -28,14 +27,11 @@ final _book = MediaItem(
 );
 
 void main() {
-  setUp(
-    () =>
-        SharedPreferences.setMockInitialValues({'reader_page_mode': 'scroll'}),
-  );
+  setUp(() => setSingleChapterPrefs({'reader_page_mode': 'scroll'}));
 
   for (final mode in ['scroll', 'slide', 'curl']) {
     testWidgets('$mode 缓存立即续读，慢目录到达后可进入新增章节', (tester) async {
-      SharedPreferences.setMockInitialValues({'reader_page_mode': mode});
+      setSingleChapterPrefs({'reader_page_mode': mode});
       final pending = Completer<List<Chapter>>();
       final cache = await _cache();
       final history = _history();
