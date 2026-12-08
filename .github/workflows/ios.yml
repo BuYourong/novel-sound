@@ -64,6 +64,7 @@ jobs:
         id: ipa
         with:
           name: fqapp-ios-unsigned
+          retention-days: 14
           path: |
             dist/*.ipa
             dist/*.ipa.sha256
@@ -115,7 +116,7 @@ jobs:
         with:
           name: fqapp-ios-simulator-app
           path: build/ios/iphonesimulator/Runner.app
-          retention-days: 1
+          retention-days: 14
           if-no-files-found: error
 
   smoke:
@@ -161,6 +162,7 @@ jobs:
         if: always()
         with:
           name: ios-validation
+          retention-days: 7
           path: |
             build/validation/ios/
             ios/Podfile.lock
