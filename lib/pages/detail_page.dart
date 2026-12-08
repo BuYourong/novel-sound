@@ -50,6 +50,7 @@ import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
+import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'audio_page.dart';
 import 'author_page.dart';
@@ -1831,8 +1832,41 @@ class _DetailPageState extends State<DetailPage> {
     required bool hasReviews,
     required bool showEmpty,
     bool flush = false,
+    bool card = false,
   }) {
     if (_reviewsError != null) {
+      if (card) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            flush ? 0 : homeGutter,
+            12,
+            flush ? 0 : homeGutter,
+            0,
+          ),
+          child: SurfacePanel(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '书评',
+                  style: TextStyle(
+                    fontSize: 15,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: palette.ink,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                DetailInlineError(
+                  message: _reviewsError!,
+                  onRetry: _retryReviews,
+                ),
+              ],
+            ),
+          ),
+        );
+      }
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -1861,6 +1895,7 @@ class _DetailPageState extends State<DetailPage> {
       onOpenAll: _openAllReviews,
       loadingMore: _commentsLoadingMore,
       flush: flush,
+      card: card,
     );
   }
 
