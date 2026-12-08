@@ -229,7 +229,9 @@ void main() {
         find.byKey(const ValueKey('reader-classic-chapter-seek-semantics')),
         findsNothing,
       );
-      final pager = tester.widget<ReaderPagedView>(find.byType(ReaderPagedView));
+      final pager = tester.widget<ReaderPagedView>(
+        find.byType(ReaderPagedView),
+      );
       final slider = tester.widget<Slider>(find.byType(Slider));
       expect(slider.value, pager.pageIndex.toDouble());
       expect(slider.max, (pager.layout.pages.length - 1).toDouble());
@@ -1955,7 +1957,9 @@ void _expectClassicActionGrid(WidgetTester tester, {bool expanded = false}) {
     matching: find.byType(Divider),
   );
   expect(divider, findsOneWidget);
-  final shortcutsFinder = find.byKey(const ValueKey('reader-classic-shortcuts'));
+  final shortcutsFinder = find.byKey(
+    const ValueKey('reader-classic-shortcuts'),
+  );
   final shortcuts = tester.getRect(shortcutsFinder);
   expect(
     find.descendant(of: shortcutsFinder, matching: find.byType(TextButton)),
@@ -2007,10 +2011,7 @@ void _expectClassicActionGrid(WidgetTester tester, {bool expanded = false}) {
     previousBottom = cells.first.bottom;
   }
   expect(previousBottom, closeTo(actions.bottom, .01));
-  for (final key in [
-    'reader-ai',
-    if (expanded) 'reader-ai-settings-entry',
-  ]) {
+  for (final key in ['reader-ai', if (expanded) 'reader-ai-settings-entry']) {
     final ai = find.byKey(ValueKey(key));
     final icon = tester.getRect(
       find.descendant(of: ai, matching: find.byIcon(LucideIcons.sparkles)),
@@ -2126,7 +2127,10 @@ class _Bookmarks extends ReaderBookmarkStore {
       entries.where((mark) => mark.bookId == bookId).toList();
 
   @override
-  Future<void> add(ReaderBookmark mark) async {
+  Future<void> add(ReaderBookmark mark, {bool preserveExisting = false}) async {
+    if (preserveExisting && entries.any((entry) => entry.key == mark.key)) {
+      return;
+    }
     entries.removeWhere((entry) => entry.key == mark.key);
     entries.add(mark);
     changes.value++;

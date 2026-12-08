@@ -9,7 +9,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     final view = _aiView;
     if (_loading ||
         view == null ||
-        widget.chapters.isEmpty ||
+        _chapters.isEmpty ||
         view.bookId != widget.bookId ||
         view.chapterId != _chapter.itemId ||
         !identical(view.composition.replacement.source, _chapterContent)) {
@@ -214,6 +214,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   }
 
   Future<void> _onAiChanged() async {
+    _tocAiStatusesFuture = null;
     if (_aiChangeRunning) {
       _aiChangeQueued = true;
       return;
@@ -339,7 +340,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
     _scheduleJoinedAiRefresh();
   }
 
-  Chapter get _chapter => widget.chapters[_index];
+  Chapter get _chapter => _chapters[_index];
 
   String? _editedChapterText(String chapterId) =>
       ReaderStyleStore.instance.chapterContentEdit(widget.bookId, chapterId);
@@ -356,8 +357,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   Future<void> _load({
     bool startAtEnd = false,
     ReaderChapterTurn? chapterTurn,
+    Map<String, dynamic>? restorePosition,
   }) async {
-    if (widget.chapters.isEmpty) return;
+    if (_chapters.isEmpty) return;
     _resetAutoRead();
     _cancelVideoOpen();
     _locationHighlightTimer?.cancel();
@@ -399,7 +401,7 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       if (!mounted || generation != _loadGeneration) return;
       Map<String, dynamic>? saved;
       try {
-        saved = await _history.load(widget.bookId);
+        saved = restorePosition ?? await _history.load(widget.bookId);
         if (saved?['kind'] != null && saved?['kind'] != 'book') saved = null;
       } catch (_) {
         // History storage must not prevent an available chapter from opening.
@@ -419,7 +421,11 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       final latestText =
           _editedChapterText(chapter.itemId) ?? _chapterCache[chapter.itemId];
       if (latestText != null && latestText != text) {
-        await _load(startAtEnd: startAtEnd, chapterTurn: chapterTurn);
+        await _load(
+          startAtEnd: startAtEnd,
+          chapterTurn: chapterTurn,
+          restorePosition: restorePosition,
+        );
         return;
       }
       final cacheKey = '${widget.bookId}\u0000${chapter.itemId}';
@@ -463,7 +469,9 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
       unawaited(_loadIdeas(chapter, generation));
       unawaited(_loadUnderlines());
       if (!loaded.fetched && content.needsRefresh()) {
-        unawaited(_refreshCachedChapter(chapter));
+        unawaited(
+          _refreshCachedChapterWithImages(chapter, content, generation),
+        );
       }
     } catch (e) {
       if (!mounted || generation != _loadGeneration) return;
@@ -506,6 +514,38 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
   bool get _usesChapterDiskCache =>
       !ImportedBookStore.isLocalBookId(widget.bookId) &&
       (!widget.localOnly || widget.bookId.startsWith('shuqi:'));
+
+  ChapterIllustrationScope? _illustrationScopeFor(Chapter chapter) {
+    final cache = _diskCache;
+    if (!_usesChapterDiskCache || cache is! ChapterCacheStore) return null;
+    return (cache: cache, bookId: widget.bookId, chapterId: chapter.itemId);
+  }
+
+  Future<void> _refreshCachedChapterWithImages(
+    Chapter chapter,
+    ChapterContent content,
+    int generation,
+  ) async {
+    final scope = _illustrationScopeFor(chapter);
+    if (scope != null &&
+        content.hasImages &&
+        !content.needsRefresh(refreshImageUrls: false)) {
+      try {
+        if (await scope.cache.hasOfflineIllustrations(
+          scope.bookId,
+          scope.chapterId,
+          content.images.map((image) => image.url),
+        )) {
+          return;
+        }
+      } catch (_) {
+        // An unavailable local image store leaves the regular refresh intact.
+      }
+    }
+    if (mounted && generation == _loadGeneration) {
+      await _refreshCachedChapter(chapter);
+    }
+  }
 
   Future<String?> _readChapterDiskCache(Chapter chapter) async {
     if (!_usesChapterDiskCache) return null;
@@ -813,8 +853,8 @@ extension _ReaderPageChapterLoading on _ReaderPageState {
 
   Future<void> _prefetchAround(int index) async {
     final nearby = <Chapter>[
-      if (index > 0) widget.chapters[index - 1],
-      if (index + 1 < widget.chapters.length) widget.chapters[index + 1],
+      if (index > 0) _chapters[index - 1],
+      if (index + 1 < _chapters.length) _chapters[index + 1],
     ];
     await Future.wait(
       nearby.map((chapter) async {

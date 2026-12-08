@@ -80,7 +80,8 @@ void main() {
     tester,
   ) async {
     final device = _Device();
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       MaterialApp(
         home: Builder(
           builder: (context) => Scaffold(
@@ -234,10 +235,7 @@ void main() {
         Brightness.dark,
       );
       await tester.tap(
-        find.descendant(
-          of: find.byType(ListTile),
-          matching: find.text('第二章 远山'),
-        ),
+        find.byKey(const ValueKey('reader-directory-chapter-chapter-2')),
       );
       await pumpReaderAndSettle(tester);
       expect(find.byKey(const ValueKey('reader-controls')), findsNothing);

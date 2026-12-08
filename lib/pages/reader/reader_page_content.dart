@@ -166,8 +166,7 @@ extension _ReaderPageContent on _ReaderPageState {
                                 layout: layout,
                                 pageIndex: _pageIndex,
                                 hasPreviousChapter: _index > 0,
-                                hasNextChapter:
-                                    _index < widget.chapters.length - 1,
+                                hasNextChapter: _index < _chapters.length - 1,
                                 onPageChanged: _onPageChanged,
                                 onBoundary: _pageBoundary,
                                 onDragStart: _hideControlsOnDrag,
@@ -196,7 +195,7 @@ extension _ReaderPageContent on _ReaderPageState {
                                     ? _bookmarkedPagesFor(layout)
                                     : const {},
                                 bookmarkColor: preset.selectionAccentColor,
-                                endPage: _index == widget.chapters.length - 1
+                                endPage: _index == _chapters.length - 1
                                     ? _buildChapterEndPage(preset)
                                     : null,
                                 onBookEnd: () {
@@ -276,7 +275,7 @@ extension _ReaderPageContent on _ReaderPageState {
           // 顶部为负；到不了的方向不累计，避免陈旧的累计量在反向时
           // 提前触发。
           final overscroll = notification.overscroll;
-          final canAdvance = _index < widget.chapters.length - 1;
+          final canAdvance = _index < _chapters.length - 1;
           final canRetreat = _index > 0;
           if ((overscroll > 0 && canAdvance) ||
               (overscroll < 0 && canRetreat)) {
@@ -383,9 +382,7 @@ extension _ReaderPageContent on _ReaderPageState {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 14, height: 1.4),
                     ),
-                    onPressed: _index < widget.chapters.length - 1
-                        ? _next
-                        : null,
+                    onPressed: _index < _chapters.length - 1 ? _next : null,
                   ),
                 ),
               ],

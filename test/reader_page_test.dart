@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -18,10 +17,10 @@ import 'package:fqapp/services/reader_preferences.dart';
 import 'package:fqapp/services/reader_background_store.dart';
 import 'package:fqapp/widgets/reader/reader_listen_button.dart';
 import 'package:fqapp/widgets/reader/reader_custom_background.dart';
+import 'package:fqapp/widgets/reader/reader_directory_sheet.dart';
 import 'package:fqapp/widgets/reader/reader_page_curl.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
 import 'package:fqapp/widgets/reader/reader_theme.dart';
-import 'package:fqapp/widgets/reader/settings/reader_settings_widgets.dart';
 
 import 'support/fakes.dart';
 
@@ -427,9 +426,22 @@ void main() {
       await tester.tap(find.text('目录'));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 400));
-      expect(find.text('已缓存'), findsNWidgets(3));
+      for (final chapter in _chapters) {
+        final row = find.byKey(
+          ValueKey('reader-directory-chapter-${chapter.itemId}'),
+        );
+        expect(row, findsOneWidget);
+        expect(
+          find.descendant(of: row, matching: find.text(chapter.title)),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(of: row, matching: find.byTooltip('未缓存')),
+          findsNothing,
+        );
+      }
       await tester.tap(
-        find.descendant(of: find.byType(ListTile), matching: find.text('尾声')),
+        find.byKey(const ValueKey('reader-directory-chapter-chapter-3')),
       );
       await pumpReaderAndSettle(tester);
       expect(find.textContaining('尾声的离线正文'), findsOneWidget);
@@ -623,52 +635,75 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.text('目录'), findsOneWidget);
-    // 目录弹层走阅读设置面板的骨架，配色跟随当前 preset（默认浅色）。
-    final frame = tester.widget<ReaderSettingsSheetFrame>(
-      find.byType(ReaderSettingsSheetFrame),
-    );
-    expect(frame.preset, ReaderThemePreset.light);
-    // 上游目录默认收起搜索，点搜索钮才展开输入框。
-    await tester.tap(
-      find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-    );
-    // 搜索框用 AnimatedSize 展开，点清空钮前先等它完全露出。
+    final directoryFinder = find.byType(ReaderDirectorySheet);
+    final directory = tester.widget<ReaderDirectorySheet>(directoryFinder);
+    expect(directory.preset, ReaderThemePreset.light);
+    expect(directory.embedded, isFalse);
+    expect(directory.reverseToc, isFalse);
+    final search = find.byKey(const ValueKey('reader-chapter-search'));
+    expect(search, findsNothing);
+    await tester.tap(find.byTooltip('搜索'));
     await pumpReaderAndSettle(tester);
+    expect(search, findsOneWidget);
     expect(
       find.descendant(
-        of: find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-        matching: find.byIcon(CupertinoIcons.search),
+        of: find.byTooltip('关闭搜索'),
+        matching: find.byIcon(Icons.close),
       ),
       findsOneWidget,
     );
-    final selectedTiles = tester
-        .widgetList<ListTile>(find.byType(ListTile))
-        .where((tile) => tile.selected)
-        .toList(growable: false);
-    expect(selectedTiles, hasLength(1));
-    expect((selectedTiles.single.title as Text).data, '第一章');
+    for (var index = 0; index < _chapters.length; index++) {
+      final row = find.byKey(
+        ValueKey('reader-directory-chapter-${_chapters[index].itemId}'),
+      );
+      final semantics = tester.widget<Semantics>(
+        find.ancestor(
+          of: row,
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is Semantics && widget.properties.selected != null,
+          ),
+        ),
+      );
+      expect(semantics.properties.selected, index == 0);
+      expect(
+        find.descendant(of: row, matching: find.text(_chapters[index].title)),
+        findsOneWidget,
+      );
+    }
 
-    await tester.enterText(find.byType(TextField), '尾声');
-    // The directory filters on a 200ms debounce; settle past it.
+    await tester.enterText(search, '尾声');
     await tester.pump(const Duration(milliseconds: 250));
-    final filteredTiles = tester.widgetList<ListTile>(find.byType(ListTile));
-    expect(filteredTiles, hasLength(1));
-    expect((filteredTiles.single.title as Text).data, '尾声');
-
-    // 上游搜索框的清空钮是玻璃图标钮，直接点图标本体。
-    await tester.tap(find.byIcon(CupertinoIcons.xmark_circle_fill));
-    // 清空同样走 200ms 合并；等过滤恢复后再切倒序。
-    await tester.pump(const Duration(milliseconds: 250));
-    await tester.tap(find.byKey(const ValueKey('reader-catalogue-order')));
-    await tester.pump();
-
-    final firstChapter = find.descendant(
-      of: find.byType(ListTile),
-      matching: find.text('第一章'),
+    expect(find.text('找到 1 章'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reader-directory-chapter-chapter-1')),
+      findsNothing,
     );
-    final lastChapter = find.descendant(
-      of: find.byType(ListTile),
-      matching: find.text('尾声'),
+    expect(
+      find.byKey(const ValueKey('reader-directory-chapter-chapter-2')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('reader-directory-chapter-chapter-3')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('关闭搜索'));
+    await tester.pumpAndSettle();
+    expect(search, findsNothing);
+    await tester.tap(find.text('升序'));
+    await tester.pump();
+    expect(find.text('降序'), findsOneWidget);
+    expect(
+      tester.widget<ReaderDirectorySheet>(directoryFinder).reverseToc,
+      isFalse,
+    );
+
+    final firstChapter = find.byKey(
+      const ValueKey('reader-directory-chapter-chapter-1'),
+    );
+    final lastChapter = find.byKey(
+      const ValueKey('reader-directory-chapter-chapter-3'),
     );
     expect(
       tester.getCenter(lastChapter).dy,

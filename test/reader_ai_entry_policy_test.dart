@@ -12,9 +12,9 @@ import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/reader_bookmark_store.dart';
 import 'package:fqapp/services/reader_device.dart';
 import 'package:fqapp/services/text_replacement_store.dart';
-import 'package:fqapp/widgets/reader/reader_book_panel.dart';
 import 'package:fqapp/widgets/reader/reader_classic_chrome.dart';
 import 'package:fqapp/widgets/reader/reader_controls.dart';
+import 'package:fqapp/widgets/reader/reader_directory_sheet.dart';
 import 'package:fqapp/widgets/reader/reader_paged_view.dart';
 import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
@@ -109,7 +109,7 @@ void main() {
           _expectEntry(tester, classic: classic, visible: classic);
           if (classic) {
             await _expectLoadingAiPrompt(tester);
-            await _expectBookPanel(tester, visible: false);
+            await _expectDirectoryAndAi(tester, visible: false);
           }
 
           first.complete(_textA);
@@ -117,7 +117,11 @@ void main() {
           _expectCurrentComposition(tester, controller, bookId, 0, _textA);
           _expectEntry(tester, classic: classic, visible: classic || enabled);
           if (classic) {
-            await _expectBookPanel(tester, visible: true, enabled: enabled);
+            await _expectDirectoryAndAi(
+              tester,
+              visible: true,
+              enabled: enabled,
+            );
           }
           if (classic || enabled) {
             await _openControls(tester);
@@ -146,7 +150,7 @@ void main() {
           _expectEntry(tester, classic: classic, visible: classic);
           if (classic) {
             await _expectLoadingAiPrompt(tester);
-            await _expectBookPanel(tester, visible: false);
+            await _expectDirectoryAndAi(tester, visible: false);
           }
 
           second.complete(_textB);
@@ -154,7 +158,11 @@ void main() {
           _expectCurrentComposition(tester, controller, bookId, 1, _textB);
           _expectEntry(tester, classic: classic, visible: classic || enabled);
           if (classic) {
-            await _expectBookPanel(tester, visible: true, enabled: enabled);
+            await _expectDirectoryAndAi(
+              tester,
+              visible: true,
+              enabled: enabled,
+            );
           }
           expect(controller.settings.resolve(bookId).enabled, enabled);
           expect(controller.settings.device.cloudConsent, isFalse);
@@ -232,7 +240,7 @@ void _expectCurrentComposition(
   );
 }
 
-Future<void> _expectBookPanel(
+Future<void> _expectDirectoryAndAi(
   WidgetTester tester, {
   required bool visible,
   bool? enabled,
@@ -242,21 +250,35 @@ Future<void> _expectBookPanel(
   );
   controls.onDirectory();
   await _pumpLoading(tester);
-  final panel = tester.widget<ReaderBookPanel>(find.byType(ReaderBookPanel));
-  expect(panel.onAi, visible ? isNotNull : isNull);
-  expect(panel.aiLabel, 'AI 校对');
-  final entry = find.byKey(const ValueKey('reader-book-ai'));
-  expect(entry, visible ? findsOneWidget : findsNothing);
+  final directory = tester.widget<ReaderDirectorySheet>(
+    find.byType(ReaderDirectorySheet),
+  );
+  expect(directory.embedded, isFalse);
+  expect(directory.chapters.map((chapter) => chapter.itemId), ['a', 'b']);
+  expect(directory.onChapterSelected, isNotNull);
+  final currentId = directory.chapters[directory.currentIndex].itemId;
+  expect(
+    find.byKey(ValueKey('reader-directory-chapter-$currentId')).hitTestable(),
+    findsOneWidget,
+  );
+  expect(find.byKey(const ValueKey('reader-book-ai')), findsNothing);
+  expect(find.byKey(const ValueKey('reader-ai')), findsNothing);
+  await tester.tap(find.byTooltip('返回'));
+  await _pumpLoading(tester);
+  // Finish the route pop without settling the pending chapter's spinner.
+  await tester.pump(const Duration(milliseconds: 400));
+  await tester.pump();
+  expect(find.byType(ReaderDirectorySheet), findsNothing);
   if (visible) {
+    await _openControls(tester);
+    final entry = find.byKey(const ValueKey('reader-ai'));
     expect(entry.hitTestable(), findsOneWidget);
     await tester.tap(entry);
     await tester.pumpAndSettle();
-    expect(find.byType(ReaderBookPanel), findsNothing);
     _expectAiSheet(enabled!);
     await _closeAiSheet(tester);
   } else {
-    Navigator.of(tester.element(find.byType(ReaderBookPanel))).pop();
-    await _pumpLoading(tester);
+    await _expectLoadingAiPrompt(tester);
   }
 }
 

@@ -131,7 +131,7 @@ extension _ReaderPageEpub on _ReaderPageState {
     final document = _epubDocument!;
     final first = _joined ? math.max(0, activeIndex - 1) : activeIndex;
     final last = _joined
-        ? math.min(widget.chapters.length - 1, activeIndex + 1)
+        ? math.min(_chapters.length - 1, activeIndex + 1)
         : activeIndex;
     final prepared = await Future.wait([
       for (var index = first; index <= last; index++)
@@ -147,7 +147,7 @@ extension _ReaderPageEpub on _ReaderPageState {
           final chapter = current
               ? active
               : await _loadJoinedChapter(index, layout.spec);
-          final id = widget.chapters[index].itemId;
+          final id = _chapters[index].itemId;
           final section = document.sections.indexWhere(
             (item) => item.chapterId == id,
           );
@@ -471,8 +471,7 @@ extension _ReaderPageEpub on _ReaderPageState {
                           ? [
                               for (final item in window.chapters)
                                 {
-                                  'chapterId':
-                                      widget.chapters[item.index].itemId,
+                                  'chapterId': _chapters[item.index].itemId,
                                   'section': item.section,
                                   'docKey': item.docKey,
                                   'contentRevision': item.revision,
@@ -489,8 +488,7 @@ extension _ReaderPageEpub on _ReaderPageState {
                           : const [],
                       hasPrevious: window.chapters.first.index > 0,
                       hasNext:
-                          window.chapters.last.index <
-                          widget.chapters.length - 1,
+                          window.chapters.last.index < _chapters.length - 1,
                       sectionIndex: prepared.section,
                       initialTextOffset: _keepChapterEndAnchor
                           ? -1
@@ -800,9 +798,7 @@ extension _ReaderPageEpub on _ReaderPageState {
       return;
     }
     final chapterId = _epubDocument!.sections[section].chapterId;
-    final index = widget.chapters.indexWhere(
-      (item) => item.itemId == chapterId,
-    );
+    final index = _chapters.indexWhere((item) => item.itemId == chapterId);
     if (index < 0) return;
     if (index != _index) await _jumpToChapter(index);
     await WidgetsBinding.instance.endOfFrame;

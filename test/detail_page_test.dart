@@ -225,7 +225,7 @@ void main() {
                 expect(MediaQuery.sizeOf(context).width, 390);
                 var target = find.byKey(const Key('detail_read_button'));
                 if (action == 'episode') {
-                  if (style == AppThemeStyle.classic) {
+                  if (style != AppThemeStyle.archive) {
                     target = find.byKey(
                       const ValueKey('detail_preview_chapter_second'),
                     );

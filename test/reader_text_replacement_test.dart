@@ -26,7 +26,8 @@ void main() {
           const TextReplacementRule(id: 'a', pattern: '漂亮国', replacement: '美国'),
         ],
       );
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: ReaderPage(
             bookId: 'local:replacement',
@@ -75,7 +76,8 @@ void main() {
           ),
         ],
       );
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: ReaderPage(
             bookId: 'b',
@@ -162,7 +164,8 @@ void main() {
         snapshot: store.snapshot,
       ),
     );
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       MaterialApp(
         home: ReaderPage(
           bookId: 'local:empty',
@@ -203,7 +206,8 @@ void main() {
       illustrationsChecked: true,
     ).toCacheText();
     await cache.write(bookId: 'b', chapterId: 'c', title: 'C', text: original);
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       MaterialApp(
         home: ReaderPage(
           bookId: 'b',

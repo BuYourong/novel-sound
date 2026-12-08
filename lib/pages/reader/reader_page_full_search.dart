@@ -4,7 +4,7 @@ part of '../reader_page.dart';
 /// chapter, history or progress. Only choosing a hit enters reader navigation.
 extension _ReaderPageFullSearch on _ReaderPageState {
   Future<void> _showFullSearch({String initialQuery = ''}) async {
-    if (widget.chapters.isEmpty) return;
+    if (_chapters.isEmpty) return;
     final generation = ++_readerNavigationGeneration;
     _pauseAutoTurn();
     _takeOverListening();
@@ -29,7 +29,7 @@ extension _ReaderPageFullSearch on _ReaderPageState {
         reduceMotion: _reduceReaderMotion,
         surfaceWrapper: (child) => _readerOverlay(preset, child),
         builder: (_) => ReaderFullSearchPanel(
-          chapters: widget.chapters,
+          chapters: _chapters,
           preset: preset,
           initialQuery: initialQuery,
           loadChapter: (chapter) async =>
@@ -99,7 +99,7 @@ extension _ReaderPageFullSearch on _ReaderPageState {
     ReaderFullSearchHit hit,
     int generation,
   ) async {
-    final target = widget.chapters.indexWhere((c) => c.itemId == hit.chapterId);
+    final target = _chapters.indexWhere((c) => c.itemId == hit.chapterId);
     if (target < 0) {
       _showMessage('目录中已找不到这条结果的章节');
       return;

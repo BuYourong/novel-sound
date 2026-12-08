@@ -46,7 +46,10 @@ void main() {
           createdAt: 1,
         ),
       );
-      await pumpReaderWidget(tester, _app(_reader(bookmarks: marks, device: device)));
+      await pumpReaderWidget(
+        tester,
+        _app(_reader(bookmarks: marks, device: device)),
+      );
       await pumpReaderAndSettle(tester);
       await _menu(tester);
       device.immersive.clear();
@@ -170,7 +173,10 @@ void main() {
       );
       await marks.add(older);
       await marks.add(newer);
-      await pumpReaderWidget(tester, _app(_reader(store: store, bookmarks: marks)));
+      await pumpReaderWidget(
+        tester,
+        _app(_reader(store: store, bookmarks: marks)),
+      );
       await pumpReaderAndSettle(tester);
       await _menu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
@@ -204,7 +210,8 @@ void main() {
     'directory groups available volumes and search finds collapsed chapters',
     (tester) async {
       await _size(tester);
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         _app(
           ReaderDirectorySheet(
             chapters: [
@@ -220,16 +227,20 @@ void main() {
         ),
       );
       await pumpReaderAndSettle(tester);
+      expect(find.text('卷一'), findsOneWidget);
+      expect(find.text('卷二'), findsOneWidget);
       expect(find.text('晨光'), findsOneWidget);
+      expect(find.text('暮色'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
+      await tester.pumpAndSettle();
       expect(find.text('暮色'), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await pumpReaderAndSettle(tester);
       expect(find.text('暮色'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('reader-volume-卷二')));
+      await tester.tap(find.byKey(const ValueKey('volume:b')));
       await pumpReaderAndSettle(tester);
-      await tester.tap(
-        find.byKey(const ValueKey('reader-catalogue-search-toggle')),
-      );
+      expect(find.text('暮色'), findsNothing);
+      await tester.tap(find.byTooltip('搜索'));
       await pumpReaderAndSettle(tester);
       await tester.enterText(
         find.byKey(const ValueKey('reader-chapter-search')),
@@ -282,7 +293,8 @@ void main() {
     testWidgets('category layout fits $size with large type', (tester) async {
       await tester.binding.setSurfaceSize(size);
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(
@@ -469,7 +481,8 @@ void main() {
       await _size(tester);
       final changes = <ReaderPreferences>[];
       final previews = <bool>[];
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         _app(
           ReaderAppearanceSheet(
             initialValue: const ReaderPreferences(),
@@ -643,7 +656,8 @@ class _Bookmarks extends ReaderBookmarkStore {
   Future<List<ReaderBookmark>> loadBook(String bookId) async =>
       entries.where((m) => m.bookId == bookId).toList();
   @override
-  Future<void> add(ReaderBookmark mark) async {
+  Future<void> add(ReaderBookmark mark, {bool preserveExisting = false}) async {
+    if (preserveExisting && entries.any((m) => m.key == mark.key)) return;
     entries.removeWhere((m) => m.key == mark.key);
     entries.add(mark);
     changes.value++;

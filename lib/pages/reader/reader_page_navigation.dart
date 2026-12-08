@@ -243,7 +243,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
       sourceOffset: layout.sourceOffsetForDisplay(offset),
       createdAt: DateTime.now().millisecondsSinceEpoch,
     );
-    await _bookmarkStore.add(bookmark);
+    await _bookmarkStore.add(bookmark, preserveExisting: true);
     return bookmark;
   }
 
@@ -305,7 +305,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
               preset: preset,
               canBookmark:
                   !_loading && _progressReady && _chapterLayout != null,
-              canSearch: widget.chapters.isNotEmpty,
+              canSearch: _chapters.isNotEmpty,
               canDetails: _canOpenReaderDetails,
             ),
           ),
@@ -372,9 +372,7 @@ extension _ReaderPageNavigation on _ReaderPageState {
   }
 
   Future<void> _navigateBookmark(ReaderBookmark mark, int generation) async {
-    final target = widget.chapters.indexWhere(
-      (c) => c.itemId == mark.chapterId,
-    );
+    final target = _chapters.indexWhere((c) => c.itemId == mark.chapterId);
     if (target < 0) {
       _showMessage('目录中已找不到这条书签的章节');
       return;

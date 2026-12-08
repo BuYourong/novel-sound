@@ -85,7 +85,8 @@ void main() {
         'reader_show_system_status_bar': true,
       });
       final navigator = GlobalKey<NavigatorState>();
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(navigatorKey: navigator, home: _reader()),
       );
       await pumpReaderAndSettle(tester);
@@ -119,7 +120,8 @@ void main() {
     tester,
   ) async {
     final navigator = GlobalKey<NavigatorState>();
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       MaterialApp(navigatorKey: navigator, home: const Scaffold()),
     );
     navigator.currentState!.push(
@@ -182,7 +184,8 @@ void main() {
           'reader_show_system_status_bar': showStatusBar,
         });
         final navigator = GlobalKey<NavigatorState>();
-        await pumpReaderWidget(tester, 
+        await pumpReaderWidget(
+          tester,
           MaterialApp(navigatorKey: navigator, home: const Scaffold()),
         );
         navigator.currentState!.push(
@@ -285,7 +288,8 @@ void main() {
         });
         await tester.binding.setSurfaceSize(const Size(390, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
-        await pumpReaderWidget(tester, 
+        await pumpReaderWidget(
+          tester,
           MaterialApp(
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(context).copyWith(
@@ -336,7 +340,8 @@ void main() {
         await tester.binding.setSurfaceSize(const Size(390, 800));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         final padding = EdgeInsets.only(top: 32, bottom: bottom);
-        await pumpReaderWidget(tester, 
+        await pumpReaderWidget(
+          tester,
           MaterialApp(
             builder: (context, child) => MediaQuery(
               data: MediaQuery.of(

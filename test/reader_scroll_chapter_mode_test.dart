@@ -360,7 +360,8 @@ void main() {
       await tester.binding.setSurfaceSize(const Size(280, 600));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       var mode = ReaderScrollChapterMode.replace;
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           theme: ThemeData(splashFactory: NoSplash.splashFactory),
           home: MediaQuery(
@@ -420,7 +421,8 @@ Future<void> _mountReader(
     await pumpReaderAndSettle(tester);
     await tester.binding.setSurfaceSize(null);
   });
-  await pumpReaderWidget(tester, 
+  await pumpReaderWidget(
+    tester,
     _readerApp(
       store,
       loader: loader,

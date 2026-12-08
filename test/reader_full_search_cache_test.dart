@@ -39,7 +39,8 @@ Future<ReaderFullSearchPanel> _mountSearch(
     await pumpReaderAndSettle(tester);
     style.dispose();
   });
-  await pumpReaderWidget(tester, 
+  await pumpReaderWidget(
+    tester,
     AppUiHost(
       store: style,
       home: ReaderPage(

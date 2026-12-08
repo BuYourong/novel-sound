@@ -70,7 +70,7 @@ void main() {
     persisted.changes.dispose();
     style.dispose();
     ReaderBookmarkStore.hiveReady = previousHiveReady;
-    await Hive.close();
+    await Hive.box<dynamic>('reader_bookmarks_v1').close();
     await directory.delete(recursive: true);
   });
 
@@ -491,8 +491,12 @@ class _Bookmarks extends ReaderBookmarkStore {
       _records.values.where((mark) => mark.bookId == bookId).toList();
 
   @override
-  Future<void> add(ReaderBookmark record) async {
+  Future<void> add(
+    ReaderBookmark record, {
+    bool preserveExisting = false,
+  }) async {
     if (failAdd) throw StateError('add failed');
+    if (preserveExisting && _records.containsKey(record.key)) return;
     _records[record.key] = record;
     changes.value++;
   }

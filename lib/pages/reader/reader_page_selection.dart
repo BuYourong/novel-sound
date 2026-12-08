@@ -389,7 +389,7 @@ extension _ReaderPageSelection on _ReaderPageState {
           _replacementStore.snapshot.rules.length < 50 &&
           _selectionReplacementSource(selection, layout) != null)
         ReaderParagraphAction.replace,
-      if (widget.chapters.isNotEmpty) ReaderParagraphAction.search,
+      if (_chapters.isNotEmpty) ReaderParagraphAction.search,
       if (_currentAiView != null) ReaderParagraphAction.aiPurify,
       ReaderParagraphAction.sceneIllustration,
       ReaderParagraphAction.characterCard,

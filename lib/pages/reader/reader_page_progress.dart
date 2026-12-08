@@ -55,6 +55,7 @@ extension _ReaderPageProgress on _ReaderPageState {
             spec: spec,
             inlineImages: _readerSceneImages(_chapter.itemId),
             inlineImageHeight: _readerSceneHeight,
+            illustrationScope: _illustrationScopeFor(layoutChapter),
             paragraphBubbles: bubblesVisible ? _ideas.bubbleCounts : const {},
             paragraphBubbleVariants: bubblesVisible
                 ? _ideas.bubbleVariants
@@ -339,7 +340,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     // Turning AI display off is also a signal to stop spending on chapters
     // the reader may never display in optimized mode.
     if (effective.displayMode != AiDisplayMode.aiOptimized) return;
-    if (_index + 1 >= widget.chapters.length) return;
+    if (_index + 1 >= _chapters.length) return;
     final progress = _paged
         ? ((_readerPageCount ?? 1) > 1
               ? _pageIndex / ((_readerPageCount ?? 1) - 1)
@@ -352,14 +353,15 @@ extension _ReaderPageProgress on _ReaderPageState {
     for (var offset = 1; offset <= ahead; offset++) {
       if (!mounted || _index != sourceIndex || !_routeCurrent) return;
       final index = _index + offset;
-      if (index >= widget.chapters.length) break;
-      final next = widget.chapters[index];
+      if (index >= _chapters.length) break;
+      final next = _chapters[index];
       final key = '${widget.bookId}\u0000${next.itemId}';
       if (!_aiPrefetchScheduled.add(key)) continue;
       unawaited(
         _prefetchOne(
           key: key,
           sourceIndex: sourceIndex,
+          orderRevision: _chapterOrderRevision,
           chapter: next,
           progress: progress,
         ),
@@ -370,12 +372,18 @@ extension _ReaderPageProgress on _ReaderPageState {
   Future<void> _prefetchOne({
     required String key,
     required int sourceIndex,
+    required int orderRevision,
     required Chapter chapter,
     required double progress,
   }) async {
     try {
       final loaded = await _chapterText(chapter);
-      if (!mounted || _index != sourceIndex || !_routeCurrent) return;
+      if (!mounted ||
+          _index != sourceIndex ||
+          !_routeCurrent ||
+          orderRevision != _chapterOrderRevision) {
+        return;
+      }
       final content = ChapterContent.fromCacheText(loaded.text);
       await AiReadingController.instance.maybePrefetch(
         bookId: widget.bookId,
@@ -400,7 +408,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     _captureScrollProgress();
     final joined = _joined ? _joinedKey.currentState?.position : null;
     final index = joined?.index ?? _index;
-    final chapterId = widget.chapters[index].itemId;
+    final chapterId = _chapters[index].itemId;
     final position = _lastPosition;
     final max = joined?.chapter.layout.maxScroll ?? _lastMaxScroll;
     final progress = _chapterProgress(
@@ -419,7 +427,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       'episode': index,
       // 总章数：书架靠「第 N/M 章」区分「读到末尾」与「全书读完」
       // （issue #110 第 3 条）。官方存的是 itemCounts，见 ChaseUpdateModel。
-      'chapterCount': widget.chapters.length,
+      'chapterCount': _chapters.length,
       'position': position,
       'maxScroll': max,
       'positionVersion': 2,
@@ -436,14 +444,13 @@ extension _ReaderPageProgress on _ReaderPageState {
   }
 
   double _chapterProgress({double? position, double? maxScroll, int? index}) {
-    if (widget.chapters.isEmpty) return 0;
+    if (_chapters.isEmpty) return 0;
     if (_nativeEpub) {
       final layout = _chapterLayout;
       final fraction = layout != null && layout.sourceTextLength > 0
           ? layout.sourceOffsetForDisplay(_textOffset) / layout.sourceTextLength
           : 0.0;
-      return ((index ?? _index) + fraction.clamp(0.0, 1.0)) /
-          widget.chapters.length;
+      return ((index ?? _index) + fraction.clamp(0.0, 1.0)) / _chapters.length;
     }
     if (_joined) {
       position ??= _joinedKey.currentState?.position?.scroll ?? _lastPosition;
@@ -454,7 +461,7 @@ extension _ReaderPageProgress on _ReaderPageState {
       final fraction = layout != null && layout.sourceTextLength > 0
           ? layout.sourceOffsetForDisplay(_textOffset) / layout.sourceTextLength
           : 0.0;
-      return ((index ?? _index) + fraction) / widget.chapters.length;
+      return ((index ?? _index) + fraction) / _chapters.length;
     }
     final fraction =
         (maxScroll ??
@@ -468,8 +475,7 @@ extension _ReaderPageProgress on _ReaderPageState {
                       : 0)) /
               (maxScroll ?? _scrollController.position.maxScrollExtent)
         : 0.0;
-    return ((index ?? _index) + fraction.clamp(0.0, 1.0)) /
-        widget.chapters.length;
+    return ((index ?? _index) + fraction.clamp(0.0, 1.0)) / _chapters.length;
   }
 
   /// Goes to the previous chapter.
@@ -537,7 +543,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     }
     final generation = ++_readerNavigationGeneration;
     if (_changingChapter) return;
-    if (_index >= widget.chapters.length - 1) {
+    if (_index >= _chapters.length - 1) {
       _showMessage('已是最后一章');
       return;
     }
@@ -580,7 +586,7 @@ extension _ReaderPageProgress on _ReaderPageState {
     if (_changingChapter ||
         index == _index ||
         index < 0 ||
-        index >= widget.chapters.length) {
+        index >= _chapters.length) {
       return;
     }
     _changingChapter = true;
@@ -597,7 +603,7 @@ extension _ReaderPageProgress on _ReaderPageState {
               DateTime.now().isBefore(_listenFollowPausedUntil) ||
               !ListeningSession.instance.matches(
                 widget.bookId,
-                widget.chapters[index].itemId,
+                _chapters[index].itemId,
               ))) {
         return;
       }

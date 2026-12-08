@@ -189,7 +189,10 @@ void main() {
         'nav',
         'one',
       ]);
-      expect(parsed.epub!.sections.map((section) => section.spineIndex), [0, 1]);
+      expect(parsed.epub!.sections.map((section) => section.spineIndex), [
+        0,
+        1,
+      ]);
     });
 
     test('拒绝不支持的格式与空正文', () {

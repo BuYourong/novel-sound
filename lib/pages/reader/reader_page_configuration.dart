@@ -85,7 +85,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
   }
 
   Future<void> _openReaderScene(ReaderAiSceneImage scene) async {
-    final target = widget.chapters.indexWhere(
+    final target = _chapters.indexWhere(
       (chapter) => chapter.itemId == scene.chapterId,
     );
     if (target < 0) {
@@ -157,7 +157,7 @@ extension _ReaderPageConfiguration on _ReaderPageState {
         chapterTitle: _chapter.title,
         progress: _chapterProgress(),
         chapterIndex: _index,
-        chapterCount: widget.chapters.length,
+        chapterCount: _chapters.length,
         pageIndex: _pageIndex,
         pageCount: _readerPageCount,
         playerControl: player,

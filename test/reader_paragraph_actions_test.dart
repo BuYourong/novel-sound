@@ -205,7 +205,8 @@ void main() {
       text: 'abcde',
     );
     store.entries[record.key] = record.toMap();
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       _app(store, html: html, replacementStore: replacements),
     );
     await pumpReaderAndSettle(tester);
@@ -251,7 +252,8 @@ void main() {
       text: 'cde',
     );
     store.entries[record.key] = record.toMap();
-    await pumpReaderWidget(tester, 
+    await pumpReaderWidget(
+      tester,
       _app(store, html: html, replacementStore: replacements),
     );
     await pumpReaderAndSettle(tester);
@@ -322,7 +324,8 @@ void main() {
   // near-black one and the white labels stay legible either way.
   testWidgets('the bar keeps a day and night glass tint', (tester) async {
     Future<Color> barTint({required bool dark}) async {
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           theme: ThemeData(
             brightness: dark ? Brightness.dark : Brightness.light,
@@ -768,7 +771,8 @@ void main() {
       final requests = <String>[];
       await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: ReaderPage(
             bookId: 'reader-test',

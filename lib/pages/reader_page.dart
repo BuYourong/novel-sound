@@ -65,6 +65,7 @@ import '../services/reader_bookmark_store.dart';
 import '../services/playlet_share.dart';
 import '../services/reader_full_search.dart';
 import '../services/reader_history.dart';
+import '../services/reader_chapter_order.dart';
 import '../services/audio_preferences.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/reader_preferences.dart';
@@ -104,7 +105,6 @@ import '../widgets/reader/reader_chapter_layout.dart';
 import '../widgets/reader/reader_joined_scroll.dart';
 import '../widgets/reader/cue_index.dart';
 import '../widgets/reader/reader_bookmarks_panel.dart';
-import '../widgets/reader/reader_book_panel.dart';
 import '../widgets/reader/reader_book_notes.dart';
 import '../widgets/reader/reader_chrome.dart';
 import '../widgets/reader/reader_classic_chrome.dart';
@@ -140,6 +140,7 @@ import 'text_replacement_page.dart';
 import 'detail_page.dart';
 
 part 'reader/reader_page_fields.dart';
+part 'reader/reader_page_toc.dart';
 part 'reader/reader_page_listening.dart';
 part 'reader/reader_page_auto_read.dart';
 part 'reader/reader_page_listening_launch.dart';
@@ -405,7 +406,7 @@ class _ReaderPageState extends State<ReaderPage>
     if (!session.matchesChapter(_chapter.itemId)) {
       // 真人讲书会按时间轴把当前音频章节别名成原著章节；跟随要翻到的是
       // 原著那一章，而不是音频章节 id。
-      final next = widget.chapters.indexWhere(
+      final next = _chapters.indexWhere(
         (c) => c.itemId == session.readerChapterId,
       );
       // 控制栏展开 / 自动翻页中的闸门由 [_jumpToChapter] 自己再查一遍。
@@ -426,6 +427,10 @@ class _ReaderPageState extends State<ReaderPage>
   @override
   void initState() {
     super.initState();
+    _chapters = widget.chapters;
+    _index = _chapters.isEmpty
+        ? 0
+        : widget.startIndex.clamp(0, _chapters.length - 1);
     DramaFeaturePreferences.instance.enabled.addListener(_onDramaChanged);
     _chrome = AnimationController(
       vsync: this,
@@ -463,12 +468,7 @@ class _ReaderPageState extends State<ReaderPage>
         WidgetsBinding.instance.lifecycleState == null ||
         WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _followPoll.sync();
-    _index = widget.chapters.isEmpty
-        ? 0
-        : widget.startIndex.clamp(0, widget.chapters.length - 1);
-    _lastEinkRefreshChapterId = widget.chapters.isEmpty
-        ? null
-        : widget.chapters[_index].itemId;
+    _lastEinkRefreshChapterId = _chapters.isEmpty ? null : _chapter.itemId;
     EinkRefreshService.instance.flashRequest.addListener(_onEinkFlashRequest);
     _scrollController.addListener(_onScroll);
     _bookmarkStore.changes.addListener(_refreshPageBookmarks);
@@ -482,7 +482,7 @@ class _ReaderPageState extends State<ReaderPage>
       if (_usesChapterDiskCache) {
         unawaited(_ensureCatalog().catchError((_) {}));
       }
-      _load();
+      unawaited(_initializeChapterOrder());
     }
   }
 
@@ -491,18 +491,19 @@ class _ReaderPageState extends State<ReaderPage>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.bookId != widget.bookId) {
       _stopAutoTurn();
+      _tocWordCounts.clear();
     }
     if (identical(oldWidget.chapters, widget.chapters) ||
         widget.chapters.isEmpty ||
         oldWidget.chapters.isEmpty) {
       return;
     }
-    final chapterId = oldWidget.chapters[_index].itemId;
-    final next = widget.chapters.indexWhere((c) => c.itemId == chapterId);
-    _index = next < 0 ? _index.clamp(0, widget.chapters.length - 1) : next;
     _catalogFuture = null;
+    _tocCachedIdsFuture = null;
+    _tocAiStatusesFuture = null;
+    _tocWordCounts.clear();
     if (_usesChapterDiskCache) unawaited(_ensureCatalog().catchError((_) {}));
-    if (next < 0) unawaited(_load());
+    unawaited(_applyChapterOrder());
   }
 
   @override
@@ -576,6 +577,7 @@ class _ReaderPageState extends State<ReaderPage>
       _readerAiFeaturesChangedListener,
     );
     ReaderCharacterStore.instance.setActiveWork(null);
+    _unsubscribeChapterOrder?.call();
     _autoReadDisposed = true;
     _autoRead.removeListener(_autoReadChangedListener);
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);

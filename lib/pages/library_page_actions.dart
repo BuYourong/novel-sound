@@ -294,10 +294,24 @@ mixin _LibraryPageActions on _LibraryPageStateBase {
       (chapter) => chapter.itemId == saved?['chapterId']?.toString(),
     );
     if (startIndex < 0) {
+      await ReaderChapterOrder.instance.load();
+      if (!mounted) return;
       final episode = num.tryParse(saved?['episode']?.toString() ?? '');
-      startIndex = episode != null && episode.isFinite
-          ? episode.toInt().clamp(0, book.chapters.length - 1).toInt()
-          : 0;
+      if (episode != null && episode.isFinite) {
+        final clamped = episode.toInt().clamp(0, book.chapters.length - 1);
+        startIndex =
+            ReaderChapterOrder.instance.sourceIndexForOrderedIndex(
+              book.id,
+              book.chapters,
+              clamped,
+            ) ??
+            clamped;
+      } else {
+        startIndex = ReaderChapterOrder.instance.defaultStartIndex(
+          book.id,
+          book.chapters,
+        );
+      }
     }
     await Navigator.push<void>(
       context,

@@ -210,6 +210,17 @@ extension _ReaderPageBuild on _ReaderPageState {
           final wideSpread =
               _paged &&
               _displayPreferences.columnMode.resolveColumns(viewport) > 1;
+          // 阅读纸宽：分栏时铺满可用窗口，只留设置里的水平内边距。
+          //
+          // 之前不论窗口多宽都吃 max(1440, 高度 + 1)（单栏 880）。4K 屏 175%
+          // 缩放下窗口逻辑宽 2194dp，纸只有 1440dp，两侧各空 377dp——首页早已
+          // 按「桌面不吃固定 1440」处理（见 home_page.dart），阅读页同理。
+          //
+          // 单栏 / 滚动模式铺满就是九十来字一行，眼睛跟不住，所以保留
+          // 1040dp 上限（21px 字号下约四十字）。
+          final paperMaxWidth = wideSpread
+              ? viewport.width
+              : math.min(viewport.width, 1040.0);
           return ColoredBox(
             color: _effectiveBackgroundColor,
             child: Focus(
@@ -267,7 +278,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                     DesktopChapterSidebar(
                       key: const ValueKey('reader-desktop-chapter-sidebar'),
                       width: sidebarWidth,
-                      chapters: widget.chapters,
+                      chapters: _chapters,
                       currentIndex: _index,
                       backgroundColor: chromeColors.barBackground,
                       borderColor: chromeColors.border,
@@ -280,6 +291,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                       collapseTooltip: '收起目录 (Ctrl+B)',
                       onCollapse: () => _setDesktopSidebarOpen(false),
                       onSelected: (index) => unawaited(_jumpToChapter(index)),
+                      content: _desktopTocContent(),
                     ),
                   Expanded(
                     child: Stack(
@@ -288,9 +300,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                         Center(
                           child: ConstrainedBox(
                             constraints: BoxConstraints(
-                              maxWidth: wideSpread
-                                  ? math.max(1440.0, bounds.maxHeight + 1)
-                                  : 880,
+                              maxWidth: paperMaxWidth,
                             ),
                             child: Stack(
                               fit: StackFit.expand,
@@ -580,7 +590,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                                         status: _deviceStatus,
                                         progress: _chapterProgress(),
                                         chapterIndex: _index,
-                                        chapterCount: widget.chapters.length,
+                                        chapterCount: _chapters.length,
                                         paged: _paged,
                                         pageIndex: _chapterLayout == null
                                             ? null
@@ -986,12 +996,11 @@ extension _ReaderPageBuild on _ReaderPageState {
                           : null,
                       preset: preset,
                       chapterIndex: _index,
-                      chapterCount: widget.chapters.length,
-                      chapterTitleAt: (index) => widget
-                          .chapters[index.clamp(0, widget.chapters.length - 1)]
-                          .title,
+                      chapterCount: _chapters.length,
+                      chapterTitleAt: (index) =>
+                          _chapters[index.clamp(0, _chapters.length - 1)].title,
                       onPrevious: _index > 0 && !_loading ? _prev : null,
-                      onNext: _index < widget.chapters.length - 1 && !_loading
+                      onNext: _index < _chapters.length - 1 && !_loading
                           ? _next
                           : null,
                       onSeekEnd: (index) => unawaited(_jumpToChapter(index)),
@@ -1043,7 +1052,7 @@ extension _ReaderPageBuild on _ReaderPageState {
                     : _chrome,
                 previewing: _progressPreviewActive,
                 onPrevious: _index > 0 && !_loading ? _prev : null,
-                onNext: _index < widget.chapters.length - 1 && !_loading
+                onNext: _index < _chapters.length - 1 && !_loading
                     ? _next
                     : null,
                 onPreview: _previewChapterFraction,
@@ -1092,7 +1101,7 @@ extension _ReaderPageBuild on _ReaderPageState {
               if (_index > 0)
                 TextButton(onPressed: _prev, child: const Text('上一章')),
               TextButton(onPressed: _showDirectory, child: const Text('目录')),
-              if (_index < widget.chapters.length - 1)
+              if (_index < _chapters.length - 1)
                 TextButton(onPressed: _next, child: const Text('下一章')),
             ],
           ),

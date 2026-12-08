@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:material_ui/material_ui.dart';
 
 import '../../services/chapter_text_formatter.dart';
+import '../../services/chapter_cache_store.dart';
 import '../../services/reader_preferences.dart';
 import '../../services/reader_dialogue.dart';
 import '../../services/ai_reading/ai_models.dart';
@@ -11,6 +12,7 @@ import '../../services/text_replacement_engine.dart';
 import '../../services/reader_underline_store.dart';
 import 'reader_bubble.dart';
 import 'reader_illustration.dart';
+import 'reader_downloaded_illustration.dart';
 import '../../models/chapter_ideas.dart';
 import 'reader_text_selection.dart';
 import 'reader_theme.dart';
@@ -200,6 +202,7 @@ class ReaderContentBlock {
   final String? documentText;
   final int ruleContextStart;
   final List<ReaderTitlePiece> titlePieces;
+  final ChapterIllustrationScope? illustrationScope;
 
   /// Upstream paragraph id, when the source carried one. Paragraph-comment
   /// bubbles are keyed by this, not by the block's ordinal position.
@@ -252,6 +255,7 @@ class ReaderContentBlock {
     this.documentText,
     this.ruleContextStart = 0,
     this.titlePieces = const [],
+    this.illustrationScope,
     this.paraIndex,
     this.textId,
     this.startMs,
@@ -543,6 +547,7 @@ class ReaderChapterLayout {
     required ChapterContent content,
     required ReaderLayoutSpec spec,
     TextReplacementResult? replacement,
+    ChapterIllustrationScope? illustrationScope,
     Map<int, int> paragraphBubbles = const {},
     Map<int, ParagraphBubbleVariant> paragraphBubbleVariants = const {},
     Set<int> underlinedParagraphs = const {},
@@ -671,6 +676,7 @@ class ReaderChapterLayout {
               legacyStart: legacyStart,
               top: top,
               spec: spec,
+              illustrationScope: illustrationScope,
             )
           : element is ChapterTableBlock
           ? _measureTable(
@@ -732,6 +738,7 @@ class ReaderChapterLayout {
             top: top,
             spec: spec,
             heightFraction: inlineImageHeight,
+            illustrationScope: illustrationScope,
           );
           blocks.add(illustration);
           final length = illustration.text.length + 1;
@@ -1380,6 +1387,7 @@ class ReaderChapterLayout {
     required double top,
     required ReaderLayoutSpec spec,
     double heightFraction = 1,
+    required ChapterIllustrationScope? illustrationScope,
   }) {
     final ratio = image.aspectRatio;
     final usableRatio = ratio != null && ratio.isFinite && ratio > 0
@@ -1402,6 +1410,7 @@ class ReaderChapterLayout {
       align: TextAlign.center,
       lines: [ReaderTextLine(0, 1, 0, height)],
       illustration: image,
+      illustrationScope: illustrationScope,
     );
   }
 
@@ -1545,6 +1554,14 @@ class ReaderBlockContent extends StatelessWidget {
     }
     final image = block.illustration;
     if (image != null) {
+      final scope = block.illustrationScope;
+      if (scope != null && imageProviderFactory == null) {
+        return ReaderDownloadedIllustration(
+          key: ValueKey('reader-illustration-${block.index}'),
+          image: image,
+          scope: scope,
+        );
+      }
       return ReaderIllustration(
         key: ValueKey('reader-illustration-${block.index}'),
         image: image,

@@ -225,7 +225,8 @@ void main() {
 
   group('bubble label', () {
     testWidgets('shows the count and caps the label at 99+', (tester) async {
-      Future<void> pump(int count) => pumpReaderWidget(tester, 
+      Future<void> pump(int count) => pumpReaderWidget(
+        tester,
         MaterialApp(
           home: Scaffold(
             body: ReaderParagraphBubble(
@@ -261,7 +262,8 @@ void main() {
       // tinted at draw time. Painting pixels is the only way to assert the
       // tinted bitmap really is an outline with a transparent interior.
       final boundary = GlobalKey();
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: Scaffold(
             backgroundColor: Colors.white,
@@ -360,7 +362,8 @@ void main() {
       });
       await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(context).copyWith(textScaler: scaler),
@@ -531,7 +534,8 @@ void main() {
           final old = _legacyCache();
           cache.content['book'] = {'c1': old};
           var requests = 0;
-          await pumpReaderWidget(tester, 
+          await pumpReaderWidget(
+            tester,
             MaterialApp(
               home: ReaderPage(
                 bookId: 'book',
@@ -588,7 +592,8 @@ void main() {
       // Resolve bodies for the paragraph the bubble points at.
       await tester.binding.setSurfaceSize(const Size(400, 800));
       addTearDown(() => tester.binding.setSurfaceSize(null));
-      await pumpReaderWidget(tester, 
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: ReaderPage(
             bookId: 'book',
