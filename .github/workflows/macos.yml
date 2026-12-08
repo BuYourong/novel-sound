@@ -116,6 +116,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: fqapp-macos-universal
+          retention-days: 14
           path: |
             dist/fqapp-macos-universal.zip
             dist/fqapp-macos-universal.zip.sha256
@@ -124,6 +125,7 @@ jobs:
         if: failure()
         with:
           name: macos-universal-logs
+          retention-days: 7
           path: |
             build/macos/Logs/**
             build/validation/macos/*.log
@@ -208,6 +210,7 @@ jobs:
         if: failure()
         with:
           name: macos-intel-smoke-logs
+          retention-days: 7
           path: |
             build/validation/macos/*.log
             build/validation/macos/*.ips

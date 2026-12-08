@@ -206,6 +206,7 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: fqapp-windows-x64-preview
+          retention-days: 14
           path: |
             fqapp-windows-x64-preview.zip
             build/validation/windows-media/*.json
@@ -215,6 +216,7 @@ jobs:
         if: failure()
         with:
           name: windows-build-logs
+          retention-days: 7
           path: |
             build/windows/**/*.log
             build/validation/windows-media/*.json
