@@ -50,6 +50,20 @@ void main() {
     await tester.pumpAndSettle();
   }
 
+  Future<void> openCategory(WidgetTester tester, String title) async {
+    final entry = find.byKey(ValueKey('settings-entry-$title'));
+    await tester.scrollUntilVisible(
+      entry,
+      240,
+      scrollable: find.descendant(
+        of: find.byKey(const ValueKey('categories')),
+        matching: find.byType(Scrollable),
+      ),
+    );
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+  }
+
   // 设置菜单选项在弹层里的定位：行内 selector 与菜单项可能显示同一个文案。
   Finder menuOption(String label) => find.descendant(
     of: find.byType(GlassMenuItem),
@@ -77,8 +91,7 @@ void main() {
         AppUiHost(store: store, home: const SettingsPage()),
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.text('短剧'));
-      await tester.pumpAndSettle();
+      await openCategory(tester, '短剧设置');
 
       expect(find.text('开启应用时默认静音'), findsOneWidget);
       expect(find.text('视频解码器'), findsOneWidget);
@@ -92,33 +105,40 @@ void main() {
     final enabled = DramaFeaturePreferences.instance.enabled;
     addTearDown(() => enabled.value = true);
     await mountSettings(tester);
-    expect(find.text('短剧'), findsOneWidget);
+    expect(find.text('短剧设置'), findsOneWidget);
 
-    await tester.tap(find.text('外观'));
-    await tester.pumpAndSettle();
+    await openCategory(tester, '外观设置');
     expect(find.text('播放页布局'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await openCategory(tester, '功能设置');
     final toggle = find.text('短剧功能');
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(enabled.value, isFalse);
     expect(toggle, findsOneWidget);
-    expect(find.text('播放页布局'), findsNothing);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    expect(find.text('短剧'), findsNothing);
-    await tester.tap(find.text('数据'));
+    expect(find.text('短剧设置'), findsNothing);
+    await openCategory(tester, '外观设置');
+    expect(find.text('播放页布局'), findsNothing);
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
+    await openCategory(tester, '数据管理');
     expect(find.text('短剧离线缓存'), findsNothing);
     expect(find.text('小说离线缓存'), findsOneWidget);
 
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
-    await tester.tap(find.text('外观'));
-    await tester.pumpAndSettle();
+    await openCategory(tester, '功能设置');
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(enabled.value, isTrue);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('短剧设置'), findsOneWidget);
+    await openCategory(tester, '外观设置');
     expect(find.text('播放页布局'), findsOneWidget);
   });
 
@@ -126,8 +146,7 @@ void main() {
     debugDefaultTargetPlatformOverride = TargetPlatform.android;
     try {
       await mountSettings(tester);
-      await tester.tap(find.text('外观'));
-      await tester.pumpAndSettle();
+      await openCategory(tester, '外观设置');
 
       expect(find.text('播放页布局'), findsOneWidget);
       // 行尾先显示当前选择（默认沉浸式）。
@@ -161,8 +180,7 @@ void main() {
     try {
       PlayerLayoutPreferences.mode.value = PlayerLayoutMode.auto;
       await mountSettings(tester);
-      await tester.tap(find.text('外观'));
-      await tester.pumpAndSettle();
+      await openCategory(tester, '外观设置');
       // 行内保留短标签，弹层里仍是完整标签。
       expect(find.text('自动分屏'), findsOneWidget);
 
@@ -218,27 +236,22 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byType(DesktopSettingsBody), findsNothing);
-        expect(find.text('主题模式、OLED 纯黑'), findsOneWidget);
-        expect(find.text('短剧'), findsNothing);
+        expect(find.text('外观设置'), findsOneWidget);
+        expect(find.text('短剧设置'), findsNothing);
 
-        await tester.tap(find.text('外观'));
-        await tester.pumpAndSettle();
+        await openCategory(tester, '外观设置');
         expect(find.text('主题模式'), findsOneWidget);
         expect(find.text('播放页布局'), findsNothing);
         Navigator.of(tester.element(find.byType(SettingsCategoryPage))).pop();
         await tester.pumpAndSettle();
 
-        await tester.ensureVisible(find.text('数据'));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('数据'));
-        await tester.pumpAndSettle();
+        await openCategory(tester, '数据管理');
         expect(find.text('短剧离线缓存'), findsOneWidget);
         expect(find.text('管理已下载文件和下载任务'), findsOneWidget);
         Navigator.of(tester.element(find.byType(SettingsCategoryPage))).pop();
         await tester.pumpAndSettle();
 
-        await tester.tap(find.text('听书'));
-        await tester.pumpAndSettle();
+        await openCategory(tester, '听书设置');
         expect(find.text('听书变速引擎'), findsNothing);
         expect(find.text('后台听书与保活'), findsOneWidget);
         await tester.tap(find.text('后台听书与保活'));

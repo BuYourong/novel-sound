@@ -11,7 +11,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fqapp/models/library_backup.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/about_page.dart';
-import 'package:fqapp/services/app_build_info.dart';
 import 'package:fqapp/pages/api_service_page.dart';
 import 'package:fqapp/pages/fanqie_history_import_page.dart';
 import 'package:fqapp/pages/library_backup_page.dart';
@@ -20,6 +19,7 @@ import 'package:fqapp/pages/reading_statistics_page.dart';
 import 'package:fqapp/pages/settings_page.dart';
 import 'package:fqapp/pages/system_tts_settings_page.dart';
 import 'package:fqapp/pages/text_replacement_page.dart';
+import 'package:fqapp/services/app_build_info.dart';
 import 'package:fqapp/services/app_log.dart';
 import 'package:fqapp/services/app_theme.dart';
 import 'package:fqapp/services/app_theme_style.dart';
@@ -31,6 +31,7 @@ import 'package:fqapp/widgets/mine/classic_mine_heatmap.dart';
 import 'package:fqapp/widgets/mine/classic_mine_summary.dart';
 import 'package:fqapp/widgets/mine/classic_mine_top_books.dart';
 import 'package:fqapp/widgets/mine/mine_summary.dart';
+import 'package:fqapp/widgets/settings/settings_home_list.dart';
 import 'package:fqapp/widgets/settings/settings_widgets.dart';
 import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
@@ -298,9 +299,14 @@ void main() {
 
     store.value = AppThemeStyle.archive;
     await tester.pumpAndSettle();
-    expect(find.byType(WenkuPage), findsOneWidget);
-    expect(find.byType(ContentPanel), findsOneWidget);
-    expect(find.byType(SettingsRow), findsNothing);
+    expect(find.byType(SettingsScaffold), findsOneWidget);
+    expect(find.byType(WenkuPage), findsNothing);
+    expect(find.byType(ContentPanel), findsNothing);
+    expect(find.byType(SettingsGroupCard), findsNothing);
+    expect(find.byType(SettingsRow), findsNWidgets(5));
+    expect(find.text(AppBuildInfo.label), findsOneWidget);
+    expect(find.text('开源许可'), findsOneWidget);
+    expect(find.text('微信赞赏'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -435,39 +441,47 @@ void main() {
         size: const Size(1280, 800),
       );
 
-      // The nested Navigator holds exactly one route: no back affordance, and
-      // the classic API page keeps its own classic AppBar inside the pane.
+      final categoriesScrollable = find.descendant(
+        of: find.byKey(const ValueKey('categories')),
+        matching: find.byType(Scrollable),
+      );
+      // The network category is the pane root; its API page is a secondary
+      // route with its own classic AppBar and a working back affordance.
       await tester.scrollUntilVisible(
-        find.widgetWithText(SettingsRow, '服务').hitTestable(),
+        find.widgetWithText(SettingsCategoryRow, '网络设置').hitTestable(),
         100,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: categoriesScrollable,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SettingsRow, '服务'));
+      await tester.tap(find.widgetWithText(SettingsCategoryRow, '网络设置'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SettingsRow, '接口服务'), findsOneWidget);
+      expect(find.byTooltip('返回'), findsNothing);
+      await tester.tap(find.widgetWithText(SettingsRow, '接口服务'));
       await tester.pumpAndSettle();
       expect(find.text('本地接口'), findsOneWidget);
       expect(find.byType(SettingsScaffold), findsOneWidget);
-      expect(find.byTooltip('返回'), findsNothing);
+      expect(find.byTooltip('返回'), findsOneWidget);
 
       await tester.scrollUntilVisible(
-        find.widgetWithText(SettingsRow, '关于').hitTestable(),
+        find.widgetWithText(SettingsCategoryRow, '关于').hitTestable(),
         100,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: categoriesScrollable,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SettingsRow, '关于'));
+      await tester.tap(find.widgetWithText(SettingsCategoryRow, '关于'));
       await tester.pumpAndSettle();
       expect(find.text('什锦铺'), findsOneWidget);
       expect(find.byType(SettingsScaffold), findsOneWidget);
       expect(find.byTooltip('返回'), findsNothing);
 
       await tester.scrollUntilVisible(
-        find.widgetWithText(SettingsRow, '数据').hitTestable(),
+        find.widgetWithText(SettingsCategoryRow, '数据管理').hitTestable(),
         -150,
-        scrollable: find.byType(Scrollable).first,
+        scrollable: categoriesScrollable,
       );
       await tester.pumpAndSettle();
-      await tester.tap(find.widgetWithText(SettingsRow, '数据'));
+      await tester.tap(find.widgetWithText(SettingsCategoryRow, '数据管理'));
       await tester.pumpAndSettle();
       expect(find.text('备份与导入'), findsOneWidget);
       expect(find.byType(AppBar), findsOneWidget);
@@ -490,8 +504,8 @@ void main() {
       store.value = AppThemeStyle.archive;
       await tester.pumpAndSettle();
       expect(find.text('备份与导入'), findsOneWidget);
-      // The settings shell itself is a WenkuPage; the nested pane switched to
-      // the archive feature shell.
+      // The category pane switches to its archive feature shell while the
+      // flat sidebar and the embedded root route stay in place.
       expect(find.byType(WenkuPage), findsWidgets);
       expect(find.byType(SettingsScaffold), findsNothing);
       expect(find.byTooltip('返回'), findsNothing);

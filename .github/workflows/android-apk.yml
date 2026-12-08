@@ -166,7 +166,10 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          # 停用整包 Flutter SDK 缓存（单份 1.6 GB），只保留 pub 缓存，
+          # 避免挤爆仓库 10 GiB Actions Cache 配额导致 Gradle / NDK 被驱逐。
+          cache: false
+          pub-cache: true
 
       # Only the components the runner image lacks are downloaded. The
       # ubuntu-24.04 image already ships build-tools 36.0.0, platforms;android-36
@@ -195,17 +198,6 @@ jobs:
         with:
           path: /usr/local/lib/android/sdk/cmake/${{ env.CMAKE_VERSION }}
           key: android-cmake-${{ env.CMAKE_VERSION }}-${{ runner.os }}
-
-      # 打 BVC2 补丁 + 交叉编译 x264/ffmpeg 是这一轮里最慢的一步。缓存里存的是
-      # 解压后的源码树和自己的目标文件,所以 key 必须跟着脚本与补丁走:补丁改了
-      # 却复用旧树,build.sh 的 `grep -q bvc2` 会认为"已经打过补丁"而跳过,
-      # 产物就静静停在旧解码器上。
-      - name: Cache the bundled bytevc2 transcoder build
-        id: bytevc2-cache
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
-          path: app/build/bytevc2
-          key: bytevc2-${{ runner.os }}-${{ hashFiles('app/third_party/bytevc2/build.sh', 'app/third_party/bytevc2/0001-add-bvc2-decoder.patch') }}
 
       - name: Install the missing Android SDK components
         run: |
@@ -277,15 +269,33 @@ jobs:
             node scripts/check_native_alignment.cjs "$so"
           done
 
+      # 只缓存两个最终产物 libbvc2transcode.so（约 13.9 MiB），不再缓存百兆级
+      # 中间编译树 app/build/bytevc2。key 绑定 NDK 版本、构建脚本与补丁，命中时
+      # 直接跳过 build.sh（省去每次 ~32s 的重复 configure/make）。
+      - name: Cache the bundled bytevc2 transcoder binaries
+        id: bytevc2-cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            app/android/app/src/main/jniLibs/arm64-v8a/libbvc2transcode.so
+            app/android/app/src/main/jniLibs/armeabi-v7a/libbvc2transcode.so
+          key: bytevc2-so-${{ runner.os }}-ndk-${{ env.NDK_VERSION }}-${{ hashFiles('app/third_party/bytevc2/build.sh', 'app/third_party/bytevc2/0001-add-bvc2-decoder.patch') }}
+
       - name: Build the bundled bytevc2 transcoder (ARM64 + ARMv7)
+        env:
+          BYTEVC2_CACHE_HIT: ${{ steps.bytevc2-cache.outputs.cache-hit }}
         run: |
           # 上游部分短剧只给 bytevc2(字节私有 H.266 外壳)码流,系统解码器
           # 一律放不出来(issue #466)。这里随包打一个带 BVC2 解码补丁的
           # ffmpeg,以 lib*.so 命名放进 jniLibs,运行期由应用自己 exec 成明文
           # H.264。jniLibs 是 gitignored 的:漏了这一步,打出来的包就没有
           # 转码器,客户端会静默退回"该集暂不支持播放",而不是构建失败。
-          bash third_party/bytevc2/build.sh android arm64
-          bash third_party/bytevc2/build.sh android armv7
+          if [ "$BYTEVC2_CACHE_HIT" != "true" ]; then
+            bash third_party/bytevc2/build.sh android arm64
+            bash third_party/bytevc2/build.sh android armv7
+          else
+            echo 'Restored prebuilt bytevc2 transcoder binaries from cache; skipping build.sh.'
+          fi
           for abi in arm64-v8a armeabi-v7a; do
             so="android/app/src/main/jniLibs/$abi/libbvc2transcode.so"
             test -s "$so"
@@ -558,10 +568,15 @@ jobs:
   # Flutter SDK and resolved package config -- so it runs here in
   # parallel and drops ~5.5 minutes off the wall clock of the apk job.
   #
-  # It is NOT a reduced suite: `flutter test` with no arguments is the same
-  # full run (2000+ tests) the apk job used to execute, and scripts/test_quick.sh
-  # documents that full run as the pre-handoff gate.
+  # It is NOT a reduced suite: the four round-robin shards dynamically partition
+  # every test/**/*_test.dart file (guarded for exact union equality, no skips
+  # or duplicates), covering the same full run as `scripts/test_quick.sh --all`.
   dart-gate:
+    name: dart-gate (shard ${{ matrix.shard }}/4)
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     defaults:
@@ -585,7 +600,10 @@ jobs:
         with:
           channel: stable
           flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
+          # 停用整包 Flutter SDK 缓存（单份 1.6 GB），只保留 pub 缓存，
+          # 避免挤爆仓库 10 GiB Actions Cache 配额导致 Gradle / NDK 被驱逐。
+          cache: false
+          pub-cache: true
 
       - name: Resolve Dart package dependencies
         run: flutter pub get --enforce-lockfile
@@ -596,20 +614,86 @@ jobs:
           sudo apt-get install -y --no-install-recommends libsecret-1-0
 
       - name: Analyze
+        if: matrix.shard == 0
         run: flutter analyze --no-pub
 
       # Size is review context, not a quality gate. Even a reporting error
       # must not block the build; analysis and functional checks stay enforced.
       - name: Report source sizes (informational)
+        if: matrix.shard == 0
         continue-on-error: true
         run: bash scripts/check_line_budget.sh
+
+      # 动态按轮询将 test/ 下全部 *_test.dart 分入 4 片，并断言 4 片并集与
+      # 全量文件完全一致（无重复、无遗漏），确保新增测试文件不会悄悄漏跑。
+      - name: Select and verify test shard
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+          SHARD_TOTAL: '4'
+        run: |
+          python3 - <<'PY'
+          import os
+          import pathlib
+
+          shard_index = int(os.environ['SHARD_INDEX'])
+          shard_total = int(os.environ['SHARD_TOTAL'])
+          if not (0 <= shard_index < shard_total):
+              raise SystemExit(f'Invalid shard {shard_index}/{shard_total}')
+
+          all_files = sorted(
+              p.as_posix()
+              for p in pathlib.Path('test').rglob('*_test.dart')
+              if p.is_file()
+          )
+          if not all_files:
+              raise SystemExit('No *_test.dart files discovered under test/')
+
+          buckets = [
+              [f for idx, f in enumerate(all_files) if idx % shard_total == s]
+              for s in range(shard_total)
+          ]
+          flattened = [f for bucket in buckets for f in bucket]
+          if len(flattened) != len(set(flattened)):
+              raise SystemExit('Duplicate test files detected across shards')
+          if set(flattened) != set(all_files) or len(flattened) != len(all_files):
+              missing = sorted(set(all_files) - set(flattened))
+              extra = sorted(set(flattened) - set(all_files))
+              raise SystemExit(f'Shard union mismatch: missing={missing} extra={extra}')
+          if len(all_files) >= shard_total and any(len(b) == 0 for b in buckets):
+              raise SystemExit(f'Empty shard bucket detected: {[len(b) for b in buckets]}')
+
+          mine = buckets[shard_index]
+          counts = [len(b) for b in buckets]
+          print(
+              f'Shard union guard OK: total={len(all_files)} files, '
+              f'per-shard={counts}, shard {shard_index}/{shard_total}={len(mine)} files'
+          )
+          ffi_in_shard = [
+              f for f in mine
+              if any(tok in f for tok in (
+                  'rust_host_integration_test.dart',
+                  'backend_service_test.dart',
+                  'backend_session_capability_test.dart',
+                  'linux_key_store_layout_test.dart',
+              ))
+          ]
+          print(f'Key FFI tests assigned to shard {shard_index}/{shard_total}: {ffi_in_shard}')
+
+          out_path = pathlib.Path(os.environ['RUNNER_TEMP']) / f'dart-test-shard-{shard_index}.nul'
+          out_path.write_bytes(b'\0'.join(f.encode('utf-8') for f in mine) + b'\0')
+          PY
 
       # --reporter compact prints progress ticks instead of one line per
       # passing test: passing tests whose names contain "failed"/"error"
       # (error-handling coverage) no longer look like failures in the log,
       # while failing tests still print their full exception and stack trace.
-      # --concurrency defaults to half the cores; it was pinned to 2 when this
-      # ran alongside native compilation in one runner. Here the suite owns
-      # the whole 4-vCPU machine, so 4 keeps every core busy.
+      # --concurrency defaults to half the cores; each shard owns its own
+      # 4-vCPU runner, so 4 keeps every core busy.
       - name: Test
-        run: flutter test --no-pub --concurrency=4 --reporter compact
+        env:
+          SHARD_INDEX: ${{ matrix.shard }}
+        run: |
+          mapfile -d '' -t shard_files < "$RUNNER_TEMP/dart-test-shard-${SHARD_INDEX}.nul"
+          printf 'Running shard %s/4 (%d test files)...\n' "$SHARD_INDEX" "${#shard_files[@]}"
+          test "${#shard_files[@]}" -gt 0
+          flutter test --no-pub --concurrency=4 --reporter compact "${shard_files[@]}"

@@ -206,7 +206,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('打开设置'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const ValueKey('settings-entry-外观')));
+    await tester.tap(find.byKey(const ValueKey('settings-entry-外观设置')));
     await tester.pumpAndSettle();
     expect(find.text('深色'), findsOneWidget);
     await tester.tap(find.text('深色'));

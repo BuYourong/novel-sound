@@ -87,22 +87,6 @@ extension _ReaderPageIdeas on _ReaderPageState {
     return (1 - (rect.bottom + 8) / viewport).clamp(0.45, 0.94);
   }
 
-  /// Text of the paragraph the 段评 panel is quoting.
-  ///
-  /// The official panel prints `ParagraphComment.para_src_content` — the
-  /// upstream echoes the paragraph back with every comment so the panel never
-  /// re-reads the chapter. The reader already holds exactly that text as a
-  /// [ChapterParagraph] block, so it is looked up here instead of being shipped
-  /// twice over the wire.
-  String? _paragraphQuoteText(int paraIndex) {
-    for (final block in _chapterContent.blocks) {
-      if (block is ChapterParagraph && block.paraIndex == paraIndex) {
-        return block.text;
-      }
-    }
-    return null;
-  }
-
   /// Whether [paraIndex] carries any ideas at all.
   ///
   /// Deliberately looser than [ParagraphIdeas.showsBubble]: the long-press
@@ -177,7 +161,6 @@ extension _ReaderPageIdeas on _ReaderPageState {
               preset: _effectivePreset,
               // Each bubble opens only that paragraph's comments.
               initialParaIndex: focusParaIndex,
-              quoteOf: _paragraphQuoteText,
               loadComments: (paragraph, cursor) async {
                 final resolver = widget.commentResolver;
                 if (resolver != null) {
