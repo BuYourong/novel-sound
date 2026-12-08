@@ -61,6 +61,20 @@ class ReaderStyleStore extends ChangeNotifier {
   String readStyleSelect = '';
   Future<void>? _loading;
   Future<void> _pending = Future.value();
+
+  /// Finish writes before a widget test discards its fake async zone. Rebase
+  /// the idle queue in the caller's zone so later tests can keep using this
+  /// process-wide store without listening to a Future in an abandoned zone.
+  @visibleForTesting
+  Future<void> drainWritesForTesting() async {
+    Future<void> pending;
+    do {
+      pending = _pending;
+      await pending;
+    } while (!identical(pending, _pending));
+    _pending = Future.value();
+  }
+
   File? _file;
   List<ReaderStylePreset> get presets => List.unmodifiable(_presets);
   ReaderConfigValues book(String id) =>

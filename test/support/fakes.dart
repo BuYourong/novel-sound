@@ -14,6 +14,7 @@ import 'package:fqapp/pages/reader_page.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/drama_download_store.dart';
 import 'package:fqapp/services/library_store.dart';
+import 'package:fqapp/services/imported_book_store.dart';
 import 'package:fqapp/services/native_player.dart';
 import 'package:fqapp/services/ai_reading/ai_settings.dart';
 import 'package:fqapp/services/reader_ai_features.dart';
@@ -25,6 +26,7 @@ import 'package:fqapp/services/reader_style_store.dart';
 
 Directory? _readerPortDirectory;
 final _readerPortBoxes = <Box<dynamic>>[];
+bool _readerPortCleanupRegistered = false;
 
 /// The port loads real assets and configuration files before laying out text.
 /// Keep that I/O outside the widget fake clock and its files outside user data.
@@ -46,53 +48,105 @@ Future<void> pumpReaderWidget(WidgetTester tester, Widget widget) async {
 }
 
 Future<void> prepareReaderPortTestConfiguration(WidgetTester tester) async {
+  if (!_readerPortCleanupRegistered) {
+    _readerPortCleanupRegistered = true;
+    addTearDown(() async {
+      try {
+        // ReaderPage.dispose can queue a final save after the last assertion.
+        // Drain it before binding.postTest discards this test's fake zone.
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpReaderAndSettle(tester);
+      } finally {
+        _readerPortCleanupRegistered = false;
+      }
+    });
+  }
+  await _completeReaderIo(tester, _prepareReaderPortTestConfiguration);
+}
+
+Future<void> _completeReaderIo(
+  WidgetTester tester,
+  Future<void> Function() operation,
+) async {
   await tester.runAsync(() async {
-    _readerPortDirectory ??= await Directory.systemTemp.createTemp(
-      'fqapp-reader-port-test-',
-    );
-    final messenger =
-        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('plugins.flutter.io/path_provider'),
-      (call) async => switch (call.method) {
-        'getApplicationSupportDirectory' ||
-        'getApplicationDocumentsDirectory' ||
-        'getTemporaryDirectory' => _readerPortDirectory!.path,
-        _ => null,
+    // A previous reader can have queued style writes in the fake zone. Keep
+    // that zone moving while configuration performs real file I/O, otherwise
+    // saveForBook waits forever on the previous write's continuation.
+    var complete = false;
+    Object? error;
+    StackTrace? stack;
+    final setup = operation().then<void>(
+      (_) {
+        complete = true;
+      },
+      onError: (Object value, StackTrace trace) {
+        error = value;
+        stack = trace;
+        complete = true;
       },
     );
-    if ((await getApplicationSupportDirectory()).path !=
-        _readerPortDirectory!.path) {
-      throw StateError(
-        'Reader test path provider did not use its temporary root',
+    final loading = Stopwatch()..start();
+    while (!complete) {
+      if (loading.elapsed > const Duration(seconds: 10)) {
+        throw StateError('Reader test configuration did not finish loading');
+      }
+      await tester.pump();
+      await Future<void>.delayed(Duration.zero);
+    }
+    await setup;
+    if (error != null) Error.throwWithStackTrace(error!, stack!);
+  });
+}
+
+Future<void> _prepareReaderPortTestConfiguration() async {
+  _readerPortDirectory ??= await Directory.systemTemp.createTemp(
+    'fqapp-reader-port-test-',
+  );
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(
+    const MethodChannel('plugins.flutter.io/path_provider'),
+    (call) async => switch (call.method) {
+      'getApplicationSupportDirectory' ||
+      'getApplicationDocumentsDirectory' ||
+      'getTemporaryDirectory' => _readerPortDirectory!.path,
+      _ => null,
+    },
+  );
+  if ((await getApplicationSupportDirectory()).path !=
+      _readerPortDirectory!.path) {
+    throw StateError(
+      'Reader test path provider did not use its temporary root',
+    );
+  }
+  // ImportedBookStore also retains its initialization Future across readers.
+  // Create its temporary root in the real zone before a widget can load it.
+  await ImportedBookStore.instance.books();
+  messenger.setMockMethodCallHandler(
+    const MethodChannel('fqapp/reader-characters'),
+    (call) async => call.method == 'loadMarks' ? <String, dynamic>{} : null,
+  );
+  for (final name in [
+    'bookCharacterProfiles',
+    'bookCharacters',
+    AiSettingsStore.boxName,
+  ]) {
+    if (!Hive.isBoxOpen(name)) {
+      _readerPortBoxes.add(
+        await Hive.openBox<dynamic>(name, bytes: Uint8List(0)),
       );
     }
-    messenger.setMockMethodCallHandler(
-      const MethodChannel('fqapp/reader-characters'),
-      (call) async => call.method == 'loadMarks' ? <String, dynamic>{} : null,
-    );
-    for (final name in [
-      'bookCharacterProfiles',
-      'bookCharacters',
-      AiSettingsStore.boxName,
-    ]) {
-      if (!Hive.isBoxOpen(name)) {
-        _readerPortBoxes.add(
-          await Hive.openBox<dynamic>(name, bytes: Uint8List(0)),
-        );
-      }
-    }
-    await ReaderContentConfig.load();
-    final styles = ReaderStyleStore.instance;
-    await styles.load();
-    await styles.saveForBook(
-      'reader-test-default-style',
-      await ReaderPreferences.load(),
-    );
-    await ReaderHighlightRuleStore.instance.load();
-    await ReaderCharacterStore.instance.load();
-    await ReaderAiFeaturesStore.instance.load();
-  });
+  }
+  await ReaderContentConfig.load();
+  final styles = ReaderStyleStore.instance;
+  await styles.load();
+  await styles.saveForBook(
+    'reader-test-default-style',
+    await ReaderPreferences.load(),
+  );
+  await ReaderHighlightRuleStore.instance.load();
+  await ReaderCharacterStore.instance.load();
+  await ReaderAiFeaturesStore.instance.load();
 }
 
 Future<int> pumpReaderAndSettle(
@@ -111,6 +165,13 @@ Future<int> pumpReaderAndSettle(
     await tester.pump(duration, phase);
     count++;
   } while (tester.binding.hasScheduledFrame);
+  // Finish persistence before this test's fake zone is discarded. A pending
+  // style write must not leave the singleton waiting on an abandoned zone in
+  // the next test, even when the write does not schedule a frame.
+  await _completeReaderIo(
+    tester,
+    ReaderStyleStore.instance.drainWritesForTesting,
+  );
   return count;
 });
 
