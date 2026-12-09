@@ -206,6 +206,43 @@ class ChapterCacheStore implements ChapterCache {
     _catalogMigrated = false;
   }
 
+  /// Drains pending writes, waits for any in-flight box opens and closes
+  /// them. A background open (e.g. the shelf's unawaited cache scan) that
+  /// finishes after `Hive.close()` would otherwise keep the `.lock` file
+  /// handle until the process exits, so Windows cannot delete the temp dir.
+  @visibleForTesting
+  Future<void> closeForTesting() async {
+    const limit = Duration(seconds: 10);
+    Future<void> pending;
+    do {
+      await Future.wait(
+        _wordCountFlushes.values.toList(),
+      ).timeout(limit, onTimeout: () => throw StateError('stuck: flushes'));
+      pending = _writes;
+      await pending.timeout(
+        limit,
+        onTimeout: () => throw StateError('stuck: writes'),
+      );
+    } while (!identical(pending, _writes) || _wordCountFlushes.isNotEmpty);
+    for (final (name, opening) in [
+      ('opening', _opening),
+      ('catalog', _catalogOpening),
+    ]) {
+      if (opening == null) continue;
+      try {
+        final box = await opening.timeout(
+          limit,
+          onTimeout: () => throw StateError('stuck: $name'),
+        );
+        if (box.isOpen) await box.close();
+      } catch (_) {}
+    }
+    // Both closers are test-only; this call is the intended test path.
+    // ignore: invalid_use_of_visible_for_testing_member
+    await _offlineImages.closeForTesting();
+    await drainWritesForTesting();
+  }
+
   Future<Box<dynamic>> _box() async {
     // Make sure the catalogue has been migrated before the chapter box is
     // opened. Migration only reads book records from the old box lazily, so it
