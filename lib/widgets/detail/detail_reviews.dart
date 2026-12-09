@@ -12,6 +12,7 @@ import '../home/home_design.dart';
 import '../home/home_shelf.dart';
 import '../settings/settings_widgets.dart';
 import '../wenku/wenku_ui.dart';
+import 'detail_comment_tile.dart';
 import 'detail_states.dart';
 
 export 'detail_comment_tile.dart' show DetailCommentTile, ReviewReplyLoader;
@@ -345,6 +346,8 @@ class _PreviewReview extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (comment.collapsedByServer) return DetailCommentTile(comment: comment);
+
     final palette = HomePalette.of(context);
     final scheme = Theme.of(context).colorScheme;
     final score = comment.score;
