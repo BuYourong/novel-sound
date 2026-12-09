@@ -11,6 +11,7 @@ class ChapterOfflineImages {
 
   static const _name = 'chapter_offline_images_v1';
   static const maxImageBytes = 16 * 1024 * 1024;
+  static const defaultMaxTotalBytes = 512 * 1024 * 1024;
   // Keep sizes for the current open box. Old entries are measured on demand
   // without rewriting their bytes or retaining a second copy in memory.
   static final _byteLengths = Expando<Map<String, int>>();
@@ -87,7 +88,9 @@ class ChapterOfflineImages {
     return totals;
   }
 
-  Future<void> write(
+  /// Stores [bytes] and returns the net byte-size delta against any replaced
+  /// entry for the same normalized key.
+  Future<int> write(
     String bookId,
     String chapterId,
     String url,
@@ -98,8 +101,42 @@ class ChapterOfflineImages {
     }
     final box = (await _box(create: true))!;
     final key = _key(bookId, chapterId, url);
+    final lengths = _byteLengths[box] ??= {};
+    final previous = box.containsKey(key)
+        ? lengths[key] ?? (await box.get(key))?.lengthInBytes ?? 0
+        : 0;
     await box.put(key, bytes);
-    (_byteLengths[box] ??= {})[key] = bytes.lengthInBytes;
+    lengths[key] = bytes.lengthInBytes;
+    return bytes.lengthInBytes - previous;
+  }
+
+  /// Removes one stored offline illustration and returns the removed byte size
+  /// (0 when absent).
+  Future<int> remove(String bookId, String chapterId, String url) async {
+    final box = await _box();
+    if (box == null) return 0;
+    final key = _key(bookId, chapterId, url);
+    if (!box.containsKey(key)) return 0;
+    final lengths = _byteLengths[box];
+    final removed = lengths?[key] ?? (await box.get(key))?.lengthInBytes ?? 0;
+    await box.delete(key);
+    lengths?.remove(key);
+    return removed;
+  }
+
+  /// Sums stored offline illustration bytes for [bookId]. Used only by
+  /// aggregate reconciliation scans, not hot list queries.
+  Future<int> byteCountForBook(String bookId) async {
+    final box = await _box();
+    if (box == null) return 0;
+    final prefix = '${_digest(bookId)}:';
+    final lengths = _byteLengths[box] ??= {};
+    var total = 0;
+    for (final key in box.keys.whereType<String>().toList()) {
+      if (!key.startsWith(prefix)) continue;
+      total += lengths[key] ??= (await box.get(key))?.lengthInBytes ?? 0;
+    }
+    return total;
   }
 
   Future<void> clear({String? bookId}) async {

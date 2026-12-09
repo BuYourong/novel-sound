@@ -144,6 +144,7 @@ class ChapterCacheStore implements ChapterCache {
     HiveInterface? hive,
     this.maxEntries = 500,
     this.maxBytes = 80 * 1024 * 1024,
+    this.maxOfflineImageBytes = ChapterOfflineImages.defaultMaxTotalBytes,
     this.catalogTtl = const Duration(days: 30),
   }) : _hive = hive ?? Hive;
 
@@ -161,6 +162,9 @@ class ChapterCacheStore implements ChapterCache {
   /// The byte budget that goes with [maxEntries]; pinned downloads are outside
   /// it as well.
   final int maxBytes;
+
+  /// Total byte budget across all offline chapter illustrations.
+  final int maxOfflineImageBytes;
 
   @override
   int get chapterCapacity => maxEntries;
@@ -308,6 +312,7 @@ class ChapterCacheStore implements ChapterCache {
 
   ChapterCacheStats _statsOf(Map record) => ChapterCacheStats(
     chapterCount: (record['cachedChapterCount'] as num?)?.toInt() ?? 0,
+    // 只算正文；离线插图字节由 offlineIllustrationBytes 单独提供。
     byteCount: (record['cachedByteCount'] as num?)?.toInt() ?? 0,
   );
 
@@ -395,6 +400,7 @@ class ChapterCacheStore implements ChapterCache {
         'cachedChapterIds',
         'cachedChapterCount',
         'cachedByteCount',
+        'offlineImageByteCount',
         'pinned',
         'lastAccessedAt',
       ]) {
@@ -503,6 +509,8 @@ class ChapterCacheStore implements ChapterCache {
           final raw = box.get(key);
           if (raw is! Map) continue;
           chapters += (raw['cachedChapterCount'] as num?)?.toInt() ?? 0;
+          // 只算正文；离线插图字节由 offlineIllustrationBytes 单独提供，
+          // 缓存页会把两者相加显示，这里再加会重复计算。
           bytes += (raw['cachedByteCount'] as num?)?.toInt() ?? 0;
         }
         return ChapterCacheStats(chapterCount: chapters, byteCount: bytes);
@@ -592,6 +600,9 @@ class ChapterCacheStore implements ChapterCache {
         record['cachedChapterIds'] = [for (final c in bodies) c.itemId];
         record['cachedChapterCount'] = bodies.length;
         record['cachedByteCount'] = sizes[id] ?? 0;
+        record['offlineImageByteCount'] = await _offlineImages.byteCountForBook(
+          id,
+        );
         // Keep catalogue-only records: manga navigation also owns them.
         await catalog.put('book:$id', record);
         if (bodies.isNotEmpty) {
@@ -644,6 +655,34 @@ class ChapterCacheStore implements ChapterCache {
     Iterable<String> urls,
   ) => _offlineImages.containsAll(bookId, chapterId, urls);
 
+  int _totalOfflineImageBytes(Box<dynamic> catalog) {
+    var total = 0;
+    for (final key in catalog.keys) {
+      if (key is! String || !key.startsWith('book:')) continue;
+      final raw = catalog.get(key);
+      if (raw is Map) {
+        total += (raw['offlineImageByteCount'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return total;
+  }
+
+  Future<void> _adjustOfflineImageBytes(
+    Box<dynamic> catalog,
+    String bookId,
+    int delta,
+  ) async {
+    if (delta == 0) return;
+    final key = 'book:$bookId';
+    final raw = catalog.get(key);
+    if (raw is! Map) return;
+    final record = _map(raw);
+    final current = (record['offlineImageByteCount'] as num?)?.toInt() ?? 0;
+    final next = current + delta;
+    record['offlineImageByteCount'] = next < 0 ? 0 : next;
+    await catalog.put(key, record);
+  }
+
   Future<bool> saveOfflineIllustration(
     String bookId,
     String chapterId,
@@ -653,12 +692,34 @@ class ChapterCacheStore implements ChapterCache {
     final chapter = box.get(_key(bookId, chapterId));
     // A clear made during the image transfer must not leave an orphan.
     if (!_isChapter(chapter) || !_isPinned(chapter as Map)) return false;
-    await _offlineImages.write(bookId, chapterId, url, bytes);
+    final catalog = await _catalogBox();
+    final total = _totalOfflineImageBytes(catalog);
+    if (total + bytes.length > maxOfflineImageBytes) {
+      final existing =
+          (await _offlineImages.read(bookId, chapterId, url))?.length ?? 0;
+      if (total + bytes.length - existing > maxOfflineImageBytes) {
+        return false;
+      }
+    }
+    final delta = await _offlineImages.write(bookId, chapterId, url, bytes);
+    await _adjustOfflineImageBytes(catalog, bookId, delta);
     offlineImageChanges.value = (
       bookId: bookId,
       chapterId: chapterId,
       url: url,
     );
+    return true;
+  });
+
+  Future<bool> removeOfflineIllustration(
+    String bookId,
+    String chapterId,
+    String url,
+  ) => _enqueue(() async {
+    final removed = await _offlineImages.remove(bookId, chapterId, url);
+    if (removed <= 0) return false;
+    final catalog = await _catalogBox();
+    await _adjustOfflineImageBytes(catalog, bookId, -removed);
     return true;
   });
 

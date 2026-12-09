@@ -8,6 +8,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/library_page.dart';
+import 'support/fakes.dart';
 import 'package:fqapp/pages/reading_statistics_page.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/shelf_store.dart';
@@ -45,10 +46,12 @@ void main() {
           valueListenable: index,
           builder: (context, value, child) => LazyIndexedStack(
             index: value,
-            children: const [
-              LibraryPage(shellIndex: 0),
-              ReadingStatisticsPage(),
-              SizedBox.expand(child: Text('其他页面')),
+            children: [
+              // In-memory cache: the real singleton would reopen its Hive box
+              // from the unawaited update check after tearDown closes Hive.
+              LibraryPage(shellIndex: 0, cacheStore: MemoryChapterCache()),
+              const ReadingStatisticsPage(),
+              const SizedBox.expand(child: Text('其他页面')),
             ],
           ),
         ),

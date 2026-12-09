@@ -10,6 +10,7 @@ import '../../models/chapter_ideas.dart';
 import '../../models/comment_reply.dart';
 import '../../services/app_log.dart';
 import '../../services/reader_preferences.dart';
+import '../author_liked_badge.dart';
 import '../comment_emoji.dart';
 import '../comment_images.dart';
 import '../home/home_design.dart';
@@ -670,9 +671,10 @@ class _CommentRowState extends State<_CommentRow> {
                     if (comment.authorLiked)
                       Padding(
                         padding: const EdgeInsets.only(left: 5),
-                        child: _AuthorLikedBadge(
+                        child: AuthorLikedBadge(
+                          key: const ValueKey('reader_author_liked_badge'),
                           mutedColor: mutedColor,
-                          height: MediaQuery.textScalerOf(
+                          minHeight: MediaQuery.textScalerOf(
                             context,
                           ).scale(14 * 1.3),
                         ),
@@ -740,15 +742,14 @@ class _CommentRowState extends State<_CommentRow> {
                   ),
                 ],
                 if (bodyVisible) const SizedBox(height: 6),
-                // 日期、爱心、更多三点统一按 20 高的行排布：整行高度由
-                // 爱心图标决定，三点的按钮也压到 20，三个控件因此同高居中，
-                // 下方的「展开 N 条回复」跟着一起上移。
+                // 日期、爱心、更多三点居中对齐：最小行高 20 与爱心图标一致，
+                // 但不写死上限，大字号时整行随文字长高、不裁切。
                 if (bodyVisible)
                   Row(
                     children: [
                       Expanded(
-                        child: SizedBox(
-                          height: 20,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(minHeight: 20),
                           child: Align(
                             alignment: Alignment.centerLeft,
                             child: Wrap(
@@ -796,13 +797,12 @@ class _CommentRowState extends State<_CommentRow> {
                         key: ValueKey('reader_ideas_more_${comment.id}'),
                         onPressed: _openMoreMenu,
                         padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        // 默认的 padded 点按区域会把按钮撑到 40 高，整行随之
-                        // 变高、日期被压下去；收窄成 32x20，和爱心图标同高。
+                        // 不加 compact 密度：它会再把最小尺寸减 8，变成 24 高。
+                        // 不用默认 40 高的 padded 热区，但保留 36x32 的最小
+                        // 点按区域，避免按钮小到难以点中。
                         style: IconButton.styleFrom(
                           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          minimumSize: const Size(32, 20),
-                          maximumSize: const Size(32, 20),
+                          minimumSize: const Size(36, 32),
                         ),
                         icon: Icon(
                           LucideIcons.ellipsis,
@@ -889,7 +889,7 @@ class _ReplyList extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // 间距统一交给这里：回复之间 6，列表自身不带内边距，
+        // 间距统一交给这里：回复之间 10，列表自身不带内边距，
         // 这样上下与日期/正文的空隙可以精确对齐。
         for (var i = 0; i < page.replies.length; i++) ...[
           if (i > 0) const SizedBox(height: 10),
@@ -973,8 +973,8 @@ class _ReplyTile extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 4),
-              RichText(
-                text: TextSpan(
+              Text.rich(
+                TextSpan(
                   style: TextStyle(color: textColor, fontSize: 16, height: 1.5),
                   children: [
                     TextSpan(
@@ -1000,35 +1000,6 @@ class _ReplyTile extends StatelessWidget {
           ),
         ),
       ],
-    );
-  }
-}
-
-/// 「作者赞过」小标：书籍作者给这条评论点过赞（官方同款灰底小胶囊）。
-class _AuthorLikedBadge extends StatelessWidget {
-  const _AuthorLikedBadge({required this.mutedColor, required this.height});
-
-  final Color mutedColor;
-
-  /// 与昵称行高等高，保证胶囊顶底和昵称顶底齐平。
-  final double height;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      key: const ValueKey('reader_author_liked_badge'),
-      height: height,
-      alignment: Alignment.center,
-      padding: const EdgeInsets.symmetric(horizontal: 5),
-      decoration: BoxDecoration(
-        color: mutedColor.withValues(alpha: 0.12),
-        borderRadius: BorderRadius.circular(3),
-      ),
-      child: Text(
-        '作者赞过',
-        textAlign: TextAlign.center,
-        style: TextStyle(color: mutedColor, fontSize: 10.5, height: 1),
-      ),
     );
   }
 }
