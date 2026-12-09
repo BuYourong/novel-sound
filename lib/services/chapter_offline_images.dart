@@ -1,7 +1,7 @@
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hive_ce/hive.dart';
 
 /// The downloaded bytes live outside the evictable poster cache. A lazy box
@@ -52,6 +52,19 @@ class ChapterOfflineImages {
       _opening = null;
       rethrow;
     }
+  }
+
+  /// Waits for an in-flight open and closes the box, so a test tearDown does
+  /// not leave a box (and its `.lock` handle) opened after `Hive.close()`.
+  @visibleForTesting
+  Future<void> closeForTesting() async {
+    final opening = _opening;
+    _opening = null;
+    if (opening == null) return;
+    try {
+      final box = await opening.timeout(const Duration(seconds: 10));
+      if (box.isOpen) await box.close();
+    } catch (_) {}
   }
 
   Future<Uint8List?> read(String bookId, String chapterId, String url) async {
