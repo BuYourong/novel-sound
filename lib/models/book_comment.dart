@@ -131,6 +131,7 @@ class BookComment {
       userAvatar: _string(userMap['user_avatar']),
       isAuthor: userMap['is_author'] == true,
       authorLiked: _authorLikedOf(raw),
+      collapsedByServer: _flag(raw['comment_expand_status']),
     );
   }
 }
@@ -285,7 +286,9 @@ BookComment? _paragraphComment(dynamic comment, dynamic stat) {
     ),
     groupId: _string(comment['group_id'] ?? commonMap['group_id']),
     dateSuffixText: _string(commonMap['date_suffix_text']),
-    collapsedByServer: _flag(commonMap['comment_expand_status']),
+    collapsedByServer: _flag(
+      comment['comment_expand_status'] ?? commonMap['comment_expand_status'],
+    ),
     hiddenByPermission: _flag(
       comment['permission_executed_by'] ?? commonMap['permission_executed_by'],
     ),
