@@ -17,6 +17,8 @@ import 'package:fqapp/services/shelf_view_store.dart';
 import 'package:fqapp/widgets/lazy_indexed_stack.dart';
 import 'package:fqapp/widgets/wenku/archive_shelf.dart';
 
+import 'support/temp_dir.dart';
+
 void main() {
   late Directory directory;
   final store = LibraryStore.instance;
@@ -32,7 +34,7 @@ void main() {
   tearDown(() async {
     debugOnRebuildDirtyWidget = null;
     await Hive.close();
-    await directory.delete(recursive: true);
+    await deleteTempDir(directory);
   });
 
   testWidgets('hidden shelf and statistics catch up on the next tab visit', (

@@ -1780,6 +1780,7 @@ class _TocPalette {
     AppThemeStyle.minimal => 12,
     AppThemeStyle.classic => 20,
     AppThemeStyle.archive => 4,
+    AppThemeStyle.study => 12,
   };
   double get coverRadius => isArchive ? 4 : 8;
   double get rowHighlightRadius => isArchive ? 4 : 10;

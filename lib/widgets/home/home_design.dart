@@ -23,6 +23,7 @@ class HomePalette {
   final AppThemeStyle style;
   bool get isClassic => style != AppThemeStyle.archive;
   bool get isMinimal => style == AppThemeStyle.minimal;
+  bool get isStudy => style == AppThemeStyle.study;
   bool get isArchive => style == AppThemeStyle.archive;
 
   const HomePalette(
@@ -50,6 +51,9 @@ class HomePalette {
     if (isMinimal) {
       return dark ? const Color(0xFF111113) : const Color(0xFFF2F3F5);
     }
+    if (isStudy) {
+      return dark ? const Color(0xFF17191A) : const Color(0xFFF5F1E8);
+    }
     if (style == AppThemeStyle.classic) {
       return dark ? const Color(0xFF151517) : const Color(0xFFF6F6F6);
     }
@@ -60,6 +64,9 @@ class HomePalette {
     if (eink) return Colors.white;
     if (oled && dark) return const Color(0xFF0C0C0E);
     if (isMinimal) return dark ? const Color(0xFF1B1B1E) : Colors.white;
+    if (isStudy) {
+      return dark ? const Color(0xFF222527) : const Color(0xFFFBF8F2);
+    }
     if (style == AppThemeStyle.classic) {
       return dark ? const Color(0xFF242427) : Colors.white;
     }
@@ -70,6 +77,8 @@ class HomePalette {
       ? Colors.black
       : isMinimal
       ? (dark ? const Color(0xFFF4F4F5) : const Color(0xFF111827))
+      : isStudy
+      ? (dark ? const Color(0xFFEEE9E0) : const Color(0xFF2B2A27))
       : style == AppThemeStyle.classic
       ? (dark ? const Color(0xFFF5F1EB) : const Color(0xFF262522))
       : (dark ? const Color(0xFFF2F2F2) : const Color(0xFF1C1C1B));
@@ -77,6 +86,8 @@ class HomePalette {
       ? Colors.black
       : isMinimal
       ? (dark ? const Color(0xFF9A9AA2) : const Color(0xFF6B7280))
+      : isStudy
+      ? (dark ? const Color(0xFFA8A39B) : const Color(0xFF75706A))
       : style == AppThemeStyle.classic
       ? (dark ? const Color(0xFFA7A39E) : const Color(0xFF706C66))
       : (dark ? const Color(0xFFB7B7B7) : const Color(0xFF6E6D68));
@@ -89,6 +100,9 @@ class HomePalette {
     }
     if (isMinimal) {
       return dark ? const Color(0xFF252529) : const Color(0xFFEAECEF);
+    }
+    if (isStudy) {
+      return dark ? const Color(0xFF2A2D2F) : const Color(0xFFEEE8DC);
     }
     if (style == AppThemeStyle.classic) {
       return dark ? const Color(0xFF202023) : const Color(0xFFF1EEE9);
@@ -103,6 +117,9 @@ class HomePalette {
     }
     if (isMinimal) {
       return dark ? const Color(0xFF2C2C31) : const Color(0xFFE5E7EB);
+    }
+    if (isStudy) {
+      return dark ? const Color(0xFF34383A) : const Color(0xFFE4DDD0);
     }
     if (style == AppThemeStyle.classic) {
       return dark ? const Color(0xFF333336) : const Color(0xFFE8E4DE);
