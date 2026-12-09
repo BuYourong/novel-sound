@@ -27,9 +27,7 @@ class _CountingStreamPlayer extends FakeNativePlayer {
   int playWhenReadyListeners = 0;
 
   late final StreamController<Duration> _pos =
-      StreamController<Duration>.broadcast(
-        onListen: () => positionListeners++,
-      );
+      StreamController<Duration>.broadcast(onListen: () => positionListeners++);
   late final StreamController<bool> _pwr = StreamController<bool>.broadcast(
     onListen: () => playWhenReadyListeners++,
   );
@@ -111,9 +109,7 @@ void main() {
           home: VideoPlayerChrome.grouped(
             player: player,
             title: '测试短剧',
-            episodes: [
-              Chapter(itemId: 'ep-1', title: '第1集', volumeName: ''),
-            ],
+            episodes: [Chapter(itemId: 'ep-1', title: '第1集', volumeName: '')],
             currentIndex: 0,
             duration: const Duration(minutes: 2),
             playing: true,
@@ -217,9 +213,7 @@ void main() {
         home: VideoPlayerChrome.grouped(
           player: player,
           title: '剧名',
-          episodes: [
-            Chapter(itemId: 'ep-1', title: '第1集', volumeName: ''),
-          ],
+          episodes: [Chapter(itemId: 'ep-1', title: '第1集', volumeName: '')],
           currentIndex: 0,
           duration: const Duration(minutes: 1),
           playing: false,
@@ -303,9 +297,7 @@ void main() {
             bookId: 'series-variant-1',
             title: '多清晰度测试剧',
             shortSeries: true,
-            eps: [
-              Chapter(itemId: 'ep-1', title: '第1集', volumeName: ''),
-            ],
+            eps: [Chapter(itemId: 'ep-1', title: '第1集', volumeName: '')],
             startIndex: 0,
             historyStore: history,
             seriesLoader: (_) async => SeriesDetail.empty,
