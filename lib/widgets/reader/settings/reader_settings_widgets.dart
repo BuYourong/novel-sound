@@ -129,7 +129,9 @@ class ReaderSettingsSheetFrame extends StatelessWidget {
                             )
                           : SingleChildScrollView(
                               key: scrollKey,
-                              padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                              padding: groupChildren
+                                  ? const EdgeInsets.fromLTRB(16, 4, 16, 16)
+                                  : const EdgeInsets.fromLTRB(0, 4, 0, 16),
                               child: groupChildren
                                   ? ReaderPanelSections(children: children)
                                   : Column(

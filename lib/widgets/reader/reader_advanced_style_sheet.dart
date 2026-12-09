@@ -579,17 +579,30 @@ class _AdvancedStyleSheetState extends State<_AdvancedStyleSheet> {
   }
 
   Future<void> _editRule([ReaderHighlightRule? rule]) async {
+    final preset = _displayPreset;
+    final panelStyle = ReaderPanelStyle.of(context, preset);
+    final panelTheme = panelStyle.theme(Theme.of(context));
     final saved = await showModalBottomSheet<ReaderHighlightRule>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (_) => _RuleEditor(
-        rule:
-            rule ??
-            ReaderHighlightRule({'id': ReaderHighlightRuleStore.newId()}),
-        onPickImage: widget.onPickImage,
-        onPickFont: widget.onPickFont,
+      backgroundColor: panelStyle.background,
+      builder: (_) => ReaderSettingsTheme(
+        preset: preset,
+        child: Theme(
+          data: panelTheme,
+          child: Material(
+            color: panelStyle.background,
+            child: _RuleEditor(
+              rule:
+                  rule ??
+                  ReaderHighlightRule({'id': ReaderHighlightRuleStore.newId()}),
+              onPickImage: widget.onPickImage,
+              onPickFont: widget.onPickFont,
+            ),
+          ),
+        ),
       ),
     );
     if (saved != null) await _saveRule(saved);
