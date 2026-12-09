@@ -400,7 +400,7 @@ class _ReaderAppearanceSheetState
     Widget panel = ReaderSettingsTheme(
       preset: preset,
       child: Theme(
-        data: preset.theme(Theme.of(context)),
+        data: ReaderPanelStyle.of(context, preset).theme(Theme.of(context)),
         child: MediaQuery(
           data: media.copyWith(
             disableAnimations: noMotion,
@@ -416,11 +416,13 @@ class _ReaderAppearanceSheetState
             children: [
               if (widget.deviceAvailable) _classicBrightnessRow(),
               _classicNegativeBrightnessRow(),
+              const ReaderSettingsDivider(),
               _classicFontSizeRow(),
               _classicBackgroundRow(preset),
               if (value.useCustomImage && !_backgroundLocked)
                 _customImageSettings(classic: true),
               if (_backgroundLocked) _classicBackgroundLockNotice(preset),
+              const ReaderSettingsDivider(),
               ReaderTurnSettings(value: value, onChanged: _apply),
               _spacingRow(),
               ReaderSettingsNavRow(label: '详细排版与标题', onTap: _openTypography),
@@ -971,18 +973,21 @@ class _ReaderAppearanceSheetState
     }
 
     return _adjustment(
-      ReaderValueSlider(
-        sliderKey: key,
-        label: label,
-        value: current,
-        min: min,
-        max: max,
-        divisions: divisions,
-        format: format,
-        preset: _displayPreset,
-        onPreview: update,
-        onCommitted: (next) => update(next, finish: true),
-        onInteractionChanged: (active) => _preview(key, active),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: ReaderValueSlider(
+          sliderKey: key,
+          label: label,
+          value: current,
+          min: min,
+          max: max,
+          divisions: divisions,
+          format: format,
+          preset: _displayPreset,
+          onPreview: update,
+          onCommitted: (next) => update(next, finish: true),
+          onInteractionChanged: (active) => _preview(key, active),
+        ),
       ),
       key,
     );
@@ -1164,7 +1169,7 @@ class _ReaderAppearanceSheetState
     Widget panel = ReaderSettingsTheme(
       preset: preset,
       child: Theme(
-        data: preset.theme(Theme.of(context)),
+        data: ReaderPanelStyle.of(context, preset).theme(Theme.of(context)),
         child: MediaQuery(
           data: media.copyWith(
             disableAnimations: noMotion,
@@ -1179,12 +1184,17 @@ class _ReaderAppearanceSheetState
                 physics: _activeAdjustment == null
                     ? null
                     : const NeverScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(24, 4, 24, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  mainAxisSize: MainAxisSize.min,
-                  children: _items(context),
-                ),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: _category == null
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        mainAxisSize: MainAxisSize.min,
+                        children: _items(context),
+                      )
+                    : ReaderPanelSections(
+                        transparent: _activeAdjustment != null,
+                        children: _items(context),
+                      ),
               );
               final contents = Column(
                 mainAxisSize: MainAxisSize.min,
@@ -1262,14 +1272,10 @@ class _ReaderAppearanceSheetState
                 child: contents,
               );
               return DecoratedBox(
-                decoration: BoxDecoration(
-                  color: _activeAdjustment == null
-                      ? preset.sheetColor
-                      : Colors.transparent,
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(24),
-                  ),
-                ),
+                decoration: ReaderPanelStyle.of(
+                  context,
+                  preset,
+                ).decoration(transparent: _activeAdjustment != null),
                 child: ConstrainedBox(
                   constraints: BoxConstraints(
                     maxHeight: media.size.height * .82,

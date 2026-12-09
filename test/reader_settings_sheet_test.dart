@@ -116,19 +116,18 @@ void main() {
   });
 
   group('opening from the reading menu', () {
-    testWidgets('外观 opens the reading settings sheet directly', (tester) async {
+    testWidgets('设置 opens the reading settings sheet directly', (tester) async {
       await _mountReader(tester);
       await _openMenu(tester);
       await tester.tap(find.byKey(const ValueKey('reader-settings')));
       await tester.pumpAndSettle();
 
-      // 坞上的「外观」直接进外观分类网格，亮度在「屏幕」分类里。
-      // 标题文案与坞按钮同为「外观」，所以断言面板自身的结构而非文本。
+      // 工具栏的「设置」直接进阅读设置分类网格，亮度在「屏幕」分类里。
       expect(
         find.byKey(const ValueKey('reader-settings-category-grid')),
         findsOneWidget,
       );
-      expect(find.byTooltip('关闭外观'), findsOneWidget);
+      expect(find.byTooltip('关闭阅读设置'), findsOneWidget);
       await openReaderSettingsCategory(tester, 'page');
       expect(find.byKey(const ValueKey('reader-brightness')), findsOneWidget);
       expect(find.text('排版'), findsNothing);

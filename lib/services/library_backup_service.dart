@@ -223,6 +223,42 @@ class LibraryBackupService {
         : Isolate.run(() => LibraryBackup.decode(bytes));
   }
 
+  Future<({int bookmarks, int underlines})?> previewReadingMarks(
+    LibraryBackup backup,
+  ) async {
+    final marks = backup.readingMarks;
+    return marks == null ? null : _mergeReadingMarks(marks, dryRun: true);
+  }
+
+  Future<({int bookmarks, int underlines})> _mergeReadingMarks(
+    ReaderMarksBackup marks, {
+    required bool dryRun,
+  }) async {
+    // local_ marks are staged for rebinding, never merged into live stores.
+    bool direct(String bookId) => !bookId.startsWith('local_');
+    final bookmarks0 = marks.bookmarks.where((m) => direct(m.bookId)).toList();
+    final paragraphs0 = marks.paragraphs
+        .where((m) => direct(m.bookId))
+        .toList();
+    final selections0 = marks.selections
+        .where((m) => direct(m.bookId))
+        .toList();
+    final bookmarks = bookmarks0.isEmpty
+        ? 0
+        : await ReaderBookmarkStore.instance.mergeBackup(
+            bookmarks0,
+            dryRun: dryRun,
+          );
+    final underlines = paragraphs0.isEmpty && selections0.isEmpty
+        ? 0
+        : await ReaderUnderlineStore.instance.mergeBackup(
+            paragraphs0,
+            selections0,
+            dryRun: dryRun,
+          );
+    return (bookmarks: bookmarks, underlines: underlines);
+  }
+
   Future<({int shelf, int history, int episodes, int groups, int assignments})>
   restore(LibraryBackup backup) async {
     lastReadingMarksRestore = null;

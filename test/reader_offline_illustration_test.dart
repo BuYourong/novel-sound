@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/media_item.dart';
+import 'package:fqapp/pages/detail_page.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/chapter_download.dart';
 import 'package:fqapp/services/chapter_illustration_download.dart';
@@ -12,11 +13,15 @@ import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/legacy_encrypted_hive_migration.dart';
 import 'package:fqapp/services/secure_key_provider.dart';
 
+import 'package:fqapp/widgets/missing_illustration_chapters.dart';
 import 'package:fqapp/widgets/reader/reader_downloaded_illustration.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'support/fakes.dart';
 
 const _url = 'https://images.example.test/a.png?variant=original';
 const _renewed = '$_url&x-expires=1&x-signature=rotated';
@@ -183,6 +188,103 @@ void main() {
       expect(download.value.incompleteImages, 1);
       expect(await store.read(bookId: 'book', chapterId: 'chapter'), isNotNull);
       expect(await store.offlineIllustration('book', 'chapter', _url), isNull);
+    },
+  );
+
+  test(
+    'retry processes only missing images and skips cleared chapters',
+    () async {
+      final chapters = [
+        for (final id in ['complete', 'partial', 'removed'])
+          Chapter(itemId: id, title: id, volumeName: ''),
+      ];
+      final fetchedChapters = <String>[];
+      final requests = <String>[];
+      final png = base64Decode(_png64);
+      final download = ChapterDownload(
+        cache: store,
+        book: CachedBook(id: 'book', title: '测试书', chapters: chapters),
+        loader: (chapter) async {
+          fetchedChapters.add(chapter.itemId);
+          return ChapterContent(
+            blocks: [
+              const ChapterParagraph('测试正文'),
+              ChapterImage(
+                url: 'https://images.example.test/${chapter.itemId}.png',
+              ),
+              if (chapter.itemId == 'partial')
+                const ChapterImage(
+                  url: 'https://images.example.test/missing.png',
+                ),
+            ],
+          ).toCacheText();
+        },
+      );
+      addTearDown(download.dispose);
+      http.Response image(http.Request request, {required bool retrying}) {
+        requests.add(request.url.path);
+        if (request.url.path == '/removed.png' ||
+            (!retrying && request.url.path == '/missing.png')) {
+          return http.Response('unavailable', 404);
+        }
+        return http.Response.bytes(
+          png,
+          200,
+          headers: {'content-type': 'image/png'},
+        );
+      }
+
+      await http.runWithClient(
+        () =>
+            download.start(startIndex: 0, count: 3, includeIllustrations: true),
+        () => MockClient((request) async => image(request, retrying: false)),
+      );
+      expect(download.value.missingIllustrationChapters.map((c) => c.itemId), [
+        'partial',
+        'removed',
+      ]);
+      expect(
+        fetchedChapters,
+        unorderedEquals(['complete', 'partial', 'removed']),
+      );
+      expect(requests, [
+        '/complete.png',
+        '/partial.png',
+        '/missing.png',
+        '/removed.png',
+      ]);
+
+      requests.clear();
+      fetchedChapters.clear();
+      await http.runWithClient(
+        download.retryMissingIllustrations,
+        () => MockClient((request) async => image(request, retrying: true)),
+      );
+      expect(download.value.missingIllustrationChapters.map((c) => c.itemId), [
+        'removed',
+      ]);
+      expect(requests, ['/missing.png', '/removed.png']);
+      expect(fetchedChapters, isEmpty);
+      expect(await store.read(bookId: 'book', chapterId: 'partial'), isNotNull);
+      expect(
+        await store.offlineIllustration(
+          'book',
+          'partial',
+          'https://images.example.test/missing.png',
+        ),
+        png,
+      );
+
+      await store.clear(bookId: 'book');
+      requests.clear();
+      await http.runWithClient(
+        download.retryMissingIllustrations,
+        () => MockClient((request) async => image(request, retrying: true)),
+      );
+      expect(await store.cachedChapterIds('book'), isEmpty);
+      expect(download.value.missingIllustrationChapters, isEmpty);
+      expect(requests, isEmpty);
+      expect(fetchedChapters, isEmpty);
     },
   );
 
@@ -382,6 +484,103 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+
+  testWidgets(
+    'reopened whole-book sheet shows and retries missing illustrations',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 900);
+      addTearDown(tester.view.reset);
+      final png = base64Decode(_png64);
+      final requests = <String>[];
+
+      Future<void> openDetail() => tester.runAsync(
+        () => tester.pumpWidget(
+          MaterialApp(
+            home: DetailPage(
+              item: MediaItem(
+                id: 'book',
+                title: '离线插图测试',
+                cover: '',
+                author: '',
+                badge: '',
+                ep: '',
+                kind: 'book',
+              ),
+              chapterCache: store,
+              readerStore: MemoryReaderStore(),
+              detailLoader: (id, {String tab = '小说'}) async => {},
+              directoryLoader: (id, {String tab = '小说'}) async => [
+                _book.chapters,
+              ],
+              chapterLoader: (_) async => ChapterContent(
+                blocks: const [
+                  ChapterParagraph('正文内容'),
+                  ChapterImage(url: _url),
+                ],
+              ).toCacheText(),
+            ),
+          ),
+        ),
+      );
+
+      Future<void> tapWithImageResponse(Finder button, int status) async {
+        await tester.runAsync(() async {
+          await http.runWithClient(
+            () => tester.tap(button),
+            () => MockClient((request) async {
+              requests.add(request.url.toString());
+              return http.Response.bytes(
+                png,
+                status,
+                headers: {'content-type': 'image/png'},
+              );
+            }),
+          );
+        });
+      }
+
+      final downloadButton = find.byKey(const Key('detail_action_下载'));
+      await openDetail();
+      await tester.pumpAndSettle();
+      await tester.tap(downloadButton);
+      await tester.pumpAndSettle();
+      await tapWithImageResponse(
+        find.byKey(const Key('detail_download_with_illustrations')),
+        404,
+      );
+      await _waitFor(tester, () {
+        final batch = WholeBookDownload.active;
+        return batch != null &&
+            !batch.value.running &&
+            batch.value.missingIllustrationChapters.isNotEmpty;
+      });
+      await tester.pumpWidget(const SizedBox.shrink());
+      await openDetail();
+      await tester.pumpAndSettle();
+      await tester.tap(downloadButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('查看缺图章节（1）'));
+      await tester.pumpAndSettle();
+      final missing = find.byType(MissingIllustrationChapters);
+      expect(
+        find.descendant(of: missing, matching: find.text('正文')),
+        findsOneWidget,
+      );
+      final retry = find.text('补下载缺图');
+      await tester.ensureVisible(retry);
+      await tapWithImageResponse(retry, 200);
+      await _waitFor(tester, () => WholeBookDownload.active == null);
+      final image = await tester.runAsync(
+        () => store.offlineIllustration('book', 'chapter', _url),
+      );
+      expect(image, png);
+      expect(requests, [_url, _url]);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.runAsync(Hive.close);
+    },
+  );
 }
 
 class _HangingSendClient extends http.BaseClient {
@@ -392,9 +591,17 @@ class _HangingSendClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) => _never.future;
 }
 
-Future<void> _expectPainted(WidgetTester tester, Finder image) async {
-  bool ready() =>
-      tester.widgetList<RawImage>(image).any((raw) => raw.image != null);
+Future<void> _expectPainted(WidgetTester tester, Finder image) => _waitFor(
+  tester,
+  () => tester.widgetList<RawImage>(image).any((raw) => raw.image != null),
+  reason: 'Expected a decoded frame in the offline reader',
+);
+
+Future<void> _waitFor(
+  WidgetTester tester,
+  bool Function() ready, {
+  String? reason,
+}) async {
   final watch = Stopwatch()..start();
   while (!ready() && watch.elapsed < const Duration(seconds: 5)) {
     await tester.runAsync(
@@ -402,11 +609,7 @@ Future<void> _expectPainted(WidgetTester tester, Finder image) async {
     );
     await tester.pump();
   }
-  expect(
-    ready(),
-    isTrue,
-    reason: 'Expected a decoded frame in the offline reader',
-  );
+  expect(ready(), isTrue, reason: reason);
 }
 
 class _Disconnected extends HttpOverrides {

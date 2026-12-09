@@ -99,7 +99,8 @@ class LinuxPlatform with WindowListener {
           (method == 'saveBackup' || method == 'openBackup')) {
         return DesktopPlatform.instance.invoke(channel, method, arguments);
       }
-      if (channel == 'fqapp/downloads' && method == 'saveText') {
+      if (channel == 'fqapp/downloads' &&
+          (method == 'saveText' || method == 'saveImage')) {
         return DesktopPlatform.instance.invoke(channel, method, arguments);
       }
       if (channel == 'fqapp/local_books' && method == 'pickBookFile') {

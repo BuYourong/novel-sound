@@ -51,6 +51,7 @@ import '../widgets/home/home_design.dart';
 import '../widgets/home/home_media_card.dart';
 import '../widgets/home/home_shelf.dart';
 import '../widgets/media_card.dart';
+import '../widgets/missing_illustration_chapters.dart';
 import '../widgets/settings/settings_widgets.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'audio_page.dart';
@@ -2221,6 +2222,7 @@ class _DetailPageState extends State<DetailPage> {
     final palette = HomePalette.of(context);
     final progress = _downloadProgress;
     final cached = _cachedBook != null;
+    final active = WholeBookDownload.active;
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: homeSheetColor(palette),
@@ -2230,8 +2232,10 @@ class _DetailPageState extends State<DetailPage> {
         child: Padding(
           key: const Key('detail_download_sheet'),
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
+          child: ListView(
+            shrinkWrap: true,
+            primary: false,
+            padding: EdgeInsets.zero,
             children: [
               DetailSheetOption(
                 key: const Key('detail_download_all'),
@@ -2258,6 +2262,22 @@ class _DetailPageState extends State<DetailPage> {
                   onTap: () {
                     Navigator.pop(sheetContext);
                     _toggleDownload(includeIllustrations: true);
+                  },
+                ),
+              if (active != null &&
+                  active.book.id == _contentId &&
+                  !active.value.running &&
+                  active.value.missingIllustrationChapters.isNotEmpty)
+                MissingIllustrationChapters(
+                  chapters: active.value.missingIllustrationChapters,
+                  onRetry: () {
+                    if (!identical(WholeBookDownload.active, active) ||
+                        active.value.running) {
+                      return;
+                    }
+                    Navigator.pop(sheetContext);
+                    _attachDownload(active);
+                    unawaited(active.retryMissingIllustrations());
                   },
                 ),
               DetailSheetOption(

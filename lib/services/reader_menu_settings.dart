@@ -9,7 +9,7 @@ enum ReaderBottomTool {
   catalog('catalog', '目录'),
   readAloud('read_aloud', '朗读'),
   interfaceSettings('interface', '界面'),
-  more('more', '更多'),
+  more('more', '设置'),
   pageTurning('page_turning', '翻页'),
   content('content', '内容'),
   floating('floating', '悬浮'),
@@ -77,7 +77,8 @@ class ReaderMenuSettings {
     'readFloatingGlobalColorStyle.v1': 'vibrant',
     'readFloatingLiquidGlass.v1': true,
     'readCatalogStyle': 'card',
-    'showBrightnessView': true,
+    'showBrightnessView': false,
+    'readFloatingRailOptIn.v2': false,
     'readMenuShowChapterProgress': true,
     'progressBarBehavior': 'page',
     'readFloatingToolOrder': [
@@ -148,6 +149,12 @@ class ReaderMenuSettings {
 
   ReaderMenuSettings update(Map<String, dynamic> changes) =>
       copyWith(config: effective.update(changes));
+
+  // v1 saved the effective defaults on every settings change, so a persisted
+  // `showBrightnessView: true` cannot establish that the reader enabled it.
+  // Retain its tools/style, but require the side-toolbar switch to opt in once.
+  bool get floatingRailVisible =>
+      flag('readFloatingRailOptIn.v2') && flag('showBrightnessView');
 
   List<ReaderBottomTool> get bottomOrder => _ordered(
     strings('readBottomToolbarOrder'),
