@@ -292,10 +292,147 @@ class _MiniScreen extends StatelessWidget {
           AppThemeStyle.classic => _ClassicMini(scheme: scheme),
           AppThemeStyle.archive => _ArchiveMini(scheme: scheme),
           AppThemeStyle.minimal => _MinimalMini(scheme: scheme),
+          AppThemeStyle.study => _StudyMini(scheme: scheme),
         },
       ),
     ),
   );
+}
+
+/// 书斋缩略图：宣纸画布 + 温润圆角卡 + 黛青竖签与进度。
+class _StudyMini extends StatelessWidget {
+  const _StudyMini({required this.scheme});
+
+  final ColorScheme scheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final ink = scheme.onSurface;
+    final muted = scheme.onSurfaceVariant;
+    final line = scheme.outlineVariant;
+    final accent = scheme.primary;
+    BoxDecoration card() => BoxDecoration(
+      color: scheme.surface,
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: line, width: 0.7),
+    );
+    return Column(
+      children: [
+        Expanded(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Container(width: 3, height: 12, color: accent),
+                    const SizedBox(width: 6),
+                    _Bar(width: 40, height: 5, color: ink),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  decoration: card(),
+                  padding: const EdgeInsets.all(8),
+                  child: Row(
+                    children: [
+                      _Cover(
+                        width: 26,
+                        height: 36,
+                        radius: 3,
+                        color: accent.withValues(alpha: .18),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            _Bar(width: 70, height: 4.5, color: ink),
+                            const SizedBox(height: 5),
+                            _Bar(
+                              width: 46,
+                              height: 3.5,
+                              color: muted.withValues(alpha: .55),
+                            ),
+                            const SizedBox(height: 7),
+                            Container(
+                              height: 2.5,
+                              color: line,
+                              alignment: Alignment.centerLeft,
+                              child: FractionallySizedBox(
+                                widthFactor: .42,
+                                child: Container(color: accent),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    for (var i = 0; i < 3; i++) ...[
+                      if (i > 0) const SizedBox(width: 8),
+                      _Cover(
+                        width: 50,
+                        height: 66,
+                        radius: 6,
+                        color: scheme.surface,
+                        border: line,
+                      ),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Container(
+                  decoration: card(),
+                  padding: const EdgeInsets.all(8),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      _Bar(width: 84, height: 4, color: ink.withValues(alpha: .85)),
+                      const SizedBox(height: 6),
+                      _Bar(width: 60, height: 4, color: muted.withValues(alpha: .5)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+        Container(
+          height: 24,
+          decoration: BoxDecoration(
+            color: scheme.surface,
+            border: Border(top: BorderSide(color: line, width: 0.7)),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 18),
+          child: Row(
+            children: [
+              for (var i = 0; i < 4; i++) ...[
+                if (i > 0) const Spacer(),
+                Container(
+                  width: 8,
+                  height: 8,
+                  decoration: BoxDecoration(
+                    color: i == 0 ? accent : Colors.transparent,
+                    borderRadius: BorderRadius.circular(2.5),
+                    border: Border.all(
+                      color: i == 0 ? accent : muted.withValues(alpha: .6),
+                      width: 1,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 }
 
 class _ClassicMini extends StatelessWidget {
@@ -931,7 +1068,8 @@ class _Footnote extends StatelessWidget {
           Expanded(
             child: Text(
               '经典主题保留老版首页、封面书架与阅读统计；档案主题提供纸面留白与档案编号；'
-              '极简主题采用素净中性灰底、纯白分组卡片与贴底极简底栏。'
+              '极简主题采用素净中性灰底、纯白分组卡片与贴底极简底栏；'
+              '书斋主题以宣纸暖底、黛青点缀与温润圆角营造书房氛围。'
               '阅读配色、明暗、OLED 与墨水屏在「外观」中单独设置。',
               style: TextStyle(
                 fontSize: 11.5,
