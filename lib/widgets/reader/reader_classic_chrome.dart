@@ -474,6 +474,15 @@ class _ReaderClassicControlsState extends State<ReaderClassicControls> {
               widget.onSearch,
             ),
             _action(
+              'reader-classic-auto-entry',
+              widget.autoTurnActive
+                  ? LucideIcons.circle_pause
+                  : LucideIcons.circle_play,
+              '自动',
+              widget.onAutoTurn,
+              selected: widget.autoTurnActive,
+            ),
+            _action(
               'reader-replace-entry',
               LucideIcons.replace,
               '替换',

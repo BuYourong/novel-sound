@@ -36,6 +36,7 @@ import 'package:fqapp/widgets/reader/settings/reader_settings_widgets.dart';
 
 import 'support/app_ui_host.dart';
 import 'support/fakes.dart';
+import 'support/reader_settings_nav.dart';
 
 /// Shared directory and classic reader panels against the live business layer.
 /// Keeps chapter identity, input/scroll state across style changes, and the
@@ -782,7 +783,7 @@ void main() {
       await store.select(AppThemeStyle.archive);
       await tester.pumpAndSettle();
       await _openControls(tester);
-      await tester.tap(find.byKey(const ValueKey('reader-find-entry')));
+      await openReaderOverflowEntry(tester, 'reader-find-entry');
       await tester.pumpAndSettle();
       await store.select(AppThemeStyle.classic);
       await tester.pumpAndSettle();

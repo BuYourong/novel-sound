@@ -14,6 +14,7 @@ import 'package:fqapp/widgets/reader/reader_paged_view.dart';
 import 'package:fqapp/widgets/wenku/wenku_ui.dart';
 
 import 'support/fakes.dart';
+import 'support/reader_settings_nav.dart';
 
 void main() {
   testWidgets(
@@ -133,7 +134,7 @@ void main() {
       expect(layout.sourceTextInRange(sourceStart, sourceEnd), marker);
 
       await _showControls(tester);
-      await tester.tap(find.byKey(const ValueKey('reader-find-entry')));
+      await openReaderOverflowEntry(tester, 'reader-find-entry');
       await pumpReaderAndSettle(tester);
       await tester.enterText(
         find.byKey(const ValueKey('reader-find-field')),
@@ -155,7 +156,7 @@ void main() {
         layout.pages[expectedPage].start,
       );
       await _showControls(tester);
-      await tester.tap(find.byKey(const ValueKey('reader-bookmarks-entry')));
+      await openReaderOverflowEntry(tester, 'reader-bookmarks-entry');
       await pumpReaderAndSettle(tester);
       await tester.tap(find.byKey(const ValueKey('reader-add-bookmark')));
       await pumpReaderAndSettle(tester);
@@ -178,7 +179,7 @@ ReaderPagedView _pager(WidgetTester tester) =>
 
 Future<void> _showControls(WidgetTester tester) async {
   if (find
-      .byKey(const ValueKey('reader-find-entry'))
+      .byKey(const ValueKey('reader-full-search-entry'))
       .hitTestable()
       .evaluate()
       .isEmpty) {
