@@ -101,7 +101,9 @@ extension _ReaderPagePreferences on _ReaderPageState {
     if (!mounted ||
         !_routeCurrent ||
         _controlsVisible ||
-        !_preferences.volumeKeyTurn ||
+        !(_preferences.volumeKeyTurn ||
+            _menuSettings.strings('prevKeyCodes').isNotEmpty ||
+            _menuSettings.strings('nextKeyCodes').isNotEmpty) ||
         !_paged) {
       return;
     }
@@ -116,9 +118,23 @@ extension _ReaderPagePreferences on _ReaderPageState {
     unawaited(
       VolumeKeyService.instance.setEnabled(
         _routeCurrent &&
-            _preferences.volumeKeyTurn &&
+            (_preferences.volumeKeyTurn ||
+                _menuSettings.strings('prevKeyCodes').isNotEmpty ||
+                _menuSettings.strings('nextKeyCodes').isNotEmpty) &&
             !_controlsVisible &&
             _paged,
+        volumeKeys: _preferences.volumeKeyTurn,
+        longPress: _menuSettings.flag('keyPageOnLongPress'),
+        previousKeys: _menuSettings
+            .strings('prevKeyCodes')
+            .map(int.tryParse)
+            .whereType<int>()
+            .toList(),
+        nextKeys: _menuSettings
+            .strings('nextKeyCodes')
+            .map(int.tryParse)
+            .whereType<int>()
+            .toList(),
       ),
     );
   }
@@ -130,7 +146,10 @@ extension _ReaderPagePreferences on _ReaderPageState {
         _appActive &&
             (_routeCurrent || _ideasSheetOpen || _readerPanelOpen) &&
             _chapters.isNotEmpty,
-        showStatusBar: _preferences.showSystemStatusBar,
+        showStatusBar:
+            _preferences.showSystemStatusBar &&
+            !(readerHasConfiguredTips(_preferences.style) &&
+                _preferences.style.integer('headerMode', 2) == 1),
         showNavigationBar: _preferences.showSystemNavigationBar,
       ),
     );
@@ -139,7 +158,9 @@ extension _ReaderPagePreferences on _ReaderPageState {
   Future<void> _loadPreferences() async {
     ReaderPreferences preferences;
     try {
-      preferences = await ReaderPreferences.load();
+      preferences = await _loadReaderConfiguration(
+        await ReaderPreferences.load(),
+      );
     } catch (_) {
       preferences = const ReaderPreferences();
     }
@@ -175,9 +196,10 @@ extension _ReaderPagePreferences on _ReaderPageState {
     });
     _syncDesktopShell();
     if (_controlsVisible) _loadReaderMenuData();
-    _syncSystemBars();
     _syncVolumeKeyEnabled();
     await _loadFont(preferences.fontPath);
+    await _loadTitleFont(preferences.style.text('titleFont'));
+    _changeMenuSettings(_menuSettings);
     if (mounted && _appActive) unawaited(_refreshDevice());
   }
 
@@ -200,7 +222,14 @@ extension _ReaderPagePreferences on _ReaderPageState {
     }
     // 进入阅读器即按偏好应用常亮(否则只有动过设置才生效)。
     unawaited(
-      _device.keepScreenOn(_autoRead.isActive || _preferences.keepScreenOn),
+      _device.keepScreenOn(
+        _autoRead.isActive ||
+            _menuSettings.integer(
+                  'keep_light',
+                  _preferences.keepScreenOn ? -1 : 0,
+                ) !=
+                0,
+      ),
     );
   }
 
@@ -243,13 +272,23 @@ extension _ReaderPagePreferences on _ReaderPageState {
     return image;
   }
 
-  Future<void> _deleteBackgroundImage(String path) =>
-      _device.deleteBackgroundImage(path);
+  Future<void> _deleteBackgroundImage(String path) async {
+    await _savePreferences();
+    await _device.deleteBackgroundImage(path);
+  }
 
   Future<void> _savePreferences({bool applyKeepScreenOn = true}) async {
     if (applyKeepScreenOn) {
+      _syncKeepLight();
       unawaited(
-        _device.keepScreenOn(_autoRead.isActive || _preferences.keepScreenOn),
+        _device.keepScreenOn(
+          _autoRead.isActive ||
+              _menuSettings.integer(
+                    'keep_light',
+                    _preferences.keepScreenOn ? -1 : 0,
+                  ) !=
+                  0,
+        ),
       );
     }
     if (!_preferencesReady || !_preferencesDirty) return;
@@ -257,6 +296,7 @@ extension _ReaderPagePreferences on _ReaderPageState {
     _preferencesDirty = false;
     try {
       await snapshot.save();
+      await ReaderStyleStore.instance.saveForBook(widget.bookId, snapshot);
     } catch (_) {
       _preferencesDirty = true;
       if (mounted) _showMessage('设置保存失败，请重试');
@@ -417,6 +457,36 @@ extension _ReaderPagePreferences on _ReaderPageState {
         unawaited(_next());
       case ReaderTapZoneAction.toc:
         unawaited(_showDirectory());
+      case ReaderTapZoneAction.bookmark:
+        unawaited(_addCurrentBookmark());
+      case ReaderTapZoneAction.editContent:
+        unawaited(_editReaderContent());
+      case ReaderTapZoneAction.toggleReplacement:
+        unawaited(
+          ReaderStyleStore.instance
+              .updateBook(widget.bookId, {
+                'useReplaceRule': !ReaderStyleStore.instance
+                    .book(widget.bookId)
+                    .flag('useReplaceRule', true),
+              })
+              .then((_) => _reloadReaderContentSettings()),
+        );
+      case ReaderTapZoneAction.search:
+        unawaited(_showFullSearch());
+      case ReaderTapZoneAction.syncProgress:
+        unawaited(
+          _persistProgress().then((_) {
+            if (mounted) _showMessage('阅读进度已保存');
+          }),
+        );
+      case ReaderTapZoneAction.toggleNarration:
+        if (!AudioPlaybackScope.togglePlayback(context, widget.bookId)) {
+          unawaited(_openListening());
+        }
+      case ReaderTapZoneAction.previousParagraph:
+        unawaited(_readerNarrationParagraph(-1));
+      case ReaderTapZoneAction.nextParagraph:
+        unawaited(_readerNarrationParagraph(1));
     }
   }
 
@@ -432,6 +502,9 @@ extension _ReaderPagePreferences on _ReaderPageState {
           _chapterLayout?.displayOffsetForSource(source) ?? _textOffset;
     }
     _preferencesDirty = true;
+    final titleFontChanged =
+        preferences.style.text('titleFont') !=
+        _preferences.style.text('titleFont');
     final fontChanged = preferences.fontPath != _preferences.fontPath;
     final intervalChanged =
         preferences.einkRefreshInterval != _preferences.einkRefreshInterval;
@@ -454,9 +527,19 @@ extension _ReaderPagePreferences on _ReaderPageState {
     _syncSystemBars();
     _syncVolumeKeyEnabled();
     unawaited(
-      _device.keepScreenOn(_autoRead.isActive || _preferences.keepScreenOn),
+      _device.keepScreenOn(
+        _autoRead.isActive ||
+            _menuSettings.integer(
+                  'keep_light',
+                  _preferences.keepScreenOn ? -1 : 0,
+                ) !=
+                0,
+      ),
     );
     if (fontChanged) unawaited(_loadFont(preferences.fontPath));
+    if (titleFontChanged) {
+      unawaited(_loadTitleFont(preferences.style.text('titleFont')));
+    }
     if (_controlsVisible) unawaited(_loadVideoMatch());
   }
 
@@ -503,6 +586,23 @@ extension _ReaderPagePreferences on _ReaderPageState {
             ? () => unawaited(_openListening())
             : null,
         initialSection: section,
+        onPresets: () => unawaited(
+          showReaderPresetsSheet(
+            context,
+            bookId: widget.bookId,
+            preferences: _preferences,
+            onChanged: _previewPreferences,
+          ),
+        ),
+        onAdvanced: () => unawaited(
+          showReaderAdvancedStyleSheet(
+            context,
+            preferences: _preferences,
+            onChanged: _previewPreferences,
+            onPickImage: _pickBackgroundImage,
+            onPickFont: _pickFont,
+          ),
+        ),
         onPreviewChanged: _setSettingsPreview,
         onMarks: AppUiScope.isClassic(context)
             ? null

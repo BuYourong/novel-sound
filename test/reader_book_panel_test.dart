@@ -126,7 +126,8 @@ class _PanelFixture {
     addTearDown(underlines.changes.dispose);
     addTearDown(insets.dispose);
     _size(tester, size);
-    await tester.pumpWidget(
+    await pumpReaderWidget(
+      tester,
       MaterialApp(
         theme: AppTheme.createTheme(
           appBrightness,
@@ -221,7 +222,7 @@ class _PanelFixture {
       ),
     );
     await tester.tap(find.text('打开书籍面板'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
   }
 }
 
@@ -236,7 +237,7 @@ Finder _key(String key) => find.byKey(ValueKey(key));
 Future<void> _tap(WidgetTester tester, Finder finder) async {
   await tester.ensureVisible(finder);
   await tester.tap(finder);
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 Future<void> _query(WidgetTester tester, String text) async {
@@ -245,7 +246,7 @@ Future<void> _query(WidgetTester tester, String text) async {
   }
   await tester.enterText(_key('reader-chapter-search'), text);
   await tester.pump(const Duration(milliseconds: 220));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 double _directoryOffset(WidgetTester tester) => tester
@@ -381,7 +382,7 @@ void main() {
       );
       expect(fixture.detailLoads, 1);
       expect(AppUiScope.debugFallbackReads, 0);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     },
   );
 
@@ -410,10 +411,10 @@ void main() {
             expect(target.right, lessThanOrEqualTo(panel.right));
             // The extra touch area below the short visual chip is interactive.
             await tester.tapAt(target.bottomCenter - const Offset(0, 1));
-            await tester.pumpAndSettle();
+            await pumpReaderAndSettle(tester);
             expect(fixture.events, ['search']);
             expect(tester.takeException(), isNull);
-            await tester.pumpWidget(const SizedBox());
+            await pumpReaderWidget(tester, const SizedBox());
           } finally {
             semantics.dispose();
           }
@@ -501,7 +502,7 @@ void main() {
             findsNothing,
           );
           expect(tester.takeException(), isNull);
-          await tester.pumpWidget(const SizedBox());
+          await pumpReaderWidget(tester, const SizedBox());
         },
       );
     }
@@ -518,7 +519,7 @@ void main() {
         await _tap(tester, _key('reader-book-ai'));
       }
       expect(fixture.events, ['ai', 'ai', 'ai']);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     });
   }
 
@@ -536,11 +537,11 @@ void main() {
       await _tap(tester, _key('reader-book-tab-2'));
       expect(find.text('本书还没有书签或划线').hitTestable(), findsOneWidget);
       detail.complete(_detail);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await _tap(tester, _key('reader-book-tab-0'));
       expect(find.text('重新加载后的完整简介').hitTestable(), findsOneWidget);
       expect(fixture.detailLoads, 1);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     },
   );
 
@@ -561,7 +562,7 @@ void main() {
       expect(chip.top - header.bottom, lessThanOrEqualTo(12));
       expect(body.top - chip.bottom, lessThanOrEqualTo(14));
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     },
   );
 
@@ -602,7 +603,7 @@ void main() {
     final body = tester.getRect(find.text('重新加载后的完整简介'));
     expect(body.top - lastChipBottom, closeTo(12, 1));
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
+    await pumpReaderWidget(tester, const SizedBox());
   });
 
   testWidgets('details without tags keeps one compact gap above the abstract', (
@@ -634,7 +635,7 @@ void main() {
     final body = tester.getRect(find.text('重新加载后的完整简介'));
     expect(body.top - header.bottom, closeTo(12, 1));
     expect(tester.takeException(), isNull);
-    await tester.pumpWidget(const SizedBox());
+    await pumpReaderWidget(tester, const SizedBox());
   });
 
   for (final preset in const [ReaderThemePreset.dark, ReaderThemePreset.eink]) {
@@ -653,7 +654,7 @@ void main() {
       expect(chipRect.height, lessThanOrEqualTo(36));
       expect(chipRect.top - header.bottom, lessThanOrEqualTo(12));
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     });
   }
 
@@ -711,7 +712,7 @@ void main() {
           );
         }
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
+        await pumpReaderWidget(tester, const SizedBox());
       },
     );
   }
@@ -733,7 +734,7 @@ void main() {
       final position = tester.widget<ScrollView>(scroll).controller!.position;
       final viewport = tester.getRect(scroll);
       await tester.fling(scroll, const Offset(0, -450), 2600);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(position.pixels, greaterThan(450));
 
       final handle = _key('reader-directory-fast-scroll');
@@ -743,7 +744,7 @@ void main() {
       );
       await tester.pump();
       await gesture.up();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(position.pixels, closeTo(position.maxScrollExtent, 1));
       final lastVolume = _key('volume:chapter-8999');
       expect(lastVolume.hitTestable(), findsOneWidget);
@@ -752,7 +753,7 @@ void main() {
       expect(_key('reader-directory-chapter-chapter-8999'), findsNothing);
       await _tap(tester, lastVolume);
       await tester.drag(scroll, const Offset(0, -180));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final lastChapter = _key(
         'reader-directory-chapter-chapter-8999',
       ).hitTestable();
@@ -810,7 +811,7 @@ void main() {
       await fixture.open(tester);
       await _query(tester, '章');
       await tester.drag(_key('reader-directory-scroll'), const Offset(0, -430));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final directoryOffset = _directoryOffset(tester);
       expect(directoryOffset, greaterThan(100));
       await _tap(tester, _key('reader-book-tab-2'));
@@ -819,7 +820,7 @@ void main() {
         _key('reader-book-notes-scroll'),
         const Offset(0, -400),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final notesOffset = _notesOffset(tester);
       expect(notesOffset, greaterThan(100));
       await _tap(tester, _key('reader-book-tab-0'));
@@ -853,7 +854,7 @@ void main() {
       await _tap(tester, _key('reader-book-tab-2'));
       expect(_key('reader-book-notes-confirm-delete'), findsOneWidget);
       expect(fixture.detailLoads, 1);
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     },
   );
 
@@ -889,7 +890,7 @@ void main() {
       expect(find.text('书籍信息暂时无法加载'), findsNothing);
       await _tap(tester, _key('reader-book-author'));
       expect(fixture.events.last, same(_author));
-      await tester.pumpWidget(const SizedBox());
+      await pumpReaderWidget(tester, const SizedBox());
     },
   );
 
@@ -921,7 +922,7 @@ void main() {
         panelTop + const Offset(190, 8),
         const Offset(0, 700),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(ReaderBookPanel), findsNothing);
     },
   );
@@ -941,7 +942,7 @@ void main() {
         await _tap(tester, find.byTooltip('搜索'));
         // Simulate the same reduced viewport and keyboard inset as the page route.
         fixture.insets.value = size.height < 400 ? 100 : 220;
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(find.text('设置').hitTestable(), findsNothing);
         expect(tester.takeException(), isNull);
         for (var tab = 0; tab < 3; tab++) {
@@ -949,12 +950,12 @@ void main() {
           expect(tester.takeException(), isNull);
         }
         fixture.insets.value = 0;
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(_key('reader-book-ai').hitTestable(), findsOneWidget);
         await _tap(tester, find.byTooltip('全文搜索'));
         expect(fixture.events.last, 'search');
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
+        await pumpReaderWidget(tester, const SizedBox());
       },
     );
   }
@@ -1026,7 +1027,8 @@ void main() {
           Chapter(itemId: 'target', title: '目标章', volumeName: ''),
         ];
         _size(tester, const Size(390, 800));
-        await tester.pumpWidget(
+        await pumpReaderWidget(
+          tester,
           AppUiHost(
             store: style,
             home: ReaderPage(
@@ -1049,7 +1051,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         final reference = tester
             .widget<ReaderPagedView>(find.byType(ReaderPagedView))
             .layout;
@@ -1115,8 +1117,8 @@ void main() {
         expect(landed.selection?.start, start);
         expect(landed.selection?.end, end);
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox());
-        await tester.pumpAndSettle();
+        await pumpReaderWidget(tester, const SizedBox());
+        await pumpReaderAndSettle(tester);
       },
     );
   }
@@ -1127,7 +1129,7 @@ final testerBinding = TestWidgetsFlutterBinding.ensureInitialized();
 Future<void> _openReaderPanel(WidgetTester tester) async {
   if (_key('reader-classic-toolbar').evaluate().isEmpty) {
     await tester.tapAt(tester.getRect(_key('reader-page-surface')).center);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
   }
   await _tap(tester, _key('reader-catalogue-entry'));
   expect(find.byType(ReaderDirectorySheet), findsOneWidget);

@@ -167,6 +167,7 @@ extension _ReaderToc on _ReaderPageState {
     VoidCallback? onUnderlines,
     VoidCallback? onClose,
   }) => ReaderDirectorySheet(
+    menuSettings: _menuSettings,
     chapters: _chapters,
     currentIndex: _index,
     cachedIds: cachedIds,

@@ -37,6 +37,7 @@ import '../widgets/reader/reader_listen_button.dart';
 import 'player_page.dart';
 import '../services/api_client.dart';
 import '../services/app_theme.dart';
+import '../services/app_links.dart';
 import '../services/chapter_cache_store.dart';
 import '../services/chapter_request_tracker.dart';
 import '../services/ai_reading/ai_controller.dart';
@@ -68,6 +69,27 @@ import '../services/reader_chapter_order.dart';
 import '../services/audio_preferences.dart';
 import '../services/drama_feature_preferences.dart';
 import '../services/reader_preferences.dart';
+import '../services/reader_menu_settings.dart';
+import '../services/reader_style_store.dart';
+import '../services/reader_highlight_rules.dart';
+import '../services/reader_content_config.dart';
+import '../services/reader_characters.dart';
+import '../services/reader_ai_features.dart';
+import '../services/reader_config_values.dart';
+import '../services/reader_epub_document.dart';
+import '../services/reader_epub_projection.dart';
+import '../widgets/reader/reader_epub_surface.dart';
+import '../widgets/reader/reader_character_sheet.dart';
+import '../widgets/reader/reader_ai_features_sheet.dart';
+import '../models/text_replacement_rule.dart';
+import '../widgets/reader/reader_presets_sheet.dart';
+import '../widgets/reader/reader_advanced_style_sheet.dart';
+import '../widgets/reader/reader_configurable_tips.dart';
+import '../widgets/reader/reader_more_config_sheet.dart';
+import '../widgets/reader/reader_menu_settings_sheet.dart';
+import '../widgets/reader/reader_floating_rail.dart';
+import '../widgets/reader/reader_content_settings_sheet.dart';
+import '../widgets/reader/settings/reader_turn_settings.dart';
 import '../services/reader_auto_read.dart';
 import '../services/reader_tap_zones.dart';
 import '../services/reader_underline_store.dart';
@@ -96,6 +118,7 @@ import '../widgets/reader/reader_controls.dart';
 import '../widgets/reader/reader_cutout_insets.dart';
 import '../widgets/reader/reader_directory_sheet.dart';
 import '../widgets/reader/reader_illustration.dart';
+import '../widgets/reader/reader_rule_rendering.dart';
 import '../widgets/reader/reader_ideas_panel.dart';
 import '../widgets/reader/reader_ideas_sheet.dart';
 import '../widgets/reader/reader_paged_view.dart';
@@ -126,6 +149,8 @@ part 'reader/reader_page_selection_overlay.dart';
 part 'reader/reader_page_chapter_loading.dart';
 part 'reader/reader_page_ideas.dart';
 part 'reader/reader_page_preferences.dart';
+part 'reader/reader_page_configuration.dart';
+part 'reader/reader_page_epub.dart';
 part 'reader/reader_page_navigation.dart';
 part 'reader/reader_page_book_panel.dart';
 part 'reader/reader_page_full_search.dart';
@@ -240,6 +265,9 @@ class _ReaderPageState extends State<ReaderPage>
   ReaderPreferences get debugPreferences => _preferences;
 
   @visibleForTesting
+  bool get debugPreferencesReady => _preferencesReady;
+
+  @visibleForTesting
   ReaderPreferences get debugDisplayPreferences => _displayPreferences;
 
   @visibleForTesting
@@ -247,6 +275,10 @@ class _ReaderPageState extends State<ReaderPage>
 
   bool _autoReadDisposed = false;
   late final VoidCallback _autoReadChangedListener = _onAutoReadChanged;
+  late final VoidCallback _ruleConfigurationChangedListener =
+      _onRuleConfigurationChanged;
+  late final VoidCallback _readerAiFeaturesChangedListener =
+      _onReaderAiFeaturesChanged;
 
   late final ReaderAutoReadEngine _autoRead = ReaderAutoReadEngine(
     vsync: this,
@@ -534,6 +566,17 @@ class _ReaderPageState extends State<ReaderPage>
 
   @override
   void dispose() {
+    _keepLightTimer?.cancel();
+    ReaderHighlightRuleStore.instance.removeListener(
+      _ruleConfigurationChangedListener,
+    );
+    ReaderCharacterStore.instance.removeListener(
+      _ruleConfigurationChangedListener,
+    );
+    ReaderAiFeaturesStore.instance.removeListener(
+      _readerAiFeaturesChangedListener,
+    );
+    ReaderCharacterStore.instance.setActiveWork(null);
     _unsubscribeChapterOrder?.call();
     _autoReadDisposed = true;
     _autoRead.removeListener(_autoReadChangedListener);
