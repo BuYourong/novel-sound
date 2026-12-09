@@ -19,6 +19,7 @@ class ChapterDownloadState {
     this.completed = 0,
     this.total = 0,
     this.incompleteImages = 0,
+    this.missingIllustrationChapters = const [],
     this.message,
   });
 
@@ -28,6 +29,9 @@ class ChapterDownloadState {
 
   /// Saved without fresh illustrations: one online view still refreshes them.
   final int incompleteImages;
+
+  /// Chapters whose explicitly downloaded illustrations are still incomplete.
+  final List<Chapter> missingIllustrationChapters;
 
   /// Final report, or the stop notice. Null before the first batch and while
   /// one is still running.
@@ -83,24 +87,62 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
     required int count,
     bool pin = false,
     bool includeIllustrations = false,
-  }) async {
-    if (_disposed || value.running) return;
-    final job = ++_job;
+  }) {
     final ordered = readingOrder ?? book.chapters;
     final chapters = ordered
         .skip(startIndex.clamp(0, ordered.length))
         .take(count <= 0 ? 0 : count)
         .toList(growable: false);
+    return _downloadChapters(
+      chapters,
+      pin: pin,
+      includeIllustrations: includeIllustrations,
+    );
+  }
+
+  Future<void> retryMissingIllustrations() => _downloadChapters(
+    value.missingIllustrationChapters,
+    pin: true,
+    includeIllustrations: true,
+    retryMissing: true,
+  );
+
+  Future<void> _downloadChapters(
+    List<Chapter> chapters, {
+    required bool pin,
+    required bool includeIllustrations,
+    bool retryMissing = false,
+  }) async {
+    if (_disposed || value.running || (retryMissing && chapters.isEmpty)) {
+      return;
+    }
+    final job = ++_job;
     var completed = 0;
-    var incompleteImages = 0;
+    var unrefreshedImages = 0;
     final offline = includeIllustrations && cache is ChapterCacheStore
         ? cache as ChapterCacheStore
         : null;
+    final missing = <String, Chapter>{
+      if (retryMissing)
+        for (final chapter in chapters) chapter.itemId: chapter,
+    };
+    int incompleteImages() =>
+        offline == null ? unrefreshedImages : missing.length;
+    ChapterDownloadState snapshot({bool running = false, String? message}) =>
+        ChapterDownloadState(
+          running: running,
+          completed: completed,
+          total: chapters.length,
+          incompleteImages: incompleteImages(),
+          missingIllustrationChapters: List.unmodifiable(missing.values),
+          message: message,
+        );
+
     http.Client? imageClient;
-    value = ChapterDownloadState(running: true, total: chapters.length);
+    value = snapshot(running: true);
     try {
       if (offline != null) _imageClient = imageClient = http.Client();
-      await cache.saveBook(book);
+      if (!retryMissing) await cache.saveBook(book);
       if (!_alive(job)) return;
 
       final prefetched = <Future<_ChapterPrefetch>>[];
@@ -108,7 +150,14 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
       void fillWindow() {
         while (nextPrefetch < chapters.length &&
             prefetched.length < _maxPrefetchedChapters) {
-          prefetched.add(_prefetch(job, chapters[nextPrefetch++], offline));
+          prefetched.add(
+            _prefetch(
+              job,
+              chapters[nextPrefetch++],
+              offline,
+              cachedOnly: retryMissing,
+            ),
+          );
         }
       }
 
@@ -127,6 +176,14 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         );
         if (!_alive(job)) return;
         var previous = _readCachedChapter(cached, chapter.title);
+        // A user may have cleared this chapter after the original download.
+        if (retryMissing && previous == null) {
+          missing.remove(chapter.itemId);
+          completed++;
+          value = snapshot(running: true);
+          if (_alive(job)) fillWindow();
+          continue;
+        }
         final error = ahead.error;
         if (error != null && (offline == null || previous == null)) throw error;
         final refresh =
@@ -161,9 +218,11 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         final cachedText = content.toCacheText();
         // Publish before queuing the disk write so older reader requests can
         // no longer queue a stale write behind it.
-        onContentAvailable?.call(chapter, cachedText);
+        if (shouldWrite || !retryMissing) {
+          onContentAvailable?.call(chapter, cachedText);
+        }
         if (!_alive(job)) return;
-        if (shouldWrite || pin || offline != null) {
+        if (shouldWrite || (!retryMissing && (pin || offline != null))) {
           await cache.write(
             bookId: book.id,
             chapterId: chapter.itemId,
@@ -173,6 +232,12 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
           );
         }
         if (!_alive(job)) return;
+        if (offline != null &&
+            (content.hasImages || !content.illustrationsChecked)) {
+          missing[chapter.itemId] = chapter;
+          value = snapshot(running: true);
+          if (!_alive(job)) return;
+        }
         final imagesReady = offline == null
             ? !content.needsImageRefresh()
             : await _downloadIllustrations(
@@ -184,37 +249,38 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
               );
         if (!_alive(job)) return;
         completed++;
-        if (!imagesReady) incompleteImages++;
-        value = ChapterDownloadState(
-          running: true,
-          completed: completed,
-          total: chapters.length,
-          incompleteImages: incompleteImages,
-        );
+        if (offline == null) {
+          if (!imagesReady) unrefreshedImages++;
+        } else if (imagesReady) {
+          missing.remove(chapter.itemId);
+        } else {
+          missing[chapter.itemId] = chapter;
+        }
+        value = snapshot(running: true);
         if (_alive(job)) fillWindow();
       }
       if (!_alive(job)) return;
-      value = ChapterDownloadState(
-        completed: completed,
-        total: chapters.length,
-        incompleteImages: incompleteImages,
-        message: offline != null
-            ? (incompleteImages == 0
+      final remaining = incompleteImages();
+      value = snapshot(
+        message: retryMissing
+            ? (remaining == 0 ? '缺图补下载完成' : '补下载结束，还有 $remaining 章缺图')
+            : offline != null
+            ? (remaining == 0
                   ? '正文和插图已下载，可离线阅读'
-                  : '已保存 $completed 章正文，其中 $incompleteImages 章的插图未下载完，可联网重试')
-            : (incompleteImages == 0
+                  : '已保存 $completed 章正文，其中 $remaining 章的插图未下载完，可联网重试')
+            : (remaining == 0
                   ? '缓存完成，可从书架的离线缓存入口继续阅读'
-                  : '已保存 $completed/${chapters.length} 章，其中 $incompleteImages 章插图未更新，联网后可重试'),
+                  : '已保存 $completed/${chapters.length} 章，其中 $remaining 章插图未更新，联网后可重试'),
       );
     } catch (_) {
       if (!_alive(job)) return;
       // Fence already-started prefetches before reporting the ordered failure.
       // Their futures capture errors, so results no longer consumed are inert.
       ++_job;
-      value = ChapterDownloadState(
-        completed: completed,
-        total: chapters.length,
-        message: '缓存未完成，已保存 $completed/${chapters.length} 章。检查网络后可重试',
+      value = snapshot(
+        message: retryMissing
+            ? '补下载未完成，检查网络后可重试'
+            : '缓存未完成，已保存 $completed/${chapters.length} 章。检查网络后可重试',
       );
     } finally {
       imageClient?.close();
@@ -232,6 +298,7 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
       completed: state.completed,
       total: state.total,
       incompleteImages: state.incompleteImages,
+      missingIllustrationChapters: state.missingIllustrationChapters,
       message: '已停止缓存，已保存的章节会保留',
     );
   }
@@ -248,8 +315,9 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
   Future<_ChapterPrefetch> _prefetch(
     int job,
     Chapter chapter,
-    ChapterCacheStore? offline,
-  ) async {
+    ChapterCacheStore? offline, {
+    required bool cachedOnly,
+  }) async {
     try {
       if (!_alive(job)) return (content: null, error: null);
       final cached = await cache.read(
@@ -258,7 +326,8 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
       );
       if (!_alive(job)) return (content: null, error: null);
       final content = _readCachedChapter(cached, chapter.title);
-      if (!await _needsRefresh(content, chapter, offline)) {
+      if ((cachedOnly && content == null) ||
+          !await _needsRefresh(content, chapter, offline)) {
         return (content: null, error: null);
       }
       if (!_alive(job)) return (content: null, error: null);
@@ -343,8 +412,8 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
 /// not silently kill a download the user started with one tap. A page that
 /// comes back attaches to the same batch instead of starting a second one, so
 /// at most one whole-book batch is ever in flight. A finished batch is kept
-/// until a page reports it or the next batch replaces it, which is what lets a
-/// page that was rebuilt mid-download still show the result.
+/// until a page reports it or the next batch replaces it. An incomplete image
+/// result remains available until the missing images are handled or replaced.
 class WholeBookDownload {
   WholeBookDownload._();
 
@@ -390,14 +459,15 @@ class WholeBookDownload {
     return download;
   }
 
-  /// Drops [download] once it is finished so its catalogue can be collected.
-  /// A running batch is kept — the user may still come back to it.
+  /// Drops [download] after completion if no illustrations need another pass.
   ///
   /// The finished batch is released, never disposed: pages call this from the
   /// notifier's own listener, and disposing a notifier while it is dispatching
   /// is an error. Nothing is left listening to a finished batch anyway.
   static void release(ChapterDownload download) {
-    if (identical(_active, download) && !download.value.running) {
+    if (identical(_active, download) &&
+        !download.value.running &&
+        download.value.missingIllustrationChapters.isEmpty) {
       _active = null;
     }
   }
