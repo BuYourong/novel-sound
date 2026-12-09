@@ -312,9 +312,8 @@ class ChapterCacheStore implements ChapterCache {
 
   ChapterCacheStats _statsOf(Map record) => ChapterCacheStats(
     chapterCount: (record['cachedChapterCount'] as num?)?.toInt() ?? 0,
-    byteCount:
-        ((record['cachedByteCount'] as num?)?.toInt() ?? 0) +
-        ((record['offlineImageByteCount'] as num?)?.toInt() ?? 0),
+    // 只算正文；离线插图字节由 offlineIllustrationBytes 单独提供。
+    byteCount: (record['cachedByteCount'] as num?)?.toInt() ?? 0,
   );
 
   @override
@@ -510,9 +509,9 @@ class ChapterCacheStore implements ChapterCache {
           final raw = box.get(key);
           if (raw is! Map) continue;
           chapters += (raw['cachedChapterCount'] as num?)?.toInt() ?? 0;
-          bytes +=
-              ((raw['cachedByteCount'] as num?)?.toInt() ?? 0) +
-              ((raw['offlineImageByteCount'] as num?)?.toInt() ?? 0);
+          // 只算正文；离线插图字节由 offlineIllustrationBytes 单独提供，
+          // 缓存页会把两者相加显示，这里再加会重复计算。
+          bytes += (raw['cachedByteCount'] as num?)?.toInt() ?? 0;
         }
         return ChapterCacheStats(chapterCount: chapters, byteCount: bytes);
       });

@@ -364,7 +364,7 @@ void main() {
   );
 
   test(
-    'offline illustrations count toward cached byte stats and respect total budget',
+    'offline illustrations are counted separately from text stats and respect total budget',
     () async {
       final budgeted = ChapterCacheStore(maxOfflineImageBytes: 200);
       await budgeted.write(
@@ -388,18 +388,15 @@ void main() {
         ),
         isTrue,
       );
-      expect(
-        (await budgeted.stats(bookId: 'book')).byteCount,
-        textOnlyBytes + 80,
-      );
-      expect(
-        (await budgeted.books()).single.stats.byteCount,
-        textOnlyBytes + 80,
-      );
+      expect((await budgeted.stats(bookId: 'book')).byteCount, textOnlyBytes);
+      expect((await budgeted.books()).single.stats.byteCount, textOnlyBytes);
       expect(
         (await budgeted.verifiedBooks()).single.stats.byteCount,
-        textOnlyBytes + 80,
+        textOnlyBytes,
       );
+
+      // 插图字节不计入 stats，单独由 offlineIllustrationBytes 提供。
+      expect(await budgeted.offlineIllustrationBytes(['book']), {'book': 80});
 
       // 80 + 150 > 200 budget -> rejected without overwriting existing bytes.
       expect(
@@ -411,10 +408,9 @@ void main() {
         ),
         isFalse,
       );
-      expect(
-        (await budgeted.stats(bookId: 'book')).byteCount,
-        textOnlyBytes + 80,
-      );
+      expect((await budgeted.stats(bookId: 'book')).byteCount, textOnlyBytes);
+
+      expect(await budgeted.offlineIllustrationBytes(['book']), {'book': 80});
 
       expect(
         await budgeted.removeOfflineIllustration(
@@ -434,10 +430,8 @@ void main() {
         ),
         isTrue,
       );
-      expect(
-        (await budgeted.stats(bookId: 'book')).byteCount,
-        textOnlyBytes + 150,
-      );
+      expect((await budgeted.stats(bookId: 'book')).byteCount, textOnlyBytes);
+      expect(await budgeted.offlineIllustrationBytes(['book']), {'book': 150});
     },
   );
 
