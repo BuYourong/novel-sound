@@ -10,6 +10,11 @@ import time
 
 
 started_at = time.monotonic()
+# macos-15 simulator startup is highly variable under a cold runner. A prior
+# successful run needed more than two minutes from `simctl launch` to the
+# backend/root-shell handshake, so keep the probe window wider than the old
+# 180-second budget while retaining a bounded failure.
+startup_timeout = 300
 
 
 def run(label, *args):
@@ -52,7 +57,7 @@ with log.open("w", encoding="utf-8") as output:
         stdout=output, stderr=subprocess.STDOUT,
     )
     try:
-        deadline = time.monotonic() + 180
+        deadline = time.monotonic() + startup_timeout
         result = None
         while time.monotonic() < deadline:
             if process.poll() is not None:
