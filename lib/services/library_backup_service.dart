@@ -146,6 +146,33 @@ class LibraryBackupService {
         : Isolate.run(() => LibraryBackup.decode(bytes));
   }
 
+  Future<({int bookmarks, int underlines})?> previewReadingMarks(
+    LibraryBackup backup,
+  ) async {
+    final marks = backup.readingMarks;
+    return marks == null ? null : _mergeReadingMarks(marks, dryRun: true);
+  }
+
+  Future<({int bookmarks, int underlines})> _mergeReadingMarks(
+    ReaderMarksBackup marks, {
+    required bool dryRun,
+  }) async {
+    final bookmarks = marks.bookmarks.isEmpty
+        ? 0
+        : await ReaderBookmarkStore.instance.mergeBackup(
+            marks.bookmarks,
+            dryRun: dryRun,
+          );
+    final underlines = marks.underlineCount == 0
+        ? 0
+        : await ReaderUnderlineStore.instance.mergeBackup(
+            marks.paragraphs,
+            marks.selections,
+            dryRun: dryRun,
+          );
+    return (bookmarks: bookmarks, underlines: underlines);
+  }
+
   Future<({int shelf, int history, int episodes, int groups, int assignments})>
   restore(LibraryBackup backup) async {
     lastReadingMarksRestore = null;
@@ -168,19 +195,7 @@ class LibraryBackupService {
     }
     final marks = backup.readingMarks;
     // Preflight the mark sections before merging other backup data.
-    if (marks != null && marks.bookmarks.isNotEmpty) {
-      await ReaderBookmarkStore.instance.mergeBackup(
-        marks.bookmarks,
-        dryRun: true,
-      );
-    }
-    if (marks != null && marks.underlineCount > 0) {
-      await ReaderUnderlineStore.instance.mergeBackup(
-        marks.paragraphs,
-        marks.selections,
-        dryRun: true,
-      );
-    }
+    await previewReadingMarks(backup);
     // Every record was validated by LibraryBackup before any write. Groups go
     // first (so assignment capacity is known), then shelf, then history; all
     // three merges only fill gaps, so retries are idempotent.
@@ -196,16 +211,7 @@ class LibraryBackupService {
         ? null
         : await AiBackupService.instance.commit(aiPlan);
     if (marks != null && !marks.isEmpty) {
-      final bookmarks = marks.bookmarks.isEmpty
-          ? 0
-          : await ReaderBookmarkStore.instance.mergeBackup(marks.bookmarks);
-      final underlines = marks.underlineCount == 0
-          ? 0
-          : await ReaderUnderlineStore.instance.mergeBackup(
-              marks.paragraphs,
-              marks.selections,
-            );
-      lastReadingMarksRestore = (bookmarks: bookmarks, underlines: underlines);
+      lastReadingMarksRestore = await _mergeReadingMarks(marks, dryRun: false);
     }
     return (
       shelf: shelf,
