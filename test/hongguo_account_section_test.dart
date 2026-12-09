@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/pages/fanqie_history_import_page.dart';
+import 'package:fqapp/pages/mine_page.dart';
 import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/hongguo_account_coordinator.dart';
 import 'package:fqapp/services/hongguo_favorite_sync_service.dart';
@@ -14,6 +15,30 @@ import 'package:fqapp/widgets/settings/settings_adaptive.dart';
 import 'support/app_ui_host.dart';
 
 void main() {
+  testWidgets('minimal mine keeps the shared account management entry', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(400, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final style = AppThemeStyleStore()..value = AppThemeStyle.minimal;
+    addTearDown(style.dispose);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+
+    await tester.pumpWidget(AppUiHost(store: style, home: const MinePage()));
+    await tester.pumpAndSettle();
+
+    final entry = find.byKey(const ValueKey('minimal-mine-accounts'));
+    expect(entry, findsOneWidget);
+    await tester.ensureVisible(entry);
+    await tester.pumpAndSettle();
+    await tester.tap(entry);
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FanqieHistoryImportPage), findsOneWidget);
+    expect(find.text('账号管理'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('hongguo login uses its own section and provider', (
     tester,
   ) async {
@@ -103,11 +128,7 @@ void main() {
       androidOnly: false,
       historyLoader: (cookie) async {
         historyCalls++;
-        return const HongguoHistorySyncResult(
-          total: 2,
-          selected: 2,
-          merged: 1,
-        );
+        return const HongguoHistorySyncResult(total: 2, selected: 2, merged: 1);
       },
     );
     addTearDown(coordinator.dispose);
@@ -180,12 +201,11 @@ void main() {
         home: FanqieHistoryImportPage(
           accountOnly: true,
           hongguoAccountSync: coordinator,
-          hongguoFavoriteLoader: (_) async =>
-              const HongguoFavoriteSyncResult(
-                total: 0,
-                addedOrUpdated: 0,
-                skipped: 0,
-              ),
+          hongguoFavoriteLoader: (_) async => const HongguoFavoriteSyncResult(
+            total: 0,
+            addedOrUpdated: 0,
+            skipped: 0,
+          ),
         ),
       ),
     );
@@ -203,10 +223,7 @@ void main() {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
 
-    expect(
-      find.textContaining('观看历史：云端响应缺少观看记录列表'),
-      findsOneWidget,
-    );
+    expect(find.textContaining('观看历史：云端响应缺少观看记录列表'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 }
@@ -224,10 +241,7 @@ class _LoggedInSession extends HongguoAccountSession {
 class _FakeApi extends ApiClient {
   @override
   Future<Map<String, dynamic>> fanqieAccountCapabilities() async => {
-    'data': {
-      'hongguo_history_read': true,
-      'hongguo_progress_write': false,
-    },
+    'data': {'hongguo_history_read': true, 'hongguo_progress_write': false},
   };
 }
 

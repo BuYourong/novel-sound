@@ -377,7 +377,11 @@ jobs:
           # Forks can set FQAPP_COEXIST=true to produce a separate application
           # ID and label, allowing this build to coexist with the upstream app.
           FQAPP_COEXIST: ${{ vars.FQAPP_COEXIST || 'false' }}
-        run: flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
+          FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'ci' }}
+        run: >-
+          flutter build apk --release --target-platform android-arm,android-arm64 --split-per-abi
+          --dart-define="FQAPP_BUILD_CHANNEL=$FQAPP_BUILD_CHANNEL"
+          --dart-define="FQAPP_BUILD_SHA=$GITHUB_SHA"
 
       - name: Test Android runtime boundaries
         working-directory: app/android

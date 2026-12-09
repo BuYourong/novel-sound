@@ -43,7 +43,7 @@ class LibraryBackupPage extends StatefulWidget {
 
 class _LibraryBackupPageState extends State<LibraryBackupPage> {
   final _service = LibraryBackupService();
-  LibraryBackup? _preview;
+  ({LibraryBackup backup, ({int bookmarks, int underlines})? marks})? _preview;
   String? _busy;
   String? _message;
   bool _error = false;
@@ -221,14 +221,19 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
     setState(() => _preview = null);
     final backup = await _service.pick();
     if (!mounted) return;
+    if (backup == null) {
+      setState(() => _message = '已取消选择');
+      return;
+    }
+    final marks = await _service.previewReadingMarks(backup);
+    if (!mounted) return;
     setState(() {
-      _preview = backup;
-      if (backup == null) _message = '已取消选择';
+      _preview = (backup: backup, marks: marks);
     });
   });
 
   Future<void> _restore() async {
-    final backup = _preview;
+    final backup = _preview?.backup;
     if (backup == null) return;
     await _run('正在恢复，请稍候…', () async {
       final result = await _service.restore(backup);
@@ -267,11 +272,11 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
   @override
   Widget build(BuildContext context) {
     final style = AppUiScope.of(context);
-    final classic = style == AppThemeStyle.classic;
+    final classic = style != AppThemeStyle.archive;
     _anchor.track(style);
     final scheme = Theme.of(context).colorScheme;
     final palette = HomePalette.of(context);
-    final preview = _preview;
+    final preview = _preview?.backup;
     final enabled = _busy == null;
     final exportedAt = preview?.createdAt.toLocal().toString().split('.').first;
     final muted = TextStyle(
@@ -443,10 +448,11 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
                               '已看剧集会合并，可重复导入。',
                     style: muted.copyWith(fontSize: 12),
                   ),
-                  if (preview.readingMarks != null) ...[
+                  if (_preview?.marks case final marks?) ...[
                     const SizedBox(height: 8),
                     Text(
-                      '书签和划线也按原文位置合并，保留已有记录。',
+                      '预计新增 ${marks.bookmarks} 个书签、${marks.underlines} 条划线。'
+                      '已有位置会跳过。',
                       style: muted.copyWith(fontSize: 12),
                     ),
                   ],

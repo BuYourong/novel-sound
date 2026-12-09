@@ -1247,10 +1247,14 @@ class _RootShellState extends State<RootShell>
                       : palette.canvas,
                   systemNavigationBarColor: dramaOnVideo
                       ? Colors.black
-                      : palette.canvas,
+                      : (!tablet && palette.isMinimal
+                            ? palette.surface
+                            : palette.canvas),
                   systemNavigationBarDividerColor: dramaOnVideo
                       ? Colors.black
-                      : palette.canvas,
+                      : (!tablet && palette.isMinimal
+                            ? palette.surface
+                            : palette.canvas),
                   systemNavigationBarIconBrightness: lightSystemIcons
                       ? Brightness.light
                       : Brightness.dark,

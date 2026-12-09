@@ -82,7 +82,8 @@ void main() {
         () => Future<void>.delayed(const Duration(milliseconds: 80)),
       );
     }
-    await tester.pumpAndSettle(
+    await pumpReaderAndSettle(
+      tester,
       const Duration(milliseconds: 100),
       EnginePhase.sendSemanticsUpdate,
       const Duration(seconds: 5),
@@ -178,7 +179,10 @@ void main() {
         addTearDown(() => tester.binding.setSurfaceSize(null));
         addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
         var browsed = 0;
-        await tester.pumpWidget(app(classic: classic, browse: () => browsed++));
+        await pumpReaderWidget(
+          tester,
+          app(classic: classic, browse: () => browsed++),
+        );
         await settle(tester);
         expect(find.text('书架'), findsWidgets);
         expect(find.text('浏览历史'), findsOneWidget);
@@ -191,11 +195,11 @@ void main() {
         expect(find.byType(LibraryCachedView), findsOneWidget);
         expect(find.text('暂无已缓存内容'), findsOneWidget);
         await tester.tap(cachedChip('video'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(find.text('暂无已缓存的短剧'), findsOneWidget);
         expect(cachedChip('all'), findsOneWidget);
         await tester.tap(cachedChip('all'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         await tester.tap(find.byKey(const Key('cached-browse-button')));
         expect(browsed, 1);
         await tester.drag(find.byType(TabSwipeArea), const Offset(300, 0));
@@ -209,7 +213,7 @@ void main() {
         await settle(tester);
         expect(find.text('暂无已缓存内容'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpReaderWidget(tester, const SizedBox.shrink());
       },
     );
 
@@ -236,7 +240,7 @@ void main() {
             for (final kind in groups.keys) entry(kind, '缓存$kind', 25),
           ]),
         );
-        await tester.pumpWidget(app(classic: classic));
+        await pumpReaderWidget(tester, app(classic: classic));
         await settle(tester);
         await tester.ensureVisible(find.text('已缓存'));
         await tester.tap(find.text('已缓存'));
@@ -273,7 +277,7 @@ void main() {
         }
         for (final kind in const ['book', 'video', 'audio']) {
           await tester.tap(cachedChip(kind));
-          await tester.pumpAndSettle();
+          await pumpReaderAndSettle(tester);
           expect(tester.widget<HomeChip>(cachedChip(kind)).selected, isTrue);
           expect(tester.widget<HomeChip>(cachedChip('all')).selected, isFalse);
           final visible = groups.entries
@@ -299,20 +303,20 @@ void main() {
         );
         expect(find.byKey(const ValueKey('cached-video:video:')), findsNothing);
         await tester.tap(cachedChip('manga'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(find.text('暂无已缓存的漫画'), findsOneWidget);
         for (final kind in groups.keys) {
           expect(find.byKey(ValueKey('cached-$kind:$kind:')), findsNothing);
         }
         expect(chips, findsNWidgets(6));
         await tester.tap(cachedChip('all'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(find.byKey(const Key('library-video-type-all')), findsNothing);
         for (final kind in groups.keys) {
           expect(find.byKey(ValueKey('cached-$kind:$kind:')), findsOneWidget);
         }
         await tester.tap(cachedChip('video'));
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         await tester.ensureVisible(find.text('浏览历史'));
         await tester.tap(find.text('浏览历史'));
         await settle(tester);
@@ -346,25 +350,25 @@ void main() {
           entry('audio', '保留的听书', 36),
         ]),
       );
-      await tester.pumpWidget(app(classic: false));
+      await pumpReaderWidget(tester, app(classic: false));
       await settle(tester);
       await tester.tap(find.text('已缓存'));
       await settle(tester);
       await tester.tap(cachedChip('book'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byKey(const ValueKey('cached-book:cached:')), findsOneWidget);
       expect(find.text('已缓存 1 章 · 64 B'), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('delete-cached-book:cached:')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.text('取消'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byKey(const ValueKey('cached-book:cached:')), findsOneWidget);
       await tester.tap(
         find.byKey(const ValueKey('delete-cached-book:cached:')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.text('删除').last);
       await settle(tester);
       expect(find.byKey(const ValueKey('cached-book:cached:')), findsNothing);
@@ -373,7 +377,7 @@ void main() {
       expect(tester.widget<HomeChip>(cachedChip('book')).selected, isTrue);
       expect(find.text('保留的听书'), findsNothing);
       await tester.tap(cachedChip('all'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byKey(const ValueKey('cached-audio:audio:')), findsOneWidget);
       expect(find.text('已缓存 1 章 · 36 B'), findsOneWidget);
       await tester.runAsync(seed);
@@ -381,7 +385,7 @@ void main() {
       expect(find.byKey(const ValueKey('cached-book:cached:')), findsOneWidget);
       expect(find.text('已缓存 1 章 · 64 B'), findsOneWidget);
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -389,7 +393,7 @@ void main() {
     'novel entry renders cached text at the first available chapter',
     (tester) async {
       await tester.runAsync(seed);
-      await tester.pumpWidget(app(classic: false));
+      await pumpReaderWidget(tester, app(classic: false));
       await settle(tester);
       await tester.tap(find.text('已缓存'));
       await settle(tester);
@@ -400,7 +404,7 @@ void main() {
       expect(reader.bookId, 'cached');
       expect(find.textContaining('这是一段本地缓存的小说正文。'), findsWidgets);
       expect(tester.takeException(), isNull);
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 100)),
       );
@@ -433,7 +437,7 @@ void main() {
           ),
         ]),
       );
-      await tester.pumpWidget(app(classic: false, observer: observer));
+      await pumpReaderWidget(tester, app(classic: false, observer: observer));
       await settle(tester);
       await tester.tap(find.text('已缓存'));
       await settle(tester);
@@ -444,7 +448,7 @@ void main() {
       expect(page.startIndex, 1);
       expect(page.eps[page.startIndex].itemId, 'cached');
       expect(page.store, same(library.videos));
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     });
   }
 
@@ -491,7 +495,7 @@ void main() {
         ]),
       );
       final observer = _CaptureEntry();
-      await tester.pumpWidget(app(classic: false, observer: observer));
+      await pumpReaderWidget(tester, app(classic: false, observer: observer));
       await settle(tester);
       await tester.tap(find.text('已缓存'));
       await settle(tester);
@@ -514,14 +518,14 @@ void main() {
         await expectLater(page.sourceLoader!('cached-audio'), throwsStateError);
         await expectLater(page.sourceLoader!('missing'), throwsStateError);
       });
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
   testWidgets('cache tab stays selected when the drama feature is toggled', (
     tester,
   ) async {
-    await tester.pumpWidget(app(classic: false));
+    await pumpReaderWidget(tester, app(classic: false));
     await settle(tester);
     await tester.tap(find.text('已缓存'));
     await settle(tester);
@@ -533,13 +537,13 @@ void main() {
     await settle(tester);
     expect(find.text('收藏'), findsOneWidget);
     expect(find.text('暂无已缓存内容'), findsOneWidget);
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
   });
 
   testWidgets('kept-alive classic cache tab scans only when visible', (
     tester,
   ) async {
-    await tester.pumpWidget(app(classic: true));
+    await pumpReaderWidget(tester, app(classic: true));
     await settle(tester);
     await tester.tap(find.byKey(const Key('shelf-cached-books-button')));
     await settle(tester);
@@ -554,7 +558,7 @@ void main() {
     await tester.tap(find.text('已缓存'));
     await settle(tester);
     expect(library.loads, greaterThan(loads));
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
   });
 }
 

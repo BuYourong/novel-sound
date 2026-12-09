@@ -76,7 +76,8 @@ jobs:
             'test/audio_preferences_test.dart', 'test/system_tts_test.dart',
             'test/system_tts_settings_visual_test.dart', 'test/reader_listen_capsule_test.dart',
             'test/reader_illustration_heif_test.dart', 'test/comment_image_decode_test.dart',
-            'test/comment_reply_images_test.dart'
+            'test/comment_reply_images_test.dart',
+            'test/reader_illustration_retry_test.dart'
           )
           Write-Output "Layout and playback lifecycle: $($testFiles.Count) test files"
           $testFiles | ForEach-Object { Write-Output "Test file: $_" }
@@ -120,7 +121,12 @@ jobs:
         shell: pwsh
         run: ./scripts/prepare_windows_media.ps1
       - name: Build Windows release
-        run: flutter build windows --release --target lib/main.dart
+        env:
+          FQAPP_BUILD_CHANNEL: ${{ github.ref_type == 'tag' && 'release' || (github.event_name == 'push' && github.ref == 'refs/heads/master' && 'preview') || 'ci' }}
+        run: >-
+          flutter build windows --release --target lib/main.dart
+          --dart-define="FQAPP_BUILD_CHANNEL=$env:FQAPP_BUILD_CHANNEL"
+          --dart-define="FQAPP_BUILD_SHA=$env:GITHUB_SHA"
       - name: Verify Windows core proxy over real FFI
         shell: pwsh
         run: ./scripts/run_rust_host_tests.ps1

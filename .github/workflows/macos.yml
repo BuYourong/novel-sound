@@ -80,6 +80,8 @@ jobs:
           )
           flutter test --no-pub "${tests[@]}"
       - name: Build universal app, check architectures and package
+        env:
+          FQAPP_BUILD_CHANNEL: ci
         run: |
           set -o pipefail
           mkdir -p build/validation/macos

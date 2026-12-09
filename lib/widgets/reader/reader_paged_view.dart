@@ -287,7 +287,7 @@ class ReaderPagedViewState extends State<ReaderPagedView>
     einkModeNotifier.addListener(_onEinkModeChanged);
     _chapterTurnAnimation = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 220),
+      duration: const Duration(milliseconds: 300),
     )..addStatusListener(_onChapterTurnStatus);
     _curlAnimation = AnimationController(
       vsync: this,
@@ -529,7 +529,7 @@ class ReaderPagedViewState extends State<ReaderPagedView>
       } else {
         await controller.animateToPage(
           target,
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 300),
           curve: Curves.easeOutCubic,
         );
       }
@@ -1629,9 +1629,11 @@ class ReaderPageContent extends StatelessWidget {
       ),
     );
     return Padding(
-      padding: EdgeInsets.symmetric(
-        horizontal: spec.horizontalPadding,
-        vertical: spec.pagePadding,
+      padding: EdgeInsets.fromLTRB(
+        spec.paddingLeft,
+        spec.pagePadding,
+        spec.paddingRight,
+        spec.pagePaddingBottom,
       ),
       // Very short landscape windows can be smaller than one scaled text line.
       // Keep that line accessible instead of cropping it or dropping text.

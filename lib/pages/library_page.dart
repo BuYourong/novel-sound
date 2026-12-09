@@ -32,6 +32,7 @@ import '../services/imported_book_store.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../services/media_history_store.dart';
+import '../services/reader_chapter_order.dart';
 import '../services/reader_history.dart';
 import '../services/shelf_group_store.dart';
 import '../services/shelf_projection.dart';
@@ -386,6 +387,13 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   Set<String> _cachedContentKeys = const {};
   bool _cacheScanComplete = false;
   bool _cacheScanFailed = false;
+  Future<void>? _cacheScan;
+
+  /// Keep the sorted history and its identity index until Hive changes. View
+  /// preferences and cache scans only need to rebuild the shelf projection.
+  List<Map<String, dynamic>>? _historySnapshot;
+  Map<String, Map<String, dynamic>> _historyByIdentity = const {};
+  bool _openingBook = false;
 
   /// 立体书架只在首次出现时播放入场；切 tab / 隐藏后回来不重播。
   bool _carouselEntrancePlayed = false;
@@ -414,7 +422,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     _syncClassicTabKeys();
     _scheduleClassicMeasure();
     _historyChanges = LibraryStore.instance.historyListenable
-      ..addListener(_storeChanged);
+      ..addListener(_historyChanged);
     _readTimeChanges = LibraryStore.instance.readTimeListenable
       ..addListener(_readTimeChanged);
     _shelfChanges = ShelfStore.instance.listenable..addListener(_storeChanged);
@@ -486,6 +494,11 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     if (_visible) _load();
   }
 
+  void _historyChanged() {
+    _historySnapshot = null;
+    _storeChanged();
+  }
+
   void _readTimeChanged() {
     if (!_visible) return;
     final minutes = _todayReadMinutes();
@@ -503,7 +516,15 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
 
   /// 一次扫描得到「已缓存」来源筛选需要的源限定键。扫描失败保持未完成，
   /// 页面显示「离线缓存暂不可用」，绝不把未扫描当成「没缓存」。
-  Future<void> _scanCache() async {
+  Future<void> _scanCache() {
+    final pending = _cacheScan;
+    if (pending != null) return pending;
+    final scan = _runCacheScan().whenComplete(() => _cacheScan = null);
+    _cacheScan = scan;
+    return scan;
+  }
+
+  Future<void> _runCacheScan() async {
     if (mounted && _cacheScanFailed) {
       setState(() => _cacheScanFailed = false);
     }
@@ -642,28 +663,31 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
   }
 
   void _load() {
-    if (!mounted) return;
-    final history = LibraryStore.instance.historySnapshot();
-    final byIdentity = <String, Map<String, dynamic>>{
-      for (final entry in history)
-        ShelfIdentity.contentKeyFor(
-          entry['kind']?.toString() ?? 'book',
-          historyContentId(entry),
-          source: historySource(entry),
-        ): entry,
-    };
-    setState(() {
-      final records = ShelfStore.instance.records();
-      // 书架包含全部内容大类；短剧/漫剧只是播放身份，统一由两层筛选处理。
-      // 收藏 tab 保留视频源的独立视图。
-      _shelf = _shelfEntries(records, byIdentity);
-      _collection = _shelfEntries([
-        for (final record in records)
-          if (_isVideoKind(record.item.kind)) record,
-      ], byIdentity);
+    if (!mounted || !_visible) return;
+    if (_historySnapshot == null) {
+      final history = _historySnapshot = LibraryStore.instance
+          .historySnapshot();
+      _historyByIdentity = {
+        for (final entry in history)
+          ShelfIdentity.contentKeyFor(
+            entry['kind']?.toString() ?? 'book',
+            historyContentId(entry),
+            source: historySource(entry),
+          ): entry,
+      };
       _browseHistory = [
         for (final entry in history) _ShelfEntry.fromHistory(entry),
       ];
+    }
+    setState(() {
+      final records = ShelfStore.instance.records();
+      // 书架 tab 收全部条目(小说 / 漫画 / 短剧 / 漫剧 / 听书),媒介区分
+      // 交给 `_shelfKindFilter`;收藏 tab 保留视频源的独立视图。
+      _shelf = _shelfEntries(records, _historyByIdentity);
+      _collection = _shelfEntries([
+        for (final record in records)
+          if (_isVideoKind(record.item.kind)) record,
+      ], _historyByIdentity);
       // 选中集合随数据回真：条目在别处被移出 / 删除后，它的键不该继续占着
       // 「已选择 N 本」，也不该把全选判定带偏。
       final available = {
@@ -716,7 +740,7 @@ mixin _LibraryPageStateBase on State<LibraryPage>, WidgetsBindingObserver {
     DramaFeaturePreferences.instance.enabled.removeListener(_onDramaChanged);
     WidgetsBinding.instance.removeObserver(this);
     shellVisibleTab.removeListener(_onShellVisibility);
-    _historyChanges.removeListener(_storeChanged);
+    _historyChanges.removeListener(_historyChanged);
     _readTimeChanges.removeListener(_readTimeChanged);
     _shelfChanges.removeListener(_storeChanged);
     _viewChanges.removeListener(_storeChanged);

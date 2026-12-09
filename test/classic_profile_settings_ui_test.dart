@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/rendering.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_lucide/flutter_lucide.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -46,7 +47,7 @@ void main() {
     await tester.pumpWidget(_app(const SettingsPage()));
     await tester.pumpAndSettle();
     expect(find.byType(SettingsScaffold), findsOneWidget);
-    expect(find.byType(SettingsGroupCard), findsNothing);
+    expect(find.byType(SettingsGroupCard), findsNWidgets(3));
     expect(find.byType(FeatureEntry), findsNothing);
     expect(find.byType(ArchiveMasthead), findsNothing);
     expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
@@ -58,14 +59,14 @@ void main() {
       '阅读设置',
       '听书设置',
       '短剧设置',
-      '网络设置',
       '功能设置',
       '数据管理',
       '同步设置',
+      '网络设置',
       '核心库',
       '关于',
     ]);
-    expect(rows.every((row) => row.subtitle == null), isTrue);
+    expect(rows.every((row) => row.subtitle == row.category.subtitle), isTrue);
     IconData categoryIcon(String title) => tester
         .widget<Icon>(
           find
@@ -344,11 +345,36 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(SettingsPage), findsOneWidget);
         expect(find.byType(SettingsHomeList), findsOneWidget);
-        expect(find.byType(SettingsGroupCard), findsNothing);
+        expect(find.byType(SettingsGroupCard), findsNWidgets(3));
         expect(find.byKey(const ValueKey('settings-search')), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
+
+    testWidgets('primary tool labels stay on one line at 360dp', (
+      tester,
+    ) async {
+      await tester.binding.setSurfaceSize(const Size(360, 800));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+
+      await tester.pumpWidget(
+        _app(const MinePage(), style: AppThemeStyle.classic),
+      );
+      await tester.pumpAndSettle();
+
+      for (final label in ['离线缓存', '账号管理', '备份与导入']) {
+        final finder = find.text(label);
+        expect(finder, findsOneWidget);
+        final paragraph = tester.renderObject<RenderParagraph>(finder);
+        final boxes = paragraph.getBoxesForSelection(
+          TextSelection(baseOffset: 0, extentOffset: label.length),
+        );
+        final lines = boxes.map((box) => box.top).toSet();
+        expect(lines, hasLength(1), reason: '$label 不应在三列工具入口内换行');
+      }
+      expect(tester.takeException(), isNull);
+    });
   });
 }
 

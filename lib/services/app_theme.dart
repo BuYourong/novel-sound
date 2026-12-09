@@ -278,27 +278,44 @@ class AppTheme {
     // 浅色画布与 HomePalette.canvas 同取档案纸 #F4F3EF（2026-11 首页重做）。
     // 只设 body 色的页面 AppBar（取 canvas）与 body 必须同色，否则拼成两截；
     // 深色 / OLED / 墨水屏本来就与 HomePalette.canvas 一致。
+    final minimal = style == AppThemeStyle.minimal;
     final canvas = oled
         ? Colors.black
-        : tokens.isClassic
+        : minimal
+        ? (isDark ? const Color(0xFF111113) : const Color(0xFFF2F3F5))
+        : style == AppThemeStyle.classic
         ? (isDark ? const Color(0xFF151517) : const Color(0xFFF6F6F6))
         : (isDark ? const Color(0xFF191919) : const Color(0xFFF4F3EF));
     final surface = oled
         ? const Color(0xFF0C0C0E)
+        : minimal
+        ? (isDark ? const Color(0xFF1B1B1E) : Colors.white)
         : (isDark ? const Color(0xFF242427) : Colors.white);
     final surfaceContainerLow = oled
         ? const Color(0xFF121215)
+        : minimal
+        ? (isDark ? const Color(0xFF161619) : const Color(0xFFF7F8FA))
         : (isDark ? const Color(0xFF1C1C1F) : const Color(0xFFF7F5F0));
     final surfaceContainer = oled
         ? const Color(0xFF17171A)
+        : minimal
+        ? (isDark ? const Color(0xFF202024) : const Color(0xFFECEEF2))
         : (isDark ? const Color(0xFF242428) : const Color(0xFFF2EFE9));
     final surfaceContainerHigh = oled
         ? const Color(0xFF1F1F23)
+        : minimal
+        ? (isDark ? const Color(0xFF28282D) : const Color(0xFFE5E7EB))
         : (isDark ? const Color(0xFF2C2C32) : const Color(0xFFEBE7DF));
-    final ink = isDark ? const Color(0xFFF5F1EB) : const Color(0xFF262522);
-    final muted = isDark ? const Color(0xFFA7A39E) : const Color(0xFF706C66);
+    final ink = minimal
+        ? (isDark ? const Color(0xFFF4F4F5) : const Color(0xFF111827))
+        : (isDark ? const Color(0xFFF5F1EB) : const Color(0xFF262522));
+    final muted = minimal
+        ? (isDark ? const Color(0xFF9A9AA2) : const Color(0xFF6B7280))
+        : (isDark ? const Color(0xFFA7A39E) : const Color(0xFF706C66));
     final line = oled
-        ? const Color(0xFF2E2E34)
+        ? (minimal ? const Color(0xFF27272C) : const Color(0xFF2E2E34))
+        : minimal
+        ? (isDark ? const Color(0xFF2C2C31) : const Color(0xFFE5E7EB))
         : (isDark ? const Color(0xFF333336) : const Color(0xFFE8E4DE));
 
     final scheme = ColorScheme(

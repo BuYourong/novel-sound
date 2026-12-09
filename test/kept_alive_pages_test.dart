@@ -154,7 +154,11 @@ void main() {
           builder: (context, value, child) => LazyIndexedStack(
             index: value,
             children: [
-              LibraryPage(cacheStore: MemoryChapterCache()),
+              LibraryPage(
+                shellIndex: 0,
+                // 隔离真实 Hive 目录扫描，避免测试关闭 Hive 后仍有后台开箱句柄。
+                cacheStore: MemoryChapterCache(),
+              ),
               SizedBox.expand(child: Text('其他页面')),
             ],
           ),

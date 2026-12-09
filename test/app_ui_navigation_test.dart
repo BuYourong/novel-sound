@@ -106,12 +106,13 @@ void main() {
   testWidgets('短剧开关实时更新首页分类和底部导航', (tester) async {
     final preferences = DramaFeaturePreferences.instance;
     addTearDown(() => preferences.enabled.value = true);
-    await tester.pumpWidget(
+    await pumpReaderWidget(
+      tester,
       _withFakeHome(
         FqApp(initializer: _isolatedStartup, backendStarter: () async {}),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     Finder homeTab(String label) =>
         find.descendant(of: find.byType(HomePage), matching: find.text(label));
     final dock = find.byType(ShellDock);
@@ -120,10 +121,10 @@ void main() {
     expect(homeTab('短剧'), findsOneWidget);
     expect(homeTab('漫剧'), findsOneWidget);
     await tester.tap(homeTab('短剧'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
 
     await preferences.setEnabled(false);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(dockDrama, findsNothing);
     expect(homeTab('短剧'), findsNothing);
     expect(homeTab('漫剧'), findsNothing);
@@ -136,7 +137,7 @@ void main() {
     expect(tester.takeException(), isNull);
 
     await preferences.setEnabled(true);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(dockDrama, findsOneWidget);
     expect(homeTab('短剧'), findsOneWidget);
     expect(homeTab('漫剧'), findsOneWidget);
@@ -156,7 +157,8 @@ void main() {
       tester.view.resetDevicePixelRatio();
     });
 
-    await tester.pumpWidget(
+    await pumpReaderWidget(
+      tester,
       _withFakeHome(
         FqApp(
           initializer: _isolatedStartup,
@@ -165,22 +167,22 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     final shell = tester.state(find.byType(RootShell));
     expect(find.byType(ShellDock), findsOneWidget);
 
     await preferences.setEnabled(true);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(ShellDock), findsNothing);
     final rail = find.byType(TabletNavigation);
     expect(rail, findsOneWidget);
     await tester.tap(find.descendant(of: rail, matching: find.text('书架')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(rootTab(tester), 2);
     expect(tester.takeException(), isNull);
 
     tester.view.physicalSize = const Size(500, 768);
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(rail, findsNothing);
     expect(find.byType(ShellDock), findsOneWidget);
     expect(rootTab(tester), 2);
@@ -201,7 +203,8 @@ void main() {
     Future<void> backend() async => backendStarts.add(backendStarts.length + 1);
 
     resetAppUiTestDiagnostics();
-    await tester.pumpWidget(
+    await pumpReaderWidget(
+      tester,
       _withFakeHome(
         FqApp(
           initializer: _isolatedStartup,
@@ -210,7 +213,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
 
     expect(find.byType(RootShell), findsOneWidget);
     expect(find.byKey(const ValueKey('root-page-stack')), findsOneWidget);
@@ -230,12 +233,12 @@ void main() {
         find.descendant(of: find.byType(ShellDock), matching: find.text(label));
 
     await tester.tap(dockLabel('书架'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(LibraryPage), findsOneWidget);
     final libraryState = tester.state(find.byType(LibraryPage));
 
     await tester.tap(dockLabel('我的'));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(MinePage), findsOneWidget);
     final mineState = tester.state(find.byType(MinePage));
     final currentTab = rootTab(tester);
@@ -262,7 +265,7 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(ReaderPage), findsOneWidget);
     expect(find.textContaining('这是 第一章 的正文。'), findsOneWidget);
     final readerState = tester.state(find.byType(ReaderPage));
@@ -355,7 +358,7 @@ void main() {
     expectOwnersKept(AppThemeStyle.archive, 'archive again');
 
     rootNavigator.pop();
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(ReaderPage), findsNothing);
     expect(find.byType(MinePage), findsOneWidget);
     expect(rootTab(tester), currentTab);
@@ -374,7 +377,7 @@ void main() {
     expect(AppUiScope.debugFallbackReads, 0);
     expect(tester.takeException(), isNull);
 
-    await tester.pumpWidget(const SizedBox.shrink());
+    await pumpReaderWidget(tester, const SizedBox.shrink());
   });
 
   testWidgets('windows settings nested stack survives style switches', (
@@ -394,7 +397,8 @@ void main() {
       final store = AppThemeStyleStore();
       addTearDown(store.dispose);
       resetAppUiTestDiagnostics();
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         _withFakeHome(
           FqApp(
             initializer: _isolatedStartup,
@@ -403,14 +407,14 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
 
       expect(find.byType(DesktopAppFrame), findsOneWidget);
       final rootNavigator = DesktopPlatform.navigatorKey.currentState;
       expect(rootNavigator, isNotNull);
 
       await tester.tap(find.byKey(const Key('desktop-settings')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(SettingsPage), findsOneWidget);
       expect(find.byType(DesktopSettingsBody), findsOneWidget);
       final settingsBodyState = tester.state(find.byType(DesktopSettingsBody));
@@ -422,9 +426,9 @@ void main() {
       );
       expect(appearanceRow, findsOneWidget);
       await tester.tap(appearanceRow);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(find.text('主题风格'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(ThemePage), findsOneWidget);
       final themePageState = tester.state(find.byType(ThemePage));
 
@@ -441,7 +445,7 @@ void main() {
           MaterialPageRoute<void>(builder: (_) => const TextReplacementPage()),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(TextReplacementPage), findsOneWidget);
       final replacementState = tester.state(find.byType(TextReplacementPage));
       expect(nestedNavigator.canPop(), isTrue);
@@ -506,7 +510,7 @@ void main() {
 
       // Back out of the subpage: the pushed theme route and its State remain.
       nestedNavigator.pop();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(TextReplacementPage), findsNothing);
       expect(find.byType(ThemePage), findsOneWidget);
       expect(tester.state(find.byType(ThemePage)), same(themePageState));
@@ -517,7 +521,7 @@ void main() {
       );
 
       nestedNavigator.pop();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(ThemePage), findsNothing);
       expect(find.text('主题风格'), findsOneWidget);
       expect(nestedNavigator.canPop(), isFalse);
@@ -528,7 +532,7 @@ void main() {
 
       // Back out of settings: the desktop frame and its navigator stay.
       rootNavigator!.pop();
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.byType(SettingsPage), findsNothing);
       expect(find.byType(DesktopAppFrame), findsOneWidget);
       expect(DesktopPlatform.navigatorKey.currentState, same(rootNavigator));
@@ -541,7 +545,7 @@ void main() {
       expect(AppUiScope.debugFallbackReads, 0);
       expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     } finally {
       debugDefaultTargetPlatformOverride = null;
     }
@@ -600,7 +604,7 @@ Future<void> _switchStyle(
   await store.select(style);
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 250));
-  await tester.pumpAndSettle();
+  await pumpReaderAndSettle(tester);
 }
 
 final _chapters = [

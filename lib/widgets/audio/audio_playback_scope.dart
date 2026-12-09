@@ -31,6 +31,22 @@ class AudioPlaybackScope extends StatefulWidget {
     return owner?.stopSystemTtsForBook(bookId) ?? Future<void>.value();
   }
 
+  /// Reuses the current system-TTS session when its book and chapter match.
+  static Future<bool> jumpActiveTtsToOffset(
+    BuildContext context, {
+    required String bookId,
+    required String chapterId,
+    required int offset,
+  }) {
+    final owner = context.findAncestorStateOfType<_AudioPlaybackScopeState>();
+    return owner?.jumpActiveTtsToOffset(
+          bookId: bookId,
+          chapterId: chapterId,
+          offset: offset,
+        ) ??
+        Future<bool>.value(false);
+  }
+
   /// 在后台起播，不打开听书页；实现见 [ReaderAudioBridge]（同库 part）。
   @visibleForTesting
   static BackgroundStartHandler? startListeningOverride;
@@ -205,6 +221,22 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
     final session = _session;
     if (session == null || session._closed || !session._ready) return false;
     unawaited(session._seekTo(position));
+    return true;
+  }
+
+  Future<bool> jumpActiveTtsToOffset({
+    required String bookId,
+    required String chapterId,
+    required int offset,
+  }) async {
+    final tts = _tts;
+    if (tts == null ||
+        tts.closed ||
+        tts.book.bookId != bookId ||
+        tts.chapter.itemId != chapterId) {
+      return false;
+    }
+    await tts.openChapter(tts.index, offset: offset);
     return true;
   }
 
@@ -482,7 +514,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
         title: book.title,
         cover: book.coverUrl,
         chapters: book.chapters,
-        startIndex: tts.index,
+        startIndex: tts.canonicalIndex,
       );
       try {
         final override = AudioPlaybackScope.startListeningOverride;
@@ -552,7 +584,7 @@ class _AudioPlaybackScopeState extends State<AudioPlaybackScope> {
                 title: book.title,
                 cover: book.coverUrl,
                 chapters: book.chapters,
-                startIndex: session.index,
+                startIndex: session.canonicalIndex,
                 localOnly: book.localOnly,
                 chapterLoader: book.textLoader,
               ),
