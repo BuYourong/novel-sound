@@ -107,7 +107,10 @@ class ReaderTypographySettings extends StatelessWidget {
                   ),
                   child: slider,
                 )
-              : slider;
+              : Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  child: slider,
+                );
         },
       );
     }

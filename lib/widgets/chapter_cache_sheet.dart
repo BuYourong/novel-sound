@@ -169,6 +169,7 @@ class _ChapterCacheSheetState extends State<ChapterCacheSheet> {
           title: '章节缓存',
           closeTooltip: '关闭',
           scrollKey: const ValueKey('chapter-cache-scroll'),
+          groupChildren: false,
           children: children,
         );
     }
