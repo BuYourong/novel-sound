@@ -89,6 +89,8 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  tearDownAll(disposeReaderPortTestConfiguration);
+
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,
@@ -105,7 +107,8 @@ void main() {
           debugDefaultTargetPlatformOverride = null;
         });
 
-        await tester.pumpWidget(
+        await pumpReaderWidget(
+          tester,
           MaterialApp(
             home: ReaderPage(
               bookId: 'book-space-paged',
@@ -118,7 +121,7 @@ void main() {
             ),
           ),
         );
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
 
         int currentPage() => tester
             .widget<ReaderPagedView>(find.byType(ReaderPagedView))
@@ -127,24 +130,24 @@ void main() {
         expect(currentPage(), 0);
 
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(currentPage(), 1);
 
         // Ctrl+Space must be ignored (reserved for IME / OS).
         await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(currentPage(), 1);
 
         // Shift+Space turns back to the previous page.
         await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
         await tester.sendKeyEvent(LogicalKeyboardKey.space);
         await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-        await tester.pumpAndSettle();
+        await pumpReaderAndSettle(tester);
         expect(currentPage(), 0);
 
-        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpReaderWidget(tester, const SizedBox.shrink());
       },
     );
   }
@@ -163,7 +166,8 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       });
 
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: DesktopAppFrame(
             child: ReaderPage(
@@ -178,7 +182,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
 
       final listView = tester.widget<ListView>(
         find.byKey(const ValueKey('reader-paragraph-list')),
@@ -187,7 +191,7 @@ void main() {
       expect(controller.offset, 0);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final afterFirstSpace = controller.offset;
       expect(afterFirstSpace, greaterThan(0));
 
@@ -198,22 +202,22 @@ void main() {
       await tester.tap(
         find.descendant(of: sidebar, matching: find.byTooltip('搜索')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       final searchField = find.byKey(const ValueKey('reader-chapter-search'));
       expect(searchField, findsOneWidget);
       await tester.tap(searchField);
       await tester.pump();
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(controller.offset, afterFirstSpace);
 
       // Clear search, select a chapter from the sidebar, and confirm Space works again.
       await tester.tap(find.byTooltip('关闭搜索'));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.tap(
         find.descendant(of: sidebar, matching: find.text('第二章 归途')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(find.textContaining('第二章 归途'), findsWidgets);
       final chapterTwoController = tester
           .widget<ListView>(find.byKey(const ValueKey('reader-paragraph-list')))
@@ -221,10 +225,10 @@ void main() {
       expect(chapterTwoController.offset, 0);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(chapterTwoController.offset, greaterThan(0));
 
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -242,7 +246,8 @@ void main() {
         debugDefaultTargetPlatformOverride = null;
       });
 
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         MaterialApp(
           home: DesktopAppFrame(
             child: ReaderPage(
@@ -257,7 +262,7 @@ void main() {
           ),
         ),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
 
       // Before: normal desktop reader chrome + sidebar + mini-window toggle button.
       expect(find.byKey(const Key('desktop-window-bar')), findsOneWidget);
@@ -275,9 +280,9 @@ void main() {
       await tester.tap(
         find.byKey(const Key('desktop-reader-mini-window-toggle')),
       );
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.binding.setSurfaceSize(const Size(380, 520));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
 
       expect(
         DesktopPlatform.miniWindowMode.value,
@@ -300,7 +305,7 @@ void main() {
         0,
       );
       await tester.sendKeyEvent(LogicalKeyboardKey.space);
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       expect(
         tester.widget<ReaderPagedView>(find.byType(ReaderPagedView)).pageIndex,
         1,
@@ -313,9 +318,9 @@ void main() {
 
       // Restore normal window via restore button.
       await tester.tap(find.byKey(const Key('reader-mini-restore')));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
       await tester.binding.setSurfaceSize(const Size(1280, 800));
-      await tester.pumpAndSettle();
+      await pumpReaderAndSettle(tester);
 
       expect(DesktopPlatform.miniWindowMode.value, DesktopMiniWindowMode.none);
       expect(find.byKey(const Key('reader-mini-window-bar')), findsNothing);
@@ -326,7 +331,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 }
