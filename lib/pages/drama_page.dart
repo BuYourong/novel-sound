@@ -2306,12 +2306,10 @@ class _DramaPageState extends ConsumerState<DramaPage>
           child: Column(
             children: [
               Expanded(
-                child: VideoPlayerChrome(
+                child: VideoPlayerChrome.grouped(
                   key: const ValueKey('desktop-feed-player'),
                   player: _inline.player,
                   title: item.title,
-                  seriesTitle: item.title,
-                  synopsis: item.intro,
                   onWheelNavigate: (delta) => _desktopWheelDrama(items, delta),
                   episodes: _inline.episodes,
                   currentIndex: _inline.activeEpisodeIndex ?? 0,
@@ -2322,22 +2320,30 @@ class _DramaPageState extends ConsumerState<DramaPage>
                   onSelectEpisode: (index) =>
                       _inline.activate(item, startEpisodeIndex: index),
                   onError: (_) => _inline.error.value = '播放失败，请重试',
-                  onOpenSeriesDetail: () => _openSeriesDetail(item),
-                  onComments: () =>
-                      PlayletCommentPanel.show(context, seriesId: item.id),
-                  onOpenOfflineCache: _inline.episodes.isEmpty
-                      ? null
-                      : () => unawaited(_openFeedDownloadSheet()),
-                  onOpenListenMode: _inline.episodes.isEmpty
-                      ? null
-                      : () => unawaited(_openFeedListenMode()),
-                  onPlaybackRateChanged: _inline.selectRate,
-                  onPlaybackVolumeChanged: _inline.setVolume,
-                  defaultMute: _inline.muted.value,
-                  qualityVariants: _inline.variants,
-                  currentQualityUrl: _inline.currentVariant?.url,
-                  onQualitySelected: (variant) =>
-                      unawaited(_inline.switchVariant(variant)),
+                  series: PlayerSeriesChromeMeta(
+                    seriesTitle: item.title,
+                    synopsis: item.intro,
+                    onOpenSeriesDetail: () => _openSeriesDetail(item),
+                  ),
+                  community: PlayerCommunityChromeBinding(
+                    onOpenComments: () =>
+                        PlayletCommentPanel.show(context, seriesId: item.id),
+                  ),
+                  panel: PlayerPanelChromeBinding(
+                    onOpenOfflineCache: _inline.episodes.isEmpty
+                        ? null
+                        : () => unawaited(_openFeedDownloadSheet()),
+                    onOpenListenMode: _inline.episodes.isEmpty
+                        ? null
+                        : () => unawaited(_openFeedListenMode()),
+                    onPlaybackRateChanged: _inline.selectRate,
+                    onPlaybackVolumeChanged: _inline.setVolume,
+                    defaultMute: _inline.muted.value,
+                    qualityVariants: _inline.variants,
+                    currentQualityUrl: _inline.currentVariant?.url,
+                    onQualitySelected: (variant) =>
+                        unawaited(_inline.switchVariant(variant)),
+                  ),
                   child: Stack(
                     fit: StackFit.expand,
                     children: [
