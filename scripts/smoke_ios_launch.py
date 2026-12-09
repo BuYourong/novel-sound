@@ -10,10 +10,9 @@ import time
 
 
 started_at = time.monotonic()
-# macos-15 simulator startup is highly variable under a cold runner. A prior
-# successful run needed more than two minutes from `simctl launch` to the
-# backend/root-shell handshake, so keep the probe window wider than the old
-# 180-second budget while retaining a bounded failure.
+# One attempt hit the 180-second handshake deadline; the same App artifact
+# passed on rerun. Allow more startup headroom while keeping the health checks
+# and a bounded failure, without treating the timeout as proof of its cause.
 startup_timeout = 300
 
 
