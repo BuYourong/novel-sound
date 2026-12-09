@@ -393,9 +393,17 @@ class _StudyMini extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _Bar(width: 84, height: 4, color: ink.withValues(alpha: .85)),
+                      _Bar(
+                        width: 84,
+                        height: 4,
+                        color: ink.withValues(alpha: .85),
+                      ),
                       const SizedBox(height: 6),
-                      _Bar(width: 60, height: 4, color: muted.withValues(alpha: .5)),
+                      _Bar(
+                        width: 60,
+                        height: 4,
+                        color: muted.withValues(alpha: .5),
+                      ),
                     ],
                   ),
                 ),
