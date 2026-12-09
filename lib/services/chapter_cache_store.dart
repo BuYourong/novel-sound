@@ -635,6 +635,9 @@ class ChapterCacheStore implements ChapterCache {
     String url,
   ) => _offlineImages.read(bookId, chapterId, url);
 
+  Future<Map<String, int>> offlineIllustrationBytes(Iterable<String> bookIds) =>
+      _enqueue(() => _offlineImages.byteCountsByBook(bookIds));
+
   Future<bool> hasOfflineIllustrations(
     String bookId,
     String chapterId,
