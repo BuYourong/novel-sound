@@ -90,6 +90,8 @@ void main() {
     debugDefaultTargetPlatformOverride = null;
   });
 
+  tearDownAll(disposeReaderPortTestConfiguration);
+
   for (final platform in [
     TargetPlatform.windows,
     TargetPlatform.macOS,
@@ -146,7 +148,7 @@ void main() {
         await pumpReaderAndSettle(tester);
         expect(currentPage(), 0);
 
-        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpReaderWidget(tester, const SizedBox.shrink());
       },
     );
   }
@@ -227,7 +229,7 @@ void main() {
       await pumpReaderAndSettle(tester);
       expect(chapterTwoController.offset, greaterThan(0));
 
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 
@@ -330,7 +332,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
 
-      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpReaderWidget(tester, const SizedBox.shrink());
     },
   );
 }
