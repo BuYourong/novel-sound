@@ -115,25 +115,6 @@ class LibraryBackup {
       });
     }
 
-    ReaderMarksBackup? portableMarks;
-    if (readingMarks != null && !readingMarks.isEmpty) {
-      final filtered = ReaderMarksBackup(
-        bookmarks: [
-          for (final item in readingMarks.bookmarks)
-            if (include(item.bookId)) item,
-        ],
-        paragraphs: [
-          for (final item in readingMarks.paragraphs)
-            if (include(item.bookId)) item,
-        ],
-        selections: [
-          for (final item in readingMarks.selections)
-            if (include(item.bookId)) item,
-        ],
-      );
-      if (!filtered.isEmpty) portableMarks = filtered;
-    }
-
     // The same validation is used before export and before any restore writes.
     return LibraryBackup._fromJson({
       'format': _format,
@@ -151,7 +132,8 @@ class LibraryBackup {
       ],
       'excludedLocalRecords': excluded,
       if (portableGroups.isNotEmpty) 'groups': portableGroups,
-      if (portableMarks != null) 'readingMarks': portableMarks.toJson(),
+      if (readingMarks != null && !readingMarks.isEmpty)
+        'readingMarks': readingMarks.toJson(),
       'ai': ?aiData,
     });
   }
