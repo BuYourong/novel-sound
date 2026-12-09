@@ -100,3 +100,6 @@ try {
     if (-not $root.StartsWith($tempPrefix + 'windows-plugins-test-', [StringComparison]::OrdinalIgnoreCase)) { throw 'Unsafe test cleanup path' }
     if (Test-Path -LiteralPath $root) { Remove-Item -LiteralPath $root -Recurse -Force }
 }
+# Expected native failures above must not leak into the GitHub Actions pwsh wrapper.
+# This is reached only after all assertions and cleanup have succeeded.
+$global:LASTEXITCODE = 0
