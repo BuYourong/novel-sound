@@ -251,10 +251,9 @@ void main() {
       await pumpReaderWidget(tester, _app(_reader()));
       await pumpReaderAndSettle(tester);
       await _openMenu(tester);
-      // 「听书方式」在「听书」分类里；从坞上的「操作」进去后退回网格才能看到它。
-      await tester.tap(find.byKey(const ValueKey('reader-operations-entry')));
+      // 「听书方式」在「听书」分类里；从底部「界面」打开分类网格。
+      await tester.tap(find.byKey(const ValueKey('reader-settings')));
       await pumpReaderAndSettle(tester);
-      await backToReaderSettingsCategories(tester);
       await openReaderSettingsCategory(tester, 'listening');
       await tester.ensureVisible(find.text('听书方式'));
       await tester.tap(find.text('听书方式'));
@@ -324,10 +323,19 @@ void main() {
     await pumpReaderWidget(tester, _app(_reader(localOnly: true)));
     await pumpReaderAndSettle(tester);
     await _openMenu(tester);
-    expect(find.byKey(const ValueKey('reader-listen-entry')), findsNothing);
-    await tester.tap(find.byKey(const ValueKey('reader-operations-entry')));
+    expect(
+      find.byKey(const ValueKey('reader-dock-listen-entry')),
+      findsOneWidget,
+    );
+    expect(
+      tester
+          .getSemantics(find.byKey(const ValueKey('reader-dock-listen-entry')))
+          .getSemanticsData()
+          .hasAction(SemanticsAction.tap),
+      isFalse,
+    );
+    await tester.tap(find.byKey(const ValueKey('reader-settings')));
     await pumpReaderAndSettle(tester);
-    await backToReaderSettingsCategories(tester);
     await openReaderSettingsCategory(tester, 'listening');
     expect(find.text('听书方式'), findsNothing);
     expect(find.text('系统朗读'), findsNothing);

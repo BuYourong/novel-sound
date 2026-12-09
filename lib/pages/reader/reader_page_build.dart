@@ -594,34 +594,6 @@ extension _ReaderPageBuild on _ReaderPageState {
                         child: _buildReadingBackground(context),
                       ),
                     ),
-                    if (_controlsVisible)
-                      Positioned(
-                        right: 8,
-                        top: MediaQuery.paddingOf(context).top + 76,
-                        child: ReaderFloatingRail(
-                          settings: _menuSettings,
-                          style: _preferences.style,
-                          preset: preset,
-                          brightness: _preferences.brightness,
-                          followSystemBrightness:
-                              _preferences.followSystemBrightness,
-                          autoReadActive: _autoRead.isActive,
-                          chineseMode: ReaderContentConfig.global.integer(
-                            'chineseConverterType',
-                          ),
-                          onAction: (action) =>
-                              unawaited(_readerFloatingAction(action)),
-                          onBrightnessChanged: _changeBrightness,
-                          onFollowSystemBrightness: _followSystemBrightness,
-                          onThemeSelected: _selectReaderTheme,
-                          onPageAnimSelected: _selectReaderAnimation,
-                          onChineseModeSelected: (mode) => unawaited(
-                            ReaderContentConfig.saveGlobal({
-                              'chineseConverterType': mode,
-                            }).then((_) => _reloadReaderContentSettings()),
-                          ),
-                        ),
-                      ),
                     SafeArea(
                       child: Column(
                         children: [
@@ -794,18 +766,72 @@ extension _ReaderPageBuild on _ReaderPageState {
                       top: true,
                       child: _buildToolbar(preset, classic: classic),
                     ),
-                    Positioned(
-                      bottom: 0,
-                      left: 0,
-                      right: 0,
-                      child: AnimatedBuilder(
-                        animation: _chrome,
-                        child: _buildReaderControls(preset, classic: classic),
-                        builder: (context, child) => Offstage(
-                          offstage:
-                              _chrome.value == 0 || _settingsPreviewActive,
-                          child: child,
-                        ),
+                    Positioned.fill(
+                      child: Column(
+                        children: [
+                          // The rail shares the safe height left above all
+                          // bottom player rows and controls. It hides when no
+                          // complete 48dp target fits in a short viewport.
+                          Expanded(
+                            child:
+                                _controlsVisible &&
+                                    !_settingsPreviewActive &&
+                                    !_progressPreviewActive &&
+                                    _menuSettings.floatingRailVisible
+                                ? Padding(
+                                    padding: EdgeInsets.fromLTRB(
+                                      windowPadding.left + 8,
+                                      windowPadding.top + 76,
+                                      windowPadding.right + 8,
+                                      8,
+                                    ),
+                                    child: Align(
+                                      alignment: Alignment.topCenter,
+                                      child: ReaderFloatingRail(
+                                        settings: _menuSettings,
+                                        style: _preferences.style,
+                                        preset: preset,
+                                        brightness: _preferences.brightness,
+                                        followSystemBrightness:
+                                            _preferences.followSystemBrightness,
+                                        autoReadActive: _autoRead.isActive,
+                                        chineseMode: ReaderContentConfig.global
+                                            .integer('chineseConverterType'),
+                                        onAction: (action) => unawaited(
+                                          _readerFloatingAction(action),
+                                        ),
+                                        onBrightnessChanged: _changeBrightness,
+                                        onFollowSystemBrightness:
+                                            _followSystemBrightness,
+                                        onThemeSelected: _selectReaderTheme,
+                                        onPageAnimSelected:
+                                            _selectReaderAnimation,
+                                        onChineseModeSelected: (mode) => unawaited(
+                                          ReaderContentConfig.saveGlobal({
+                                            'chineseConverterType': mode,
+                                          }).then(
+                                            (_) =>
+                                                _reloadReaderContentSettings(),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : const SizedBox.shrink(),
+                          ),
+                          AnimatedBuilder(
+                            animation: _chrome,
+                            child: _buildReaderControls(
+                              preset,
+                              classic: classic,
+                            ),
+                            builder: (context, child) => Offstage(
+                              offstage:
+                                  _chrome.value == 0 || _settingsPreviewActive,
+                              child: child,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     if (classic)
@@ -921,8 +947,9 @@ extension _ReaderPageBuild on _ReaderPageState {
                           key: const ValueKey('reader-header-more'),
                           icon: CupertinoIcons.ellipsis,
                           label: '更多阅读操作',
-                          onPressed: () =>
-                              unawaited(_showReaderActions(anchor)),
+                          onPressed: () => unawaited(
+                            _showReaderActions(anchor, includeBookmarks: true),
+                          ),
                         ),
                       ),
                     ),
@@ -964,8 +991,8 @@ extension _ReaderPageBuild on _ReaderPageState {
 
   /// [keyPrefix] keeps the classic overflow menu's keys distinct from the
   /// toolbar's direct entries, which stay visible while the menu is open.
-  /// [includeBookmarks] adds the classic-only 书签 entry; the archive glass
-  /// dock already exposes it directly. [includeDisplayEntries] keeps
+  /// [includeBookmarks] exposes 书签 in the toolbar overflow.
+  /// [includeDisplayEntries] keeps
   /// 阅读设置/专注阅读·隐藏控件 in the menu for the archive toolbar; the
   /// classic chrome already exposes both (底板 设置 / 点正文中央).
   /// [compactWidth] shrinks the card to its labels for the classic reader.
@@ -1019,8 +1046,7 @@ extension _ReaderPageBuild on _ReaderPageState {
               order: 2,
               onPressed: () => Navigator.pop(menu, 'shelf'),
             ),
-            // 经典主题把底部动作行的 书签 移到这里；档案主题的玻璃坞仍直接
-            // 提供，不重复。
+            // The default eight tools leave bookmark management in overflow.
             if (includeBookmarks)
               GlassMenuItem(
                 key: ValueKey('${keyPrefix}reader-bookmarks-entry'),
@@ -1028,6 +1054,14 @@ extension _ReaderPageBuild on _ReaderPageState {
                 label: '书签',
                 order: 3,
                 onPressed: () => Navigator.pop(menu, 'bookmarks'),
+              ),
+            if (includeDisplayEntries && !_loading && _progressReady)
+              GlassMenuItem(
+                key: ValueKey('${keyPrefix}reader-find-entry'),
+                icon: CupertinoIcons.search,
+                label: '本章查找',
+                order: 4,
+                onPressed: () => Navigator.pop(menu, 'find'),
               ),
             // 经典主题的菜单只保留动作项；阅读设置与隐藏控件分别由底板“设置”
             // 和点击正文中央承担，菜单里不再重复。
@@ -1064,6 +1098,8 @@ extension _ReaderPageBuild on _ReaderPageState {
         await toggleShelf(context, _shelfEntry);
       case 'bookmarks':
         await _showBookmarks();
+      case 'find':
+        await _showFind();
       case 'settings':
         await _showAppearanceSettings();
       case 'hide':
@@ -1198,7 +1234,24 @@ extension _ReaderPageBuild on _ReaderPageState {
                   section: ReaderSettingsSection.operations,
                 ),
                 onFind: _loading || !_progressReady ? null : _showFind,
-                onAi: _currentAiView?.aiEnabled == true ? _showAiPanel : null,
+                onSearch: _loading || !_progressReady ? null : _showFullSearch,
+                onAutoTurn: _toggleAutoTurn,
+                autoTurnActive: _autoRead.isActive,
+                onReplace: _showTextReplacement,
+                onListen:
+                    !_supportsReaderListening ||
+                        _loading ||
+                        _error != null ||
+                        _openingListening
+                    ? null
+                    : () => unawaited(
+                        _openListening(fromPage: true, keepControls: true),
+                      ),
+                onSettings: () =>
+                    unawaited(_selectReaderTool(ReaderBottomTool.more)),
+                menuSettings: _menuSettings,
+                onToolSelected: (tool) => unawaited(_selectReaderTool(tool)),
+                onAi: _showAiPanel,
                 aiLabel: _currentAiView?.hasCache == true ? 'AI 已校对' : 'AI 校对',
               ),
       ),
