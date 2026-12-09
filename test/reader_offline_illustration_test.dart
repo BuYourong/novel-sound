@@ -1,11 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/services/chapter_download.dart';
+import 'package:fqapp/services/chapter_illustration_download.dart';
 import 'package:fqapp/services/chapter_text_formatter.dart';
 import 'package:fqapp/services/legacy_encrypted_hive_migration.dart';
 import 'package:fqapp/services/secure_key_provider.dart';
@@ -207,6 +209,187 @@ void main() {
     );
     expect(await store.offlineIllustration('other', 'chapter', _url), png);
   });
+
+  test(
+    'downloadChapterIllustration times out when send hangs before abort attaches',
+    () async {
+      final hanging = _HangingSendClient();
+      addTearDown(hanging.close);
+      await expectLater(
+        downloadChapterIllustration(
+          hanging,
+          _url,
+          timeout: const Duration(milliseconds: 120),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+    },
+  );
+
+  test(
+    'downloadChapterIllustration times out on a real stalled body stream',
+    () async {
+      final savedOverrides = HttpOverrides.current;
+      HttpOverrides.global = null;
+      addTearDown(() => HttpOverrides.global = savedOverrides);
+
+      final stall = Completer<void>();
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() async {
+        if (!stall.isCompleted) stall.complete();
+        await server.close(force: true);
+      });
+      server.listen((request) async {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentType = ContentType('image', 'png');
+        request.response.add([0x89, 0x50, 0x4e, 0x47]);
+        await request.response.flush();
+        await stall.future;
+      });
+
+      final client = http.Client();
+      addTearDown(client.close);
+      await expectLater(
+        downloadChapterIllustration(
+          client,
+          'http://127.0.0.1:${server.port}/stalled.png',
+          timeout: const Duration(seconds: 2),
+          chunkTimeout: const Duration(milliseconds: 150),
+        ),
+        throwsA(isA<TimeoutException>()),
+      );
+    },
+  );
+
+  test(
+    'offline illustrations count toward cached byte stats and respect total budget',
+    () async {
+      final budgeted = ChapterCacheStore(maxOfflineImageBytes: 200);
+      await budgeted.write(
+        bookId: 'book',
+        chapterId: 'chapter',
+        title: '正文',
+        text: '章节正文',
+        pinned: true,
+      );
+      final textOnlyBytes = (await budgeted.stats(bookId: 'book')).byteCount;
+      expect(textOnlyBytes, greaterThan(0));
+
+      final imgA = Uint8List.fromList(List.filled(80, 1));
+      final imgB = Uint8List.fromList(List.filled(150, 2));
+      expect(
+        await budgeted.saveOfflineIllustration(
+          'book',
+          'chapter',
+          'https://images.example.test/a.png',
+          imgA,
+        ),
+        isTrue,
+      );
+      expect(
+        (await budgeted.stats(bookId: 'book')).byteCount,
+        textOnlyBytes + 80,
+      );
+      expect(
+        (await budgeted.books()).single.stats.byteCount,
+        textOnlyBytes + 80,
+      );
+      expect(
+        (await budgeted.verifiedBooks()).single.stats.byteCount,
+        textOnlyBytes + 80,
+      );
+
+      // 80 + 150 > 200 budget -> rejected without overwriting existing bytes.
+      expect(
+        await budgeted.saveOfflineIllustration(
+          'book',
+          'chapter',
+          'https://images.example.test/b.png',
+          imgB,
+        ),
+        isFalse,
+      );
+      expect(
+        (await budgeted.stats(bookId: 'book')).byteCount,
+        textOnlyBytes + 80,
+      );
+
+      expect(
+        await budgeted.removeOfflineIllustration(
+          'book',
+          'chapter',
+          'https://images.example.test/a.png',
+        ),
+        isTrue,
+      );
+      expect((await budgeted.stats(bookId: 'book')).byteCount, textOnlyBytes);
+      expect(
+        await budgeted.saveOfflineIllustration(
+          'book',
+          'chapter',
+          'https://images.example.test/b.png',
+          imgB,
+        ),
+        isTrue,
+      );
+      expect(
+        (await budgeted.stats(bookId: 'book')).byteCount,
+        textOnlyBytes + 150,
+      );
+    },
+  );
+
+  test(
+    'Windows missing HEIF decoder reports explicit extension hint on batch download',
+    () async {
+      const heicChannel = MethodChannel('fqapp/heic_images');
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(heicChannel, (_) async {
+        throw MissingPluginException('missing heif');
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(heicChannel, null));
+
+      final heifBytes = Uint8List.fromList([
+        0x00, 0x00, 0x00, 0x18,
+        0x66, 0x74, 0x79, 0x70, // 'ftyp'
+        0x68, 0x65, 0x69, 0x63, // 'heic'
+        0x00, 0x00, 0x00, 0x00,
+        0x6d, 0x69, 0x66, 0x31, // 'mif1'
+        0x00, 0x00, 0x00, 0x00,
+      ]);
+      final download = ChapterDownload(
+        cache: store,
+        book: _book,
+        loader: (_) async => ChapterContent(
+          blocks: const [
+            ChapterParagraph('测试正文'),
+            ChapterImage(url: 'https://images.example.test/c.heic'),
+          ],
+        ).toCacheText(),
+      );
+      addTearDown(download.dispose);
+
+      await http.runWithClient(
+        () =>
+            download.start(startIndex: 0, count: 1, includeIllustrations: true),
+        () => MockClient((_) async => http.Response.bytes(heifBytes, 200)),
+      );
+      expect(download.value.completed, 1);
+      expect(download.value.incompleteImages, 1);
+      expect(download.value.message, contains('Microsoft Store'));
+      expect(download.value.message, contains('HEIF'));
+    },
+    skip: !Platform.isWindows,
+  );
+}
+
+class _HangingSendClient extends http.BaseClient {
+  final Completer<http.StreamedResponse> _never =
+      Completer<http.StreamedResponse>();
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) => _never.future;
 }
 
 Future<void> _expectPainted(WidgetTester tester, Finder image) async {

@@ -7,6 +7,7 @@ import '../models/media_item.dart';
 import 'chapter_cache_store.dart';
 import 'chapter_illustration_download.dart';
 import 'chapter_text_formatter.dart';
+import 'wic_heif_decoder.dart';
 
 typedef _ChapterPrefetch = ({ChapterContent? content, Object? error});
 
@@ -93,6 +94,7 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         .toList(growable: false);
     var completed = 0;
     var incompleteImages = 0;
+    var heifUnsupported = false;
     final offline = includeIllustrations && cache is ChapterCacheStore
         ? cache as ChapterCacheStore
         : null;
@@ -173,15 +175,20 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
           );
         }
         if (!_alive(job)) return;
-        final imagesReady = offline == null
-            ? !content.needsImageRefresh()
-            : await _downloadIllustrations(
-                job,
-                chapter,
-                content,
-                offline,
-                imageClient!,
-              );
+        final bool imagesReady;
+        if (offline == null) {
+          imagesReady = !content.needsImageRefresh();
+        } else {
+          final outcome = await _downloadIllustrations(
+            job,
+            chapter,
+            content,
+            offline,
+            imageClient!,
+          );
+          imagesReady = outcome.complete;
+          if (outcome.heifUnsupported) heifUnsupported = true;
+        }
         if (!_alive(job)) return;
         completed++;
         if (!imagesReady) incompleteImages++;
@@ -201,6 +208,8 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         message: offline != null
             ? (incompleteImages == 0
                   ? '正文和插图已下载，可离线阅读'
+                  : heifUnsupported
+                  ? '已保存 $completed 章正文，其中 $incompleteImages 章含 HEIF 插图未下载，请在 Microsoft Store 安装 HEIF 与 HEVC 扩展后重试'
                   : '已保存 $completed 章正文，其中 $incompleteImages 章的插图未下载完，可联网重试')
             : (incompleteImages == 0
                   ? '缓存完成，可从书架的离线缓存入口继续阅读'
@@ -286,7 +295,7 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         );
   }
 
-  Future<bool> _downloadIllustrations(
+  Future<({bool complete, bool heifUnsupported})> _downloadIllustrations(
     int job,
     Chapter chapter,
     ChapterContent content,
@@ -294,19 +303,28 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
     http.Client client,
   ) async {
     var complete = content.illustrationsChecked;
+    var heifUnsupported = false;
     for (final url in content.images.map((image) => image.url).toSet()) {
-      if (!_alive(job)) return false;
+      if (!_alive(job)) {
+        return (complete: false, heifUnsupported: heifUnsupported);
+      }
       try {
         if (await offline.hasOfflineIllustrations(book.id, chapter.itemId, [
           url,
         ])) {
           continue;
         }
-        if (!_alive(job)) return false;
+        if (!_alive(job)) {
+          return (complete: false, heifUnsupported: heifUnsupported);
+        }
         final bytes = await downloadChapterIllustration(client, url);
-        if (!_alive(job)) return false;
+        if (!_alive(job)) {
+          return (complete: false, heifUnsupported: heifUnsupported);
+        }
         await verifyChapterIllustration(bytes);
-        if (!_alive(job)) return false;
+        if (!_alive(job)) {
+          return (complete: false, heifUnsupported: heifUnsupported);
+        }
         if (!await offline.saveOfflineIllustration(
           book.id,
           chapter.itemId,
@@ -315,12 +333,15 @@ class ChapterDownload extends ValueNotifier<ChapterDownloadState> {
         )) {
           complete = false;
         }
+      } on ReaderImageFailure catch (error) {
+        if (!error.retryable) heifUnsupported = true;
+        complete = false;
       } catch (_) {
         // One missing illustration should not discard text or stop the batch.
         complete = false;
       }
     }
-    return complete;
+    return (complete: complete, heifUnsupported: heifUnsupported);
   }
 
   Future<ChapterContent> _fetch(Chapter chapter) async {

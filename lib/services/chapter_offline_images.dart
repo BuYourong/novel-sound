@@ -11,6 +11,7 @@ class ChapterOfflineImages {
 
   static const _name = 'chapter_offline_images_v1';
   static const maxImageBytes = 16 * 1024 * 1024;
+  static const defaultMaxTotalBytes = 512 * 1024 * 1024;
   final HiveInterface _hive;
   Future<LazyBox<Uint8List>>? _opening;
 
@@ -66,7 +67,9 @@ class ChapterOfflineImages {
         urls.every((url) => box.containsKey(_key(bookId, chapterId, url)));
   }
 
-  Future<void> write(
+  /// Stores [bytes] and returns the net byte-size delta against any replaced
+  /// entry for the same normalized key.
+  Future<int> write(
     String bookId,
     String chapterId,
     String url,
@@ -76,7 +79,38 @@ class ChapterOfflineImages {
       throw const FormatException('图片大小不适合离线保存');
     }
     final box = (await _box(create: true))!;
-    await box.put(_key(bookId, chapterId, url), bytes);
+    final key = _key(bookId, chapterId, url);
+    final previous = box.containsKey(key)
+        ? (await box.get(key))?.length ?? 0
+        : 0;
+    await box.put(key, bytes);
+    return bytes.length - previous;
+  }
+
+  /// Removes one stored offline illustration and returns the removed byte size
+  /// (0 when absent).
+  Future<int> remove(String bookId, String chapterId, String url) async {
+    final box = await _box();
+    if (box == null) return 0;
+    final key = _key(bookId, chapterId, url);
+    if (!box.containsKey(key)) return 0;
+    final removed = (await box.get(key))?.length ?? 0;
+    await box.delete(key);
+    return removed;
+  }
+
+  /// Sums stored offline illustration bytes for [bookId]. Used only by
+  /// aggregate reconciliation scans, not hot list queries.
+  Future<int> byteCountForBook(String bookId) async {
+    final box = await _box();
+    if (box == null) return 0;
+    final prefix = '${_digest(bookId)}:';
+    var total = 0;
+    for (final key in box.keys) {
+      if (key is! String || !key.startsWith(prefix)) continue;
+      total += (await box.get(key))?.length ?? 0;
+    }
+    return total;
   }
 
   Future<void> clear({String? bookId}) async {
