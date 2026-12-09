@@ -300,4 +300,62 @@ void main() {
     expect(find.byType(HomeStreamFooter), findsOneWidget);
     expect(find.text('已经到底了'), findsOneWidget);
   });
+
+  testWidgets('书评预览与详情行在 authorLiked 为 true 时展示作者赞过胶囊', (tester) async {
+    const liked = BookComment(
+      id: 'liked_review',
+      userName: '铁粉读者',
+      text: '写得太棒了',
+      score: 10,
+      authorLiked: true,
+    );
+    const plain = BookComment(
+      id: 'plain_review',
+      userName: '普通读者',
+      text: '路过看看',
+      score: 8,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SingleChildScrollView(
+            child: Column(
+              children: [
+                DetailReviews(
+                  page: const BookCommentPage(
+                    comments: [liked, plain],
+                    totalCount: 2,
+                    hasMore: false,
+                  ),
+                  bookId: 'book_liked',
+                  onOpenAll: () {},
+                ),
+                const DetailCommentTile(comment: liked),
+                const DetailCommentTile(comment: plain),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('detail_preview_author_liked_liked_review')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('detail_preview_author_liked_plain_review')),
+      findsNothing,
+    );
+    expect(
+      find.byKey(const ValueKey('detail_author_liked_badge_liked_review')),
+      findsOneWidget,
+    );
+    expect(
+      find.byKey(const ValueKey('detail_author_liked_badge_plain_review')),
+      findsNothing,
+    );
+    expect(find.text('作者赞过'), findsNWidgets(2));
+  });
 }
