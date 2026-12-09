@@ -36,6 +36,11 @@ Windows CMake 直接使用 `prebuilt/core/` 的 Windows x64 成品并按 `fqapi_
 构建脚本对中文工作区使用临时英文目录联接，不移动源码。
 Flutter 插件需要开发者模式或符号链接权限；本机 `.tools/flutter` 已使用仅限该工具副本的目录联接兼容处理。
 普通构建和 Windows CI 使用官方 Flutter SDK，不要求修改 SDK。
+Windows CMake 配置会执行 `scripts/prepare_windows_plugins.ps1`，把固定版本的
+`media_kit_libs_windows_video 1.0.11` 和 `smtc_windows 1.1.0` 复制到当前构建目录的
+`fqapp_plugins/` 后修复 CMake 命令及 cargokit 的隐藏目录解析；共享 Pub 缓存保持原样。
+这同时适用于直接运行 `flutter build windows` 和 CI。脚本校验版本及待改文件内容，
+依赖升级或内容变化会停止配置并要求重新审查补丁；路径解析失败也会停止构建。
 若复现 Flutter 3.44.6 在路由/提示层切换时的 Windows 无障碍树崩溃，
 可对专用 SDK 显式使用 `-ApplySemanticsBackport`，或单独运行
 `scripts/prepare_flutter_windows.ps1`；出处和回归用例见 `scripts/patches/README.md`。
