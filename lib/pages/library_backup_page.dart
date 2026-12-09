@@ -162,6 +162,7 @@ class _LibraryBackupPageState extends State<LibraryBackupPage> {
                   'AI 反馈、保护、提示词和用量已一并导出，API Key 不在文件中。\n'
                   '将这个文件传到新设备，在本页选择导入即可。'
                   '${_service.lastAiExportNote == null ? '' : '\n${_service.lastAiExportNote}'}'
+                  '${_service.lastReadingMarksExportNote == null ? '' : '\n${_service.lastReadingMarksExportNote}'}'
                   '${backup.excludedLocalRecords > 0 ? '\n已排除 ${backup.excludedLocalRecords} 条本地书籍相关记录。' : ''}'
                   '${groupsReady ? '' : '\n本次备份不含书架分组。'}'
             : '已取消导出';

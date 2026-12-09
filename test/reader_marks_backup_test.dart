@@ -88,6 +88,54 @@ void main() {
     );
   });
 
+  test('capture excludes local_ book bookmarks and underlines', () {
+    const localBookmark = ReaderBookmark(
+      bookId: 'local_txt_1',
+      chapterId: 'ch1',
+      title: '本地书签',
+      text: '本地摘录',
+      sourceOffset: 2,
+      createdAt: 100,
+    );
+    const localParagraph = ReaderUnderline(
+      bookId: 'local_txt_1',
+      chapterId: 'ch1',
+      blockIndex: 1,
+      text: '本地段落划线',
+      createdAt: 101,
+    );
+    const localSelection = ReaderRangeUnderline(
+      bookId: 'local_txt_1',
+      chapterId: 'ch1',
+      start: 0,
+      end: 3,
+      text: '本地选区',
+      createdAt: 102,
+    );
+
+    final mixed = _backup(
+      marks: ReaderMarksBackup(
+        bookmarks: [_bookmark, localBookmark],
+        paragraphs: [_paragraph, localParagraph],
+        selections: [_selection, localSelection],
+      ),
+    );
+    expect(mixed.excludedLocalRecords, 3);
+    expect(mixed.readingMarks!.bookmarks.map((b) => b.bookId), ['shuqi:456']);
+    expect(mixed.readingMarks!.paragraphs.map((u) => u.bookId), ['shuqi:456']);
+    expect(mixed.readingMarks!.selections.map((u) => u.bookId), ['shuqi:456']);
+
+    final localOnly = _backup(
+      marks: ReaderMarksBackup(
+        bookmarks: [localBookmark],
+        paragraphs: [localParagraph],
+        selections: [localSelection],
+      ),
+    );
+    expect(localOnly.excludedLocalRecords, 3);
+    expect(localOnly.readingMarks, isNull);
+  });
+
   group('isolated stores', () {
     late Directory directory;
     final bookmarks = ReaderBookmarkStore.instance;
@@ -170,6 +218,23 @@ void main() {
           _paragraph.key,
         );
         expect(await limited.loadBookRanges('shuqi:456'), isEmpty);
+      },
+    );
+
+    test(
+      'capture degrades gracefully when bookmark store is unavailable',
+      () async {
+        await underlines.add(_paragraph);
+        ReaderBookmarkStore.hiveReady = false;
+        final service = LibraryBackupService();
+        final backup = await service.capture(
+          includeAi: false,
+          includeReadingMarks: true,
+        );
+        expect(service.lastReadingMarksExportNote, contains('书签'));
+        expect(backup.readingMarks, isNotNull);
+        expect(backup.readingMarks!.bookmarks, isEmpty);
+        expect(backup.readingMarks!.paragraphs.single.key, _paragraph.key);
       },
     );
   });

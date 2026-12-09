@@ -23,6 +23,7 @@ class LibraryBackupService {
 
   AiBackupRestoreResult? lastAiRestore;
   ({int bookmarks, int underlines})? lastReadingMarksRestore;
+  String? lastReadingMarksExportNote;
   String? lastAiExportNote;
   AiExportStatus lastAiExportStatus = AiExportStatus.notRequested;
 
@@ -39,15 +40,37 @@ class LibraryBackupService {
     }
     final snapshot = await library.backupSnapshot();
     final shelf = shelfStore.records();
+    lastReadingMarksExportNote = null;
     ReaderMarksBackup? marks;
     if (includeReadingMarks) {
-      final bookmarks = await ReaderBookmarkStore.instance.backupSnapshot();
-      final underlines = await ReaderUnderlineStore.instance.backupSnapshot();
-      marks = ReaderMarksBackup(
+      final unavailable = <String>[];
+      var bookmarks = const <ReaderBookmark>[];
+      var paragraphs = const <ReaderUnderline>[];
+      var selections = const <ReaderRangeUnderline>[];
+      try {
+        bookmarks = await ReaderBookmarkStore.instance.backupSnapshot();
+      } catch (error) {
+        unavailable.add('书签（$error）');
+      }
+      try {
+        final underlines = await ReaderUnderlineStore.instance.backupSnapshot();
+        paragraphs = underlines.paragraphs;
+        selections = underlines.selections;
+      } catch (error) {
+        unavailable.add('划线（$error）');
+      }
+      if (unavailable.isNotEmpty) {
+        // Broken/unready reading-mark storage must not block exporting the
+        // user's shelf and progress; report what was omitted.
+        lastReadingMarksExportNote =
+            '阅读标记暂不可用，本次备份未包含：${unavailable.join('、')}';
+      }
+      final candidate = ReaderMarksBackup(
         bookmarks: bookmarks,
-        paragraphs: underlines.paragraphs,
-        selections: underlines.selections,
+        paragraphs: paragraphs,
+        selections: selections,
       );
+      if (!candidate.isEmpty) marks = candidate;
     }
     final readingMarks = marks;
     lastAiExportNote = null;
@@ -114,6 +137,14 @@ class LibraryBackupService {
         lastAiExportNote = '备份超过 16 MB，已省略试验明细；反馈、保护和提示词仍完整。';
         return compact.backup;
       }
+    }
+    if (readingMarks != null &&
+        !readingMarks.isEmpty &&
+        (await build(null)).sizeError != null) {
+      throw const FormatException(
+        '备份仍超过 16 MB（书签、划线或历史记录过大）。请先清理部分历史或阅读标记后重试；'
+        '不会生成缺少必需分段的备份。',
+      );
     }
     throw const FormatException(
       'AI 数据仍超过 16 MB。请使用「按书导出 AI 资产」，或先清理部分历史后重试；'
