@@ -128,6 +128,7 @@ class BookComment {
       readSeconds: _int(raw['read_duration']),
       createdAt: _timestamp(raw['create_timestamp']),
       userName: _string(userMap['user_name']),
+      userId: _string(userMap['user_id']),
       userAvatar: parseCommentAvatarUrl(userMap['user_avatar']),
       isAuthor: userMap['is_author'] == true,
       authorLiked: _authorLikedOf(raw),

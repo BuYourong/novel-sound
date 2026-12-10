@@ -420,6 +420,24 @@ class _CommentRowState extends State<_CommentRow>
   @override
   Widget build(BuildContext context) {
     super.build(context);
+    final page = _replies;
+    if (page != null && !identical(page, _lastBuiltReplyPage)) {
+      _lastBuiltReplyPage = page;
+      AppLog.d(
+        'reader-replies',
+        'event=build comment=${comment.id} loaded=${page.replies.length} '
+            'hasMore=${page.hasMore} collapsed=$_repliesCollapsed',
+      );
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || !identical(page, _replies)) return;
+        AppLog.d(
+          'reader-replies',
+          'event=post_frame comment=${comment.id} loaded=${page.replies.length} '
+              'framesEnabled=${WidgetsBinding.instance.framesEnabled} '
+              'lifecycle=${WidgetsBinding.instance.lifecycleState?.name}',
+        );
+      });
+    }
     return _buildRow(context);
   }
 
@@ -433,6 +451,7 @@ class _CommentRowState extends State<_CommentRow>
   bool get _bodyCollapsed => !_bodyExpanded && _long;
 
   CommentReplyPage? _replies;
+  CommentReplyPage? _lastBuiltReplyPage;
   bool _repliesCollapsed = false;
   bool _loading = false;
   bool _failed = false;
@@ -540,6 +559,13 @@ class _CommentRowState extends State<_CommentRow>
         }
         _loading = false;
       });
+      AppLog.d(
+        'reader-replies',
+        'event=apply comment=$commentId cursorIn=${cursor ?? ""} '
+            'cursorOut=${page.cursor} before=${previous?.replies.length ?? 0} '
+            'parsed=${page.replies.length} appended=${appended.length} '
+            'after=${_replies?.replies.length ?? 0} hasMore=${page.hasMore}',
+      );
       updateKeepAlive();
     } catch (error) {
       AppLog.w(
@@ -867,6 +893,7 @@ class _CommentRowState extends State<_CommentRow>
                     key: ValueKey('reader_reply_list_${comment.id}'),
                     page: loaded,
                     commentAuthor: comment.userName,
+                    commentAuthorId: comment.userId,
                     textColor: textColor,
                     mutedColor: mutedColor,
                     mentionColor: widget.mentionColor,
@@ -923,6 +950,7 @@ class _CommentRowState extends State<_CommentRow>
 class _ReplyList extends StatelessWidget {
   final CommentReplyPage page;
   final String commentAuthor;
+  final String commentAuthorId;
   final Color textColor;
   final Color mutedColor;
   final Color mentionColor;
@@ -931,6 +959,7 @@ class _ReplyList extends StatelessWidget {
     super.key,
     required this.page,
     required this.commentAuthor,
+    required this.commentAuthorId,
     required this.textColor,
     required this.mutedColor,
     required this.mentionColor,
@@ -948,7 +977,11 @@ class _ReplyList extends StatelessWidget {
           if (i > 0) const SizedBox(height: 10),
           _ReplyTile(
             reply: page.replies[i],
-            commentAuthor: commentAuthor,
+            targetLabel: page.replies[i].replyTargetLabel(
+              commentAuthor,
+              commentAuthorId: commentAuthorId,
+              loadedReplies: page.replies,
+            ),
             textColor: textColor,
             mutedColor: mutedColor,
             mentionColor: mentionColor,
@@ -961,14 +994,14 @@ class _ReplyList extends StatelessWidget {
 
 class _ReplyTile extends StatelessWidget {
   final CommentReply reply;
-  final String commentAuthor;
+  final String targetLabel;
   final Color textColor;
   final Color mutedColor;
   final Color mentionColor;
 
   const _ReplyTile({
     required this.reply,
-    required this.commentAuthor,
+    required this.targetLabel,
     required this.textColor,
     required this.mutedColor,
     required this.mentionColor,
@@ -1023,9 +1056,7 @@ class _ReplyTile extends StatelessWidget {
                   style: TextStyle(color: textColor, fontSize: 16, height: 1.5),
                   children: [
                     TextSpan(
-                      text: reply.text.isEmpty
-                          ? reply.replyTargetLabel(commentAuthor)
-                          : '${reply.replyTargetLabel(commentAuthor)}：',
+                      text: reply.text.isEmpty ? targetLabel : '$targetLabel：',
                       style: TextStyle(color: mentionColor),
                     ),
                     if (reply.text.isNotEmpty)

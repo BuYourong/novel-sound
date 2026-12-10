@@ -225,13 +225,28 @@ void main() {
                 cursors.add(cursor);
                 return switch (cursor) {
                   null => const CommentReplyPage(
-                    replies: [CommentReply(id: 'r1', text: 'cached first')],
+                    replies: [
+                      CommentReply(
+                        id: 'r1',
+                        text: 'cached first',
+                        replyToReplyId: 'r2',
+                        hasReplyTarget: true,
+                      ),
+                    ],
                     cursor: 'A',
                     hasMore: true,
                   ),
                   'A' => const CommentReplyPage(cursor: 'B', hasMore: true),
                   _ => const CommentReplyPage(
-                    replies: [CommentReply(id: 'r2', text: 'after empty page')],
+                    replies: [
+                      CommentReply(
+                        id: 'r2',
+                        text: 'after empty page',
+                        userName: '后加载的读者',
+                        replyToReplyId: 'r1',
+                        hasReplyTarget: true,
+                      ),
+                    ],
                   ),
                 };
               },
@@ -242,6 +257,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('展开 2 条回复'));
       await tester.pumpAndSettle();
+      expect(
+        find.textContaining('回复对象未知：cached first', findRichText: true),
+        findsOneWidget,
+      );
       await tester.tap(find.text('继续展开'));
       await tester.pumpAndSettle();
       expect(cursors, [null, 'A']);
@@ -263,6 +282,10 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('继续展开'), findsNothing);
+      expect(
+        find.textContaining('回复 @后加载的读者：cached first', findRichText: true),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );

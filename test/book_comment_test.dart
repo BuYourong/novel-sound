@@ -35,6 +35,7 @@ void main() {
           'create_timestamp': 1756000000,
           'user_info': {
             'user_name': '惟有春来报',
+            'user_id': 'review-author',
             'user_avatar': 'https://example.test/a.jpg',
             'is_author': false,
           },
@@ -81,6 +82,7 @@ void main() {
     expect(first.id, '7604874818993046297');
     expect(first.text, '作为一本甜文，实属上品。');
     expect(first.userName, '惟有春来报');
+    expect(first.userId, 'review-author');
     expect(first.userAvatar, 'https://example.test/a.jpg');
     expect(first.diggCount, 65);
     expect(first.replyCount, 4);
