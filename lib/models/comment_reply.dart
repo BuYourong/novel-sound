@@ -93,7 +93,7 @@ class CommentReply {
       text: text,
       imageUrls: imageUrls,
       userName: _string(baseMap['user_name']),
-      userAvatar: _string(baseMap['user_avatar']),
+      userAvatar: parseCommentAvatarUrl(baseMap['user_avatar']),
       diggCount: _int(statMap['digg_count']),
       createdAt: _timestamp(common['create_timestamp']),
       replyToUserName: _replyToNickname(recipient),

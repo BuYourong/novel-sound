@@ -1,10 +1,22 @@
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:fqapp/models/book_comment.dart';
+import 'package:fqapp/models/comment_image.dart';
 
 /// Mirrors a live `/api/v1/books/{id}/comments` response: entries carry `text`
 /// and a 0-10 integer `score`, while the page counters sit next to the list.
 void main() {
+  test('avatar HTTPS upgrade preserves signed path and query', () {
+    const raw = 'http://p3-reading-sign.fqnovelpic.com/a~x.heic?sig=a%2Fb&x=1';
+    expect(parseCommentAvatarUrl(raw), 'https${raw.substring(4)}');
+    expect(
+      parseCommentAvatarUrl('https://cdn.example/avatar.jpg'),
+      'https://cdn.example/avatar.jpg',
+    );
+    for (final invalid in [null, '', ' ', 'file:///avatar', 'not a URL']) {
+      expect(parseCommentAvatarUrl(invalid), isEmpty);
+    }
+  });
   Map<String, dynamic> payload({Map<String, dynamic>? overrides}) => {
     'data': {
       'comment_cnt': 6530,
