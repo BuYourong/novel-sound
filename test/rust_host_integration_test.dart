@@ -88,9 +88,22 @@ void main() {
     mockOrigin = 'http://127.0.0.1:${mock.port}';
     mock.listen((request) async {
       mockRequests.add(request.uri);
-      final body = await utf8.decoder.bind(request).join();
-      if (body.isNotEmpty) {
-        mockBodies.add(Map<String, dynamic>.from(jsonDecode(body) as Map));
+      final bytes = await request.fold<List<int>>(
+        [],
+        (all, chunk) => all..addAll(chunk),
+      );
+      // Playback requests carry compressed/binary data. Only the comment JSON
+      // request is inspected here; consuming other bodies must not decode them
+      // as text or fail an unrelated test through this server's async listener.
+      if (bytes.isNotEmpty &&
+          request.headers.contentType?.mimeType == 'application/json') {
+        final decoded =
+            request.headers.value(HttpHeaders.contentEncodingHeader) == 'gzip'
+            ? gzip.decode(bytes)
+            : bytes;
+        mockBodies.add(
+          Map<String, dynamic>.from(jsonDecode(utf8.decode(decoded)) as Map),
+        );
       }
       final delay = mockDelay;
       if (delay > Duration.zero) {
