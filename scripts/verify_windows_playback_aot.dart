@@ -1,0 +1,97 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:media_kit/media_kit.dart';
+
+Future<void> _until(FutureOr<bool> Function() condition, String stage) async {
+  final deadline = DateTime.now().add(const Duration(seconds: 15));
+  while (!(await condition())) {
+    if (DateTime.now().isAfter(deadline)) {
+      throw StateError('Playback verification timed out: $stage');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+  }
+}
+
+Future<void> main() async {
+  final sw = Stopwatch()..start();
+  void logStage(String label) => stdout.writeln(
+    '[windows_playback_aot +${sw.elapsedMilliseconds}ms] $label',
+  );
+
+  final source = Platform.environment['FQAPP_TEST_MEDIA'];
+  if (source == null || source.isEmpty) {
+    throw StateError('FQAPP_TEST_MEDIA must point to a synthetic media clip');
+  }
+  final libmpvPath =
+      Platform.environment['LIBMPV_LIBRARY_PATH'] ??
+      File(
+        '${Directory.current.path}/build/windows/x64/runner/Release/libmpv-2.dll',
+      ).path;
+
+  logStage('init start (libmpv=$libmpvPath, source=$source)');
+  MediaKit.ensureInitialized(libmpv: libmpvPath);
+  logStage('MediaKit.ensureInitialized done');
+
+  final player = Player(
+    configuration: const PlayerConfiguration(
+      vo: 'null',
+      logLevel: MPVLogLevel.warn,
+    ),
+  );
+  final errors = <String>[];
+  final errorSub = player.stream.error.listen((e) {
+    errors.add(e);
+    stderr.writeln('[windows_playback_aot] mpv error: $e');
+  });
+  final logSub = player.stream.log.listen((log) {
+    stdout.writeln(
+      '[windows_playback_aot] mpv [${log.level}] ${log.prefix}: ${log.text}',
+    );
+  });
+
+  try {
+    await (player.platform as NativePlayer).setProperty('ao', 'null');
+    logStage('setProperty ao=null done');
+
+    await player.open(Media(source), play: false);
+    await _until(() => player.state.duration > Duration.zero, 'duration');
+    logStage('duration ready (${player.state.duration})');
+
+    // media_kit defaults to vid=no without a VideoController; select the video
+    // track explicitly so silent video-only synthetic clips decode and advance.
+    await player.setVideoTrack(VideoTrack.auto());
+    logStage('setVideoTrack auto done');
+
+    await player.play();
+    await _until(
+      () => player.state.position.inMilliseconds >= 200,
+      'play position >= 200ms',
+    );
+    logStage('play advanced (${player.state.position})');
+
+    await player.pause();
+    await _until(() => !player.state.playing, 'pause');
+    logStage('pause done (pos=${player.state.position})');
+
+    await player.seek(const Duration(milliseconds: 500));
+    logStage('seek 500ms done (pos=${player.state.position})');
+
+    await player.setRate(1.25);
+    logStage('setRate 1.25 done');
+
+    await player.play();
+    await _until(() => player.state.completed, 'completed');
+    logStage('completed (pos=${player.state.position})');
+
+    if (errors.isNotEmpty) {
+      throw StateError('mpv reported playback errors: $errors');
+    }
+  } finally {
+    await errorSub.cancel();
+    await logSub.cancel();
+    await player.dispose();
+    logStage('dispose done');
+  }
+  logStage('PASS: desktop libmpv playback verification succeeded');
+}
