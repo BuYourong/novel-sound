@@ -851,6 +851,21 @@ extension _ReaderPageBuild on _ReaderPageState {
                       ),
                     ),
                     if (classic)
+                      Positioned.fill(
+                        child: AnimatedBuilder(
+                          animation: _chrome,
+                          builder: (context, _) => Offstage(
+                            offstage:
+                                _settingsPreviewActive ||
+                                _progressPreviewActive,
+                            child: _buildClassicFloatingCapsule(
+                              preset,
+                              _chrome.value,
+                            ),
+                          ),
+                        ),
+                      ),
+                    if (classic)
                       ReaderToast(
                         message: _readerToastMessage,
                         immediateDismiss: _readerToastImmediateDismiss,
@@ -1205,13 +1220,8 @@ extension _ReaderPageBuild on _ReaderPageState {
                           ? null
                           : () {
                               if (playback == null) {
-                                unawaited(
-                                  _openListening(
-                                    fromPage: true,
-                                    keepControls: true,
-                                  ),
-                                );
-                              } else if (!playback.playing) {
+                                unawaited(_openListening(fromPage: true));
+                              } else {
                                 playback.onToggle?.call();
                               }
                             },
