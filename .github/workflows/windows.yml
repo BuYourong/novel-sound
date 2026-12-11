@@ -207,13 +207,18 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'AOT player verification compilation failed' }
           & ./build/verify_windows_player.exe
           if ($LASTEXITCODE -ne 0) { throw 'libmpv verification failed' }
+      - name: Build and stage open-source WASM plugin host (fq_plugin_host.dll)
+        shell: pwsh
+        run: |
+          node scripts/build_plugin_host.cjs --windows
+          if ($LASTEXITCODE -ne 0) { throw 'Plugin host build failed' }
       - name: Collect licenses and package portable preview
         shell: pwsh
         run: |
           python scripts/collect_windows_licenses.py
           if ($LASTEXITCODE -ne 0) { throw 'License collection failed' }
           $src = 'build/windows/x64/runner/Release'
-          foreach ($file in @('fqapp.exe','fqapi_core.dll','libmpv-2.dll','data/app.so')) {
+          foreach ($file in @('fqapp.exe','fqapi_core.dll','fq_plugin_host.dll','libmpv-2.dll','data/app.so')) {
             if (-not (Test-Path "$src/$file")) { throw "Missing $file" }
           }
           $plugins = Get-Content .flutter-plugins-dependencies -Raw | ConvertFrom-Json
