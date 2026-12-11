@@ -28,10 +28,7 @@ function findNdkBin() {
 
   const sdk = process.env.ANDROID_HOME || process.env.ANDROID_SDK_ROOT;
   if (sdk && fs.existsSync(path.join(sdk, 'ndk'))) {
-    const vers = fs
-      .readdirSync(path.join(sdk, 'ndk'))
-      .sort()
-      .reverse();
+    const vers = fs.readdirSync(path.join(sdk, 'ndk')).sort().reverse();
     for (const v of vers) {
       candidates.push(path.join(sdk, 'ndk', v));
     }
@@ -45,10 +42,19 @@ function findNdkBin() {
         : 'linux-x86_64';
 
   for (const ndk of candidates) {
-    const bin = path.join(ndk, 'toolchains', 'llvm', 'prebuilt', hostTag, 'bin');
+    const bin = path.join(
+      ndk,
+      'toolchains',
+      'llvm',
+      'prebuilt',
+      hostTag,
+      'bin',
+    );
     if (fs.existsSync(bin)) return bin;
   }
-  throw new Error('Android NDK not found; set ANDROID_NDK_HOME or ANDROID_HOME');
+  throw new Error(
+    'Android NDK not found; set ANDROID_NDK_HOME or ANDROID_HOME',
+  );
 }
 
 function buildAndroid(abis) {
@@ -82,8 +88,22 @@ function buildAndroid(abis) {
     run('cargo', ['build', '--release', '--lib', '--target', cfg.target], {
       [cfg.linkerEnv]: linker,
     });
-    const src = path.join(CRATE_DIR, 'target', cfg.target, 'release', 'libfq_plugin_host.so');
-    const dstDir = path.join(ROOT, 'android', 'app', 'src', 'main', 'jniLibs', abi);
+    const src = path.join(
+      CRATE_DIR,
+      'target',
+      cfg.target,
+      'release',
+      'libfq_plugin_host.so',
+    );
+    const dstDir = path.join(
+      ROOT,
+      'android',
+      'app',
+      'src',
+      'main',
+      'jniLibs',
+      abi,
+    );
     fs.mkdirSync(dstDir, { recursive: true });
     const dst = path.join(dstDir, 'libfq_plugin_host.so');
     fs.copyFileSync(src, dst);
@@ -110,22 +130,59 @@ function buildLinux(outDir) {
 }
 
 function buildMacos(outDir) {
-  run('cargo', ['build', '--release', '--lib', '--target', 'aarch64-apple-darwin']);
-  run('cargo', ['build', '--release', '--lib', '--target', 'x86_64-apple-darwin']);
-  const arm = path.join(CRATE_DIR, 'target', 'aarch64-apple-darwin', 'release', 'libfq_plugin_host.dylib');
-  const x64 = path.join(CRATE_DIR, 'target', 'x86_64-apple-darwin', 'release', 'libfq_plugin_host.dylib');
+  run('cargo', [
+    'build',
+    '--release',
+    '--lib',
+    '--target',
+    'aarch64-apple-darwin',
+  ]);
+  run('cargo', [
+    'build',
+    '--release',
+    '--lib',
+    '--target',
+    'x86_64-apple-darwin',
+  ]);
+  const arm = path.join(
+    CRATE_DIR,
+    'target',
+    'aarch64-apple-darwin',
+    'release',
+    'libfq_plugin_host.dylib',
+  );
+  const x64 = path.join(
+    CRATE_DIR,
+    'target',
+    'x86_64-apple-darwin',
+    'release',
+    'libfq_plugin_host.dylib',
+  );
   fs.mkdirSync(outDir, { recursive: true });
   const dst = path.join(outDir, 'libfq_plugin_host.dylib');
-  execFileSync('lipo', ['-create', arm, x64, '-output', dst], { stdio: 'inherit' });
+  execFileSync('lipo', ['-create', arm, x64, '-output', dst], {
+    stdio: 'inherit',
+  });
   console.log(`Staged universal ${dst} (${fs.statSync(dst).size} bytes)`);
 }
 
 function buildIos(mode, outPath) {
   const sdk = mode === 'device' ? 'iphoneos' : 'iphonesimulator';
-  const target = mode === 'device' ? 'aarch64-apple-ios' : 'aarch64-apple-ios-sim';
-  const sdkRoot = execFileSync('xcrun', ['--sdk', sdk, '--show-sdk-path'], { encoding: 'utf8' }).trim();
-  run('cargo', ['build', '--release', '--lib', '--target', target], { SDKROOT: sdkRoot });
-  const src = path.join(CRATE_DIR, 'target', target, 'release', 'libfq_plugin_host.a');
+  const target =
+    mode === 'device' ? 'aarch64-apple-ios' : 'aarch64-apple-ios-sim';
+  const sdkRoot = execFileSync('xcrun', ['--sdk', sdk, '--show-sdk-path'], {
+    encoding: 'utf8',
+  }).trim();
+  run('cargo', ['build', '--release', '--lib', '--target', target], {
+    SDKROOT: sdkRoot,
+  });
+  const src = path.join(
+    CRATE_DIR,
+    'target',
+    target,
+    'release',
+    'libfq_plugin_host.a',
+  );
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.copyFileSync(src, outPath);
   console.log(`Staged ${outPath} (${fs.statSync(outPath).size} bytes)`);
@@ -141,21 +198,55 @@ function main() {
     buildAndroid(abis);
   } else if (args.includes('--windows')) {
     const outArg = args.find((a) => a.startsWith('--out='));
-    buildWindows(outArg ? outArg.slice('--out='.length) : path.join(ROOT, 'build', 'windows', 'x64', 'runner', 'Release'));
+    buildWindows(
+      outArg
+        ? outArg.slice('--out='.length)
+        : path.join(ROOT, 'build', 'windows', 'x64', 'runner', 'Release'),
+    );
   } else if (args.includes('--linux')) {
     const outArg = args.find((a) => a.startsWith('--out='));
-    buildLinux(outArg ? outArg.slice('--out='.length) : path.join(ROOT, 'build', 'linux', 'x64', 'release', 'bundle', 'lib'));
+    buildLinux(
+      outArg
+        ? outArg.slice('--out='.length)
+        : path.join(ROOT, 'build', 'linux', 'x64', 'release', 'bundle', 'lib'),
+    );
   } else if (args.includes('--macos')) {
     const outArg = args.find((a) => a.startsWith('--out='));
-    buildMacos(outArg ? outArg.slice('--out='.length) : path.join(ROOT, 'build', 'macos', 'Build', 'Products', 'Release', 'fqapp.app', 'Contents', 'Frameworks'));
+    buildMacos(
+      outArg
+        ? outArg.slice('--out='.length)
+        : path.join(
+            ROOT,
+            'build',
+            'macos',
+            'Build',
+            'Products',
+            'Release',
+            'fqapp.app',
+            'Contents',
+            'Frameworks',
+          ),
+    );
   } else if (args.includes('--ios-device')) {
     const outArg = args.find((a) => a.startsWith('--out='));
-    buildIos('device', outArg ? outArg.slice('--out='.length) : path.join(ROOT, 'build', 'ios', 'libfq_plugin_host.a'));
+    buildIos(
+      'device',
+      outArg
+        ? outArg.slice('--out='.length)
+        : path.join(ROOT, 'build', 'ios', 'libfq_plugin_host.a'),
+    );
   } else if (args.includes('--ios-simulator')) {
     const outArg = args.find((a) => a.startsWith('--out='));
-    buildIos('simulator', outArg ? outArg.slice('--out='.length) : path.join(ROOT, 'build', 'ios', 'libfq_plugin_host.a'));
+    buildIos(
+      'simulator',
+      outArg
+        ? outArg.slice('--out='.length)
+        : path.join(ROOT, 'build', 'ios', 'libfq_plugin_host.a'),
+    );
   } else {
-    console.error('Usage: node scripts/build_plugin_host.cjs --android|--windows|--linux|--macos|--ios-device|--ios-simulator [--out=...] [--abis=...]');
+    console.error(
+      'Usage: node scripts/build_plugin_host.cjs --android|--windows|--linux|--macos|--ios-device|--ios-simulator [--out=...] [--abis=...]',
+    );
     process.exit(2);
   }
 }
