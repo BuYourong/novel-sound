@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, '..');
 const CRATE_DIR = path.join(ROOT, 'native', 'plugin_host');
 
 function run(cmd, args, env = {}) {
+  if (cmd === 'cargo') args = [args[0], '--locked', ...args.slice(1)];
   console.log(`> ${cmd} ${args.join(' ')}`);
   execFileSync(cmd, args, {
     cwd: CRATE_DIR,

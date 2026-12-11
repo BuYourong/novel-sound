@@ -1,0 +1,28 @@
+name: Plugin host ZIP safety
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'native/plugin_host/**'
+      - '.github/workflows/plugin-host.yml'
+  pull_request:
+    paths:
+      - 'native/plugin_host/**'
+      - '.github/workflows/plugin-host.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  zip-safety:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Exercise the production plugin ZIP loader
+        run: cargo test --locked --manifest-path native/plugin_host/Cargo.toml --test zip_safety
