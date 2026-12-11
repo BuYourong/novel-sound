@@ -1,0 +1,790 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:material_ui/material_ui.dart';
+
+import 'app_style_tokens.dart';
+import 'app_theme.dart';
+import 'app_theme_style.dart';
+import 'theme_package.dart';
+
+/// Result of parsing an external Legado / Legado NG / MD3 ZIP theme package.
+/// Images remain raw bytes until validated and persisted by [ThemePackageFiles].
+class LegadoThemeImportDraft {
+  const LegadoThemeImportDraft({
+    required this.name,
+    required this.sourceFormat,
+    required this.baseStyle,
+    required this.light,
+    required this.dark,
+    required this.radius,
+    required this.presentation,
+    required this.ignoredCategories,
+    required this.metadataExtension,
+    this.dayBackgroundBytes,
+    this.nightBackgroundBytes,
+  });
+
+  final String name;
+  final String sourceFormat;
+  final AppThemeStyle baseStyle;
+  final ThemeColors light;
+  final ThemeColors dark;
+  final double radius;
+  final ThemePresentation presentation;
+  final List<String> ignoredCategories;
+  final Map<String, dynamic> metadataExtension;
+  final Uint8List? dayBackgroundBytes;
+  final Uint8List? nightBackgroundBytes;
+}
+
+/// Safe ZIP reader and format mapper for external Legado theme packages:
+/// 1. `manifest.json` (legado_NG / legado-with-MD3 PORTABLE_V1)
+/// 2. `application_theme.json` (legacy legado-with-MD3 V1)
+/// 3. `theme.json` (rimvoid/legado single-side theme package)
+class LegadoThemeImporter {
+  static const maxEntries = 256;
+  static const maxManifestBytes = 512 * 1024;
+  static const maxEntryBytes = 10 * 1024 * 1024;
+  static const maxTotalBytes = 32 * 1024 * 1024;
+  static const maxCompressionRatio = 100;
+  static const _ratioCheckMinBytes = 64 * 1024;
+
+  static bool looksLikeZip(Uint8List bytes) =>
+      bytes.length >= 4 && bytes[0] == 0x50 && bytes[1] == 0x4B;
+
+  static LegadoThemeImportDraft parseZip(
+    Uint8List bytes, {
+    AppThemeStyle fallbackBaseStyle = AppThemeStyle.classic,
+  }) {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    } catch (_) {
+      throw const FormatException('主题压缩包已损坏或不是有效的 ZIP 文件');
+    }
+
+    if (archive.files.length > maxEntries) {
+      throw const FormatException('主题压缩包内文件数量超过安全上限（256 个）');
+    }
+
+    final entries = <String, ArchiveFile>{};
+    final lowerNames = <String>{};
+    var totalUncompressed = 0;
+
+    for (final file in archive.files) {
+      final normalized = _validateEntryPath(file.name, isDir: !file.isFile);
+      if (normalized.isEmpty) continue;
+      final lower = normalized.toLowerCase();
+      if (!lowerNames.add(lower)) {
+        throw FormatException('主题压缩包包含重名路径：$normalized');
+      }
+      if (!file.isFile) continue;
+
+      final declaredSize = file.size;
+      if (declaredSize < 0 || declaredSize > maxEntryBytes) {
+        throw FormatException('主题压缩包内文件过大：$normalized');
+      }
+      final compressedSize = file.rawContent?.length ?? 0;
+      if (declaredSize > _ratioCheckMinBytes &&
+          compressedSize > 0 &&
+          declaredSize / compressedSize > maxCompressionRatio) {
+        throw FormatException('主题压缩包压缩比异常，已拦截：$normalized');
+      }
+      totalUncompressed += declaredSize;
+      if (totalUncompressed > maxTotalBytes) {
+        throw const FormatException('主题压缩包解压后总大小超过 32 MB 上限');
+      }
+      entries[normalized] = file;
+    }
+
+    final manifestEntry = _findManifest(entries, 'manifest.json');
+    final legacyEntry = _findManifest(entries, 'application_theme.json');
+    final rimvoidEntry = _findManifest(entries, 'theme.json');
+
+    final foundCount = [
+      manifestEntry,
+      legacyEntry,
+      rimvoidEntry,
+    ].where((e) => e != null).length;
+    if (foundCount == 0) {
+      throw const FormatException(
+        '主题压缩包缺少 manifest.json、application_theme.json 或 theme.json',
+      );
+    }
+    if (foundCount > 1) {
+      throw const FormatException('主题压缩包同时包含多种主题清单，无法确定格式');
+    }
+
+    if (manifestEntry != null) {
+      return _parsePortableManifest(
+        manifestEntry.key,
+        _readManifestJson(manifestEntry.value),
+        entries,
+        fallbackBaseStyle,
+      );
+    }
+    if (legacyEntry != null) {
+      return _parseLegacyApplicationTheme(
+        legacyEntry.key,
+        _readManifestJson(legacyEntry.value),
+        entries,
+        fallbackBaseStyle,
+      );
+    }
+    return _parseRimvoidTheme(
+      rimvoidEntry!.key,
+      _readManifestJson(rimvoidEntry.value),
+      entries,
+      fallbackBaseStyle,
+    );
+  }
+
+  static MapEntry<String, ArchiveFile>? _findManifest(
+    Map<String, ArchiveFile> entries,
+    String fileName,
+  ) {
+    for (final entry in entries.entries) {
+      final base = entry.key.split('/').last.toLowerCase();
+      if (base == fileName) return entry;
+    }
+    return null;
+  }
+
+  static Map<String, dynamic> _readManifestJson(ArchiveFile file) {
+    final data = _readEntryBytes(file, maxBytes: maxManifestBytes);
+    try {
+      final decoded = jsonDecode(utf8.decode(data));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException('主题清单根节点不是有效的 JSON 对象');
+      }
+      return decoded;
+    } on FormatException catch (error) {
+      throw FormatException('主题清单 JSON 格式无效：${error.message}');
+    }
+  }
+
+  static Uint8List _readEntryBytes(ArchiveFile file, {required int maxBytes}) {
+    final content = file.content;
+    if (content.length > maxBytes) {
+      throw FormatException('主题包内文件超过大小限制：${file.name}');
+    }
+    return content;
+  }
+
+  static String _validateEntryPath(String raw, {required bool isDir}) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      if (isDir) return '';
+      throw const FormatException('主题压缩包包含空路径条目');
+    }
+    if (trimmed.startsWith('/') ||
+        trimmed.startsWith('\\') ||
+        trimmed.contains(':')) {
+      throw FormatException('主题压缩包包含非法绝对路径：$raw');
+    }
+    final normalized = trimmed.replaceAll('\\', '/');
+    final segments = normalized.split('/').where((s) => s.isNotEmpty).toList();
+    if (segments.isEmpty) {
+      if (isDir) return '';
+      throw FormatException('主题压缩包包含非法路径：$raw');
+    }
+    for (final segment in segments) {
+      if (segment == '.' || segment == '..') {
+        throw FormatException('主题压缩包包含非法路径穿越：$raw');
+      }
+      if (segment.codeUnits.any((c) => c < 32)) {
+        throw FormatException('主题压缩包包含非法控制字符路径：$raw');
+      }
+    }
+    return segments.join('/');
+  }
+
+  static String _parentPrefix(String manifestPath) {
+    final index = manifestPath.lastIndexOf('/');
+    return index < 0 ? '' : manifestPath.substring(0, index + 1);
+  }
+
+  static Uint8List? _resolveImageBytes(
+    Map<String, ArchiveFile> entries,
+    String basePrefix,
+    String? rawPath,
+  ) {
+    if (rawPath == null || rawPath.trim().isEmpty) return null;
+    final clean = rawPath.trim().replaceAll('\\', '/');
+    if (clean.startsWith('/') || clean.contains('..') || clean.contains(':')) {
+      return null;
+    }
+    final candidates = <String>[
+      clean,
+      if (basePrefix.isNotEmpty) '$basePrefix$clean',
+      clean.split('/').last,
+    ];
+    for (final candidate in candidates) {
+      final exact = entries[candidate];
+      if (exact != null) {
+        return _readEntryBytes(exact, maxBytes: maxEntryBytes);
+      }
+      final lower = candidate.toLowerCase();
+      for (final entry in entries.entries) {
+        if (entry.key.toLowerCase() == lower) {
+          return _readEntryBytes(entry.value, maxBytes: maxEntryBytes);
+        }
+      }
+    }
+    return null;
+  }
+
+  // ---------------------------------------------------------------------------
+  // 1. legado_NG / legado-with-MD3 PORTABLE_V1 (manifest.json)
+  // ---------------------------------------------------------------------------
+  static LegadoThemeImportDraft _parsePortableManifest(
+    String manifestPath,
+    Map<String, dynamic> root,
+    Map<String, ArchiveFile> entries,
+    AppThemeStyle fallbackBaseStyle,
+  ) {
+    final formatVersion = root['formatVersion'];
+    if (formatVersion != 1) {
+      throw FormatException('不支持的 manifest.json 版本：$formatVersion');
+    }
+    final config = root['config'];
+    if (config is! Map<String, dynamic>) {
+      throw const FormatException('manifest.json 缺少有效的 config 对象');
+    }
+    final resources = root['resources'] is Map
+        ? (root['resources'] as Map).map(
+            (k, v) => MapEntry(k.toString(), v?.toString() ?? ''),
+          )
+        : const <String, String>{};
+    final name =
+        _nonEmptyString(root['name']) ??
+        _nonEmptyString(config['themeName']) ??
+        'Legado 主题';
+    return _mapMd3Config(
+      name: name,
+      sourceFormat: 'legado-ng-portable-v1',
+      manifestPath: manifestPath,
+      root: root,
+      config: config,
+      resources: resources,
+      entries: entries,
+      fallbackBaseStyle: fallbackBaseStyle,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 2. Legacy legado-with-MD3 (application_theme.json)
+  // ---------------------------------------------------------------------------
+  static LegadoThemeImportDraft _parseLegacyApplicationTheme(
+    String manifestPath,
+    Map<String, dynamic> root,
+    Map<String, ArchiveFile> entries,
+    AppThemeStyle fallbackBaseStyle,
+  ) {
+    final config = root['config'] is Map<String, dynamic>
+        ? root['config'] as Map<String, dynamic>
+        : root;
+    final name =
+        _nonEmptyString(root['name']) ??
+        _nonEmptyString(config['themeName']) ??
+        'Legado 主题';
+    return _mapMd3Config(
+      name: name,
+      sourceFormat: 'legado-md3-legacy-v1',
+      manifestPath: manifestPath,
+      root: root,
+      config: config,
+      resources: const {},
+      entries: entries,
+      fallbackBaseStyle: fallbackBaseStyle,
+    );
+  }
+
+  static LegadoThemeImportDraft _mapMd3Config({
+    required String name,
+    required String sourceFormat,
+    required String manifestPath,
+    required Map<String, dynamic> root,
+    required Map<String, dynamic> config,
+    required Map<String, String> resources,
+    required Map<String, ArchiveFile> entries,
+    required AppThemeStyle fallbackBaseStyle,
+  }) {
+    final basePrefix = _parentPrefix(manifestPath);
+    final paletteStyle =
+        _nonEmptyString(config['paletteStyle']) ??
+        _nonEmptyString(config['customMode']) ??
+        'tonalSpot';
+    final variant = _mapDynamicSchemeVariant(paletteStyle);
+    final contrastLevel = _mapContrastLevel(config['customContrast']);
+    final pureBlack = config['isPureBlack'] == true;
+
+    final defaultLight = ThemeColors.fromTheme(
+      AppTheme.createTheme(Brightness.light, style: fallbackBaseStyle),
+    );
+    final defaultDark = ThemeColors.fromTheme(
+      AppTheme.createTheme(Brightness.dark, style: fallbackBaseStyle),
+    );
+
+    final lightSeed = _parseColorInt(config['cPrimary']);
+    final darkSeed = _parseColorInt(config['cNPrimary']) ?? lightSeed;
+
+    final lightBase = lightSeed != null
+        ? _colorsFromSeed(
+            seed: lightSeed,
+            brightness: Brightness.light,
+            variant: variant,
+            contrastLevel: contrastLevel,
+            pureBlack: false,
+          )
+        : defaultLight;
+    final darkBase = darkSeed != null
+        ? _colorsFromSeed(
+            seed: darkSeed,
+            brightness: Brightness.dark,
+            variant: variant,
+            contrastLevel: contrastLevel,
+            pureBlack: pureBlack,
+          )
+        : (pureBlack
+              ? defaultDark.copyWith(
+                  background: const Color(0xff000000),
+                  card: const Color(0xff121212),
+                )
+              : defaultDark);
+
+    final light = ThemeColors(
+      accent: _parseColorInt(config['themeColor']) ?? lightBase.accent,
+      background:
+          _parseColorInt(config['themeBackgroundColor']) ??
+          lightBase.background,
+      card:
+          _parseColorInt(config['labelContainerColor']) ??
+          _parseColorInt(config['bookshelfCardColor']) ??
+          lightBase.card,
+      text: _parseColorInt(config['primaryTextColor']) ?? lightBase.text,
+      muted: _parseColorInt(config['secondaryTextColor']) ?? lightBase.muted,
+    );
+    final dark = ThemeColors(
+      accent: _parseColorInt(config['themeColorNight']) ?? darkBase.accent,
+      background:
+          _parseColorInt(config['themeBackgroundColorNight']) ??
+          darkBase.background,
+      card:
+          _parseColorInt(config['labelContainerColorNight']) ??
+          _parseColorInt(config['bookshelfCardColorDark']) ??
+          darkBase.card,
+      text: _parseColorInt(config['primaryTextColorNight']) ?? darkBase.text,
+      muted:
+          _parseColorInt(config['secondaryTextColorNight']) ?? darkBase.muted,
+    );
+
+    final overrideRadius = config['overrideBaseCardCornerRadius'] == true;
+    final rawRadius = _parseDouble(config['baseCardCornerRadius']);
+    final radius = overrideRadius && rawRadius != null
+        ? rawRadius.clamp(0.0, 32.0)
+        : AppStyleTokens.forStyle(fallbackBaseStyle).panelRadius;
+
+    final dayBgPath =
+        _nonEmptyString(resources['bgImageLight']) ??
+        _nonEmptyString(config['bgImageLight']);
+    final nightBgPath =
+        _nonEmptyString(resources['bgImageDark']) ??
+        _nonEmptyString(config['bgImageDark']);
+    final dayBgBytes = _resolveImageBytes(entries, basePrefix, dayBgPath);
+    final nightBgBytes = _resolveImageBytes(entries, basePrefix, nightBgPath);
+
+    final dayBlur =
+        (_parseDouble(config['bgImageLightBlur']) ??
+                _parseDouble(config['backgroundImgBlur']) ??
+                0.0)
+            .clamp(0.0, 24.0);
+    final nightBlur =
+        (_parseDouble(config['bgImageDarkBlur']) ??
+                _parseDouble(config['backgroundImgBlur']) ??
+                0.0)
+            .clamp(0.0, 24.0);
+
+    final rawBottomOpacity = _parseDouble(config['bottomBarOpacity']);
+    final dockOpacity = rawBottomOpacity != null
+        ? (rawBottomOpacity / 100.0).clamp(0.25, 1.0)
+        : 0.96;
+    final dockFloating =
+        config['transparentNavBar'] == true ||
+        (rawBottomOpacity != null && rawBottomOpacity < 100);
+
+    final presentation = ThemePresentation(
+      dayBackground: ThemeBackgroundSpec(blur: dayBlur),
+      nightBackground: ThemeBackgroundSpec(blur: nightBlur),
+      dock: ThemeDockSpec(floating: dockFloating, opacity: dockOpacity),
+    );
+
+    final ignored = _collectMd3IgnoredCategories(
+      root,
+      config,
+      resources,
+      entries,
+    );
+    final unknownSummary = _extractUnknownSummary(config, _knownMd3Keys);
+
+    return LegadoThemeImportDraft(
+      name: name,
+      sourceFormat: sourceFormat,
+      baseStyle: fallbackBaseStyle,
+      light: light,
+      dark: dark,
+      radius: radius,
+      presentation: presentation,
+      ignoredCategories: ignored,
+      metadataExtension: {
+        'sourceFormat': sourceFormat,
+        'paletteStyle': paletteStyle,
+        'pureBlack': pureBlack,
+        if (unknownSummary.isNotEmpty) 'unknownKeys': unknownSummary,
+      },
+      dayBackgroundBytes: dayBgBytes,
+      nightBackgroundBytes: nightBgBytes,
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // 3. rimvoid/legado single-side theme package (theme.json)
+  // ---------------------------------------------------------------------------
+  static LegadoThemeImportDraft _parseRimvoidTheme(
+    String manifestPath,
+    Map<String, dynamic> root,
+    Map<String, ArchiveFile> entries,
+    AppThemeStyle fallbackBaseStyle,
+  ) {
+    final basePrefix = _parentPrefix(manifestPath);
+    final config = root['config'] is Map<String, dynamic>
+        ? root['config'] as Map<String, dynamic>
+        : root;
+    final isNight =
+        root['isNightTheme'] == true || config['isNightTheme'] == true;
+    final name =
+        _nonEmptyString(root['name']) ??
+        _nonEmptyString(config['themeName']) ??
+        'Legado 主题';
+
+    final defaultLight = ThemeColors.fromTheme(
+      AppTheme.createTheme(Brightness.light, style: fallbackBaseStyle),
+    );
+    final defaultDark = ThemeColors.fromTheme(
+      AppTheme.createTheme(Brightness.dark, style: fallbackBaseStyle),
+    );
+    final baseSide = isNight ? defaultDark : defaultLight;
+
+    final mappedSide = ThemeColors(
+      accent:
+          _parseHexColor(config['accentColor']) ??
+          _parseHexColor(config['primaryColor']) ??
+          baseSide.accent,
+      background:
+          _parseHexColor(config['backgroundColor']) ?? baseSide.background,
+      card:
+          _parseHexColor(config['cardColor']) ??
+          _parseHexColor(config['bottomBackground']) ??
+          baseSide.card,
+      text:
+          _parseHexColor(config['uiFontColor']) ??
+          _parseHexColor(config['titleFontColor']) ??
+          baseSide.text,
+      muted: _parseHexColor(config['mutedColor']) ?? baseSide.muted,
+    );
+
+    final bgPath = _nonEmptyString(config['backgroundImgPath']);
+    final bgBytes = _resolveImageBytes(entries, basePrefix, bgPath);
+    final blur = (_parseDouble(config['backgroundImgBlur']) ?? 0.0).clamp(
+      0.0,
+      24.0,
+    );
+
+    final cornerScale = _parseDouble(config['uiCornerScale']);
+    final baseRadius = AppStyleTokens.forStyle(fallbackBaseStyle).panelRadius;
+    final radius = cornerScale != null
+        ? (baseRadius * cornerScale).clamp(0.0, 32.0)
+        : baseRadius;
+
+    final dockFloating = config['transparentNavBar'] == true;
+    final presentation = ThemePresentation(
+      dayBackground: isNight
+          ? const ThemeBackgroundSpec()
+          : ThemeBackgroundSpec(blur: blur),
+      nightBackground: isNight
+          ? ThemeBackgroundSpec(blur: blur)
+          : const ThemeBackgroundSpec(),
+      dock: ThemeDockSpec(floating: dockFloating),
+    );
+
+    final ignored = <String>[];
+    if (_nonEmptyString(config['bookInfoBackgroundImgPath']) != null ||
+        _nonEmptyString(config['panelBackgroundImgPath']) != null) {
+      ignored.add('容器独立背景');
+    }
+    if (_parseDouble(config['cardBackgroundBlur']) != null ||
+        config['cardShadow'] != null ||
+        _nonEmptyString(config['panelBorderColor']) != null ||
+        config['uiLayoutAlpha'] != null ||
+        config['dialogAlpha'] != null) {
+      ignored.add('抽屉与毛玻璃参数');
+    }
+    if (_nonEmptyString(config['uiFontPath']) != null ||
+        _nonEmptyString(config['titleFontPath']) != null ||
+        _hasFontEntry(entries)) {
+      ignored.add('自定义字体文件');
+    }
+
+    final unknownSummary = _extractUnknownSummary(config, _knownRimvoidKeys);
+
+    return LegadoThemeImportDraft(
+      name: name,
+      sourceFormat: 'rimvoid-legado-v1',
+      baseStyle: fallbackBaseStyle,
+      light: isNight ? defaultLight : mappedSide,
+      dark: isNight ? mappedSide : defaultDark,
+      radius: radius,
+      presentation: presentation,
+      ignoredCategories: ignored,
+      metadataExtension: {
+        'sourceFormat': 'rimvoid-legado-v1',
+        'isNightTheme': isNight,
+        if (unknownSummary.isNotEmpty) 'unknownKeys': unknownSummary,
+      },
+      dayBackgroundBytes: isNight ? null : bgBytes,
+      nightBackgroundBytes: isNight ? bgBytes : null,
+    );
+  }
+
+  static ThemeColors _colorsFromSeed({
+    required Color seed,
+    required Brightness brightness,
+    required DynamicSchemeVariant variant,
+    required double contrastLevel,
+    required bool pureBlack,
+  }) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+      dynamicSchemeVariant: variant,
+      contrastLevel: contrastLevel,
+    );
+    return ThemeColors(
+      accent: scheme.primary,
+      background: pureBlack && brightness == Brightness.dark
+          ? const Color(0xff000000)
+          : scheme.surface,
+      card: pureBlack && brightness == Brightness.dark
+          ? const Color(0xff121212)
+          : scheme.surfaceContainer,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+    );
+  }
+
+  static DynamicSchemeVariant _mapDynamicSchemeVariant(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'fidelity':
+        return DynamicSchemeVariant.fidelity;
+      case 'monochrome':
+        return DynamicSchemeVariant.monochrome;
+      case 'neutral':
+        return DynamicSchemeVariant.neutral;
+      case 'vibrant':
+        return DynamicSchemeVariant.vibrant;
+      case 'expressive':
+        return DynamicSchemeVariant.expressive;
+      case 'content':
+        return DynamicSchemeVariant.content;
+      case 'rainbow':
+        return DynamicSchemeVariant.rainbow;
+      case 'fruitsalad':
+      case 'fruit_salad':
+        return DynamicSchemeVariant.fruitSalad;
+      default:
+        return DynamicSchemeVariant.tonalSpot;
+    }
+  }
+
+  static double _mapContrastLevel(Object? raw) {
+    if (raw is num && raw.isFinite) return raw.toDouble().clamp(-1.0, 1.0);
+    if (raw is String) {
+      final parsed = double.tryParse(raw.trim());
+      if (parsed != null && parsed.isFinite) return parsed.clamp(-1.0, 1.0);
+      switch (raw.trim().toLowerCase()) {
+        case 'reduced':
+        case 'low':
+          return -1.0;
+        case 'medium':
+          return 0.5;
+        case 'high':
+          return 1.0;
+        default:
+          return 0.0;
+      }
+    }
+    return 0.0;
+  }
+
+  /// Zero or null means "fall back to seed-generated color", never transparent black.
+  static Color? _parseColorInt(Object? raw) {
+    if (raw is int) {
+      if (raw == 0) return null;
+      final argb = raw & 0xFFFFFFFF;
+      return Color((argb & 0xFF000000) == 0 ? (0xFF000000 | argb) : argb);
+    }
+    if (raw is String) return _parseHexColor(raw);
+    return null;
+  }
+
+  static Color? _parseHexColor(Object? raw) {
+    if (raw is! String) return null;
+    final clean = raw.trim().replaceFirst('#', '');
+    if (clean.length == 6 && RegExp(r'^[0-9a-fA-F]{6}$').hasMatch(clean)) {
+      return Color(0xFF000000 | int.parse(clean, radix: 16));
+    }
+    if (clean.length == 8 && RegExp(r'^[0-9a-fA-F]{8}$').hasMatch(clean)) {
+      final value = int.parse(clean, radix: 16);
+      return value == 0 ? null : Color(value);
+    }
+    return null;
+  }
+
+  static double? _parseDouble(Object? raw) =>
+      raw is num && raw.isFinite ? raw.toDouble() : null;
+
+  static String? _nonEmptyString(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  static bool _hasFontEntry(Map<String, ArchiveFile> entries) =>
+      entries.keys.any((k) {
+        final lower = k.toLowerCase();
+        return lower.endsWith('.ttf') ||
+            lower.endsWith('.otf') ||
+            lower.endsWith('.woff') ||
+            lower.endsWith('.woff2');
+      });
+
+  static List<String> _collectMd3IgnoredCategories(
+    Map<String, dynamic> root,
+    Map<String, dynamic> config,
+    Map<String, String> resources,
+    Map<String, ArchiveFile> entries,
+  ) {
+    final ignored = <String>[];
+    if (root['coverAlbums'] is List &&
+            (root['coverAlbums'] as List).isNotEmpty ||
+        _nonEmptyString(config['coverDefaultImage']) != null ||
+        _nonEmptyString(config['coverDefaultImageDark']) != null ||
+        resources.keys.any((k) => k.startsWith('cover'))) {
+      ignored.add('封面图集');
+    }
+    if (config.keys.any(
+          (k) => k.startsWith('navIcon') && _nonEmptyString(config[k]) != null,
+        ) ||
+        resources.keys.any((k) => k.startsWith('navIcon'))) {
+      ignored.add('自定义导航图标图片');
+    }
+    if (_nonEmptyString(config['largeContainerBackgroundImageLight']) != null ||
+        _nonEmptyString(config['largeContainerBackgroundImageDark']) != null ||
+        _nonEmptyString(config['itemBackgroundImageLight']) != null ||
+        _nonEmptyString(config['itemBackgroundImageDark']) != null ||
+        resources.keys.any(
+          (k) =>
+              k.startsWith('largeContainer') || k.startsWith('itemBackground'),
+        )) {
+      ignored.add('容器独立背景');
+    }
+    if (config['enableBlur'] == true ||
+        config['enableProgressiveBlur'] == true ||
+        config['overrideBaseCardBorder'] == true ||
+        config['enableItemDivider'] == true ||
+        config.keys.any((k) => k.toLowerCase().contains('drawer'))) {
+      ignored.add('抽屉与毛玻璃参数');
+    }
+    final engine = _nonEmptyString(config['composeEngine'])?.toLowerCase();
+    if ((engine != null && engine != 'material') ||
+        config.keys.any(
+          (k) =>
+              k.toLowerCase().contains('shader') ||
+              k.toLowerCase().contains('script'),
+        )) {
+      ignored.add('特效脚本与专有渲染器');
+    }
+    if (_nonEmptyString(config['appFontPath']) != null ||
+        resources.containsKey('appFontPath') ||
+        _hasFontEntry(entries)) {
+      ignored.add('自定义字体文件');
+    }
+    return ignored;
+  }
+
+  static List<String> _extractUnknownSummary(
+    Map<String, dynamic> config,
+    Set<String> knownKeys,
+  ) {
+    final unknown = <String>[];
+    for (final key in config.keys) {
+      if (!knownKeys.contains(key)) {
+        unknown.add(key);
+        if (unknown.length >= 24) break;
+      }
+    }
+    return unknown;
+  }
+
+  static const _knownMd3Keys = <String>{
+    'themeName',
+    'appTheme',
+    'themeMode',
+    'isPureBlack',
+    'paletteStyle',
+    'customMode',
+    'customContrast',
+    'cPrimary',
+    'cNPrimary',
+    'themeColor',
+    'themeColorNight',
+    'themeBackgroundColor',
+    'themeBackgroundColorNight',
+    'labelContainerColor',
+    'labelContainerColorNight',
+    'bookshelfCardColor',
+    'bookshelfCardColorDark',
+    'primaryTextColor',
+    'primaryTextColorNight',
+    'secondaryTextColor',
+    'secondaryTextColorNight',
+    'overrideBaseCardCornerRadius',
+    'baseCardCornerRadius',
+    'bgImageLight',
+    'bgImageDark',
+    'bgImageLightBlur',
+    'bgImageDarkBlur',
+    'backgroundImgBlur',
+    'bottomBarOpacity',
+    'transparentNavBar',
+  };
+
+  static const _knownRimvoidKeys = <String>{
+    'themeName',
+    'isNightTheme',
+    'primaryColor',
+    'accentColor',
+    'backgroundColor',
+    'bottomBackground',
+    'cardColor',
+    'mutedColor',
+    'uiFontColor',
+    'titleFontColor',
+    'transparentNavBar',
+    'backgroundImgPath',
+    'backgroundImgBlur',
+    'uiCornerScale',
+  };
+}
