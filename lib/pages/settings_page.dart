@@ -23,6 +23,7 @@ import '../services/drama_mute_preferences.dart';
 import '../services/haptic_preferences.dart';
 import '../services/library_store.dart';
 import '../widgets/desktop_settings_body.dart';
+import '../widgets/theme_backdrop.dart';
 import '../widgets/desktop_shell_scope.dart';
 import '../widgets/liquid_theme_reveal.dart';
 import '../widgets/home/home_design.dart';
@@ -118,9 +119,15 @@ class _SettingsPageState extends State<SettingsPage> {
           SettingsItem(
             icon: CupertinoIcons.paintbrush,
             title: '主题风格',
-            subtitle: AppThemeStyle.values.map((s) => s.label).join('、'),
-            trailingBuilder: (_) =>
-                Text(AppThemeStyleStore.instance.value.label),
+            subtitle: '内置主题、自定义配色与主题库',
+            trailingBuilder: (_) => ListenableBuilder(
+              listenable: AppThemeStyleStore.instance,
+              builder: (_, _) => Text(
+                AppThemeStyleStore.instance.selectedLabel,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
             onTap: (context, _) => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ThemePage()),
@@ -363,10 +370,12 @@ class _SettingsPageState extends State<SettingsPage> {
     if (isWindowsDesktop) {
       body = Scaffold(
         backgroundColor: HomePalette.of(context).canvas,
-        body: DesktopSettingsBody(
-          categories: categories,
-          search: _search,
-          onSearchChanged: _searchChanged,
+        body: ThemeBackdrop(
+          child: DesktopSettingsBody(
+            categories: categories,
+            search: _search,
+            onSearchChanged: _searchChanged,
+          ),
         ),
       );
     } else {
