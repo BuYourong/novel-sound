@@ -457,7 +457,7 @@ extension _AudioSourceSelection on _AudioPlaybackController {
     _automaticTone = _requestedToneId == '0';
     _versionHasFixedTone = null;
     _extras = const AudioExtras();
-    _voices = [_AudioPlaybackController._defaultVoice];
+    _voices = defaultAudioVoices;
     _restoredLocalVoice = null;
     _settingsReady = _prepareSettings(forceToneId: _resolvedInitialTone);
     if (!_closed && _chapters.isNotEmpty) await _startOrdered();
@@ -890,9 +890,7 @@ extension _AudioSourceSelection on _AudioPlaybackController {
     _restoredLocalVoice = null;
     _versionHasFixedTone = choice.kind == AudioSourceKind.narrator;
     _extras = choice.bookId == bookId ? extras : const AudioExtras();
-    _voices = choice.bookId == bookId
-        ? voices
-        : const [_AudioPlaybackController._defaultVoice];
+    _voices = choice.bookId == bookId ? voices : defaultAudioVoices;
     _position.value = position;
     _duration = duration;
     _completed = completedTarget;
