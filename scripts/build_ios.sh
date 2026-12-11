@@ -50,8 +50,12 @@ if [[ "$target" == "all" || "$target" == "simulator" ]]; then
     --dart-define=FQAPP_IOS_SMOKE=true \
     --dart-define="FQAPP_BUILD_CHANNEL=$build_channel" \
     --dart-define="FQAPP_BUILD_SHA=$build_sha"
-  sim_exec="$ROOT/build/ios/iphonesimulator/Runner.app/Runner"
+  sim_app="$ROOT/build/ios/iphonesimulator/Runner.app"
+  sim_bins=("$sim_app/Runner")
+  if [[ -f "$sim_app/Runner.debug.dylib" ]]; then
+    sim_bins+=("$sim_app/Runner.debug.dylib")
+  fi
   for symbol in fq_plugin_inspect_zip fq_plugin_load fq_plugin_invoke; do
-    xcrun nm -gU "$sim_exec" | awk '{print $NF}' | grep -Fx "_$symbol"
+    xcrun nm -gU "${sim_bins[@]}" | awk '{print $NF}' | grep -Fx "_$symbol"
   done
 fi
