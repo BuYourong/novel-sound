@@ -19,21 +19,28 @@ void main() {
       try {
         await (player.platform as NativePlayer).setProperty('ao', 'null');
         await player.open(Media(source!), play: false);
-        await player.stream.duration
-            .firstWhere((d) => d > Duration.zero)
-            .timeout(const Duration(seconds: 15));
+        if (player.state.duration <= Duration.zero) {
+          await player.stream.duration
+              .firstWhere((d) => d > Duration.zero)
+              .timeout(const Duration(seconds: 15));
+        }
+        expect(player.state.duration, greaterThan(Duration.zero));
         await player.play();
-        await player.stream.position
-            .firstWhere((p) => p.inMilliseconds >= 200)
-            .timeout(const Duration(seconds: 15));
+        if (player.state.position.inMilliseconds < 200) {
+          await player.stream.position
+              .firstWhere((p) => p.inMilliseconds >= 200)
+              .timeout(const Duration(seconds: 15));
+        }
         await player.pause();
         expect(player.state.playing, isFalse);
         await player.seek(const Duration(milliseconds: 500));
         await player.setRate(1.25);
         await player.play();
-        await player.stream.completed
-            .firstWhere((done) => done)
-            .timeout(const Duration(seconds: 15));
+        if (!player.state.completed) {
+          await player.stream.completed
+              .firstWhere((done) => done)
+              .timeout(const Duration(seconds: 15));
+        }
         expect(errors, isEmpty);
       } finally {
         await subscription.cancel();
