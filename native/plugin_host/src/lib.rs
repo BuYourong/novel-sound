@@ -224,12 +224,22 @@ pub fn load_plugin_zip(zip_path: &str) -> Result<LoadedPlugin, String> {
     if archive.len() > 16 {
         return Err("ZIP entry count exceeds 16".into());
     }
+    // Random-access reads do not enforce local/central header agreement by
+    // default. Validate the whole package, including entries we never consume.
+    archive
+        .validate_header_consistency()
+        .map_err(|e| format!("ZIP header validation: {e}"))?;
     let mut total_uncompressed = 0u64;
     for i in 0..archive.len() {
         let entry = archive.by_index(i).map_err(|e| format!("zip entry: {e}"))?;
-        let name = entry.name();
+        let name = entry.name().map_err(|e| format!("zip entry name: {e}"))?;
         if name.contains("..") || name.starts_with('/') || name.contains('\\') {
             return Err(format!("unsafe zip entry path: {name}"));
+        }
+        // Packages are read in memory, never extracted. Reject links anyway so
+        // a link's target bytes cannot be treated as a manifest or WASM module.
+        if entry.is_symlink() {
+            return Err(format!("ZIP symlink entry is not allowed: {name}"));
         }
         total_uncompressed = total_uncompressed.saturating_add(entry.size());
         if total_uncompressed > MAX_UNCOMPRESSED_BYTES {
