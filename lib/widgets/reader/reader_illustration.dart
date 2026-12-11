@@ -512,6 +512,7 @@ class _ReaderIllustrationState extends State<ReaderIllustration> {
           bookId: _resourceBookId,
           cacheManager: widget.cacheManager,
           allowHeifBridge: widget.allowHeifBridge,
+          onRetryProviderFailure: widget.onRetryProviderFailure,
           allowSave: widget.allowSave,
           viewerTitle: widget.viewerTitle,
           imageSaver: widget.imageSaver,
@@ -628,6 +629,7 @@ class _IllustrationFullscreenPage extends StatefulWidget {
     required this.bookId,
     required this.cacheManager,
     required this.allowHeifBridge,
+    required this.onRetryProviderFailure,
     required this.allowSave,
     required this.viewerTitle,
     required this.imageSaver,
@@ -638,6 +640,7 @@ class _IllustrationFullscreenPage extends StatefulWidget {
   final String? bookId;
   final PosterCache? cacheManager;
   final bool allowHeifBridge;
+  final Future<void> Function()? onRetryProviderFailure;
   final bool allowSave;
   final String viewerTitle;
   final CommentImageSaver? imageSaver;
@@ -650,6 +653,14 @@ class _IllustrationFullscreenPage extends StatefulWidget {
 class _IllustrationFullscreenPageState
     extends State<_IllustrationFullscreenPage> {
   bool _saving = false;
+  late ReaderImageProviderFactory? _providerFactory = widget.providerFactory;
+
+  Future<void> _retryProviderFailure() async {
+    final callback = widget.onRetryProviderFailure;
+    if (callback == null) return;
+    await callback();
+    if (mounted) setState(() => _providerFactory = null);
+  }
 
   CommentImageSaver get _effectiveSaver =>
       widget.imageSaver ??
@@ -732,11 +743,16 @@ class _IllustrationFullscreenPageState
           child: SizedBox.expand(
             child: ReaderIllustration(
               image: widget.image,
-              providerFactory: widget.providerFactory,
+              providerFactory: _providerFactory,
               bookId: widget.bookId,
               cacheManager: widget.cacheManager,
               allowFullscreen: false,
               allowHeifBridge: widget.allowHeifBridge,
+              onRetryProviderFailure:
+                  _providerFactory == null ||
+                      widget.onRetryProviderFailure == null
+                  ? null
+                  : _retryProviderFailure,
               allowSave: widget.allowSave,
               viewerTitle: widget.viewerTitle,
               imageSaver: widget.imageSaver,

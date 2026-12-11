@@ -33,6 +33,7 @@ class _ReaderDownloadedIllustrationState
   late Future<Uint8List?> _bytes = _read();
   Uint8List? _providerBytes;
   ReaderImageProviderFactory? _downloadedProvider;
+  int _generation = 0;
 
   Future<Uint8List?> _read() => widget.scope.cache
       .offlineIllustration(
@@ -61,6 +62,7 @@ class _ReaderDownloadedIllustrationState
   }
 
   void _reload() {
+    ++_generation;
     _bytes = _read();
     _providerBytes = null;
     _downloadedProvider = null;
@@ -68,18 +70,25 @@ class _ReaderDownloadedIllustrationState
 
   /// Drops a corrupt offline copy on user retry so [ReaderIllustration] can
   /// fall back to its ordinary network/disk-cache provider.
-  Future<void> _dropCorruptOfflineCopy() async {
+  Future<void> _dropCorruptOfflineCopy(
+    ChapterIllustrationScope scope,
+    String url,
+    int generation,
+  ) async {
     try {
-      await widget.scope.cache.removeOfflineIllustration(
-        widget.scope.bookId,
-        widget.scope.chapterId,
-        widget.image.url,
+      await scope.cache.removeOfflineIllustration(
+        scope.bookId,
+        scope.chapterId,
+        url,
       );
     } catch (_) {
       // A store error must not block falling back to the network provider.
     }
-    if (!mounted) return;
+    // The inline widget may already show another chapter while an old retry
+    // (including one in its fullscreen route) is still deleting its source.
+    if (!mounted || generation != _generation) return;
     setState(() {
+      ++_generation;
       _bytes = Future<Uint8List?>.value(null);
       _providerBytes = null;
       _downloadedProvider = null;
@@ -113,6 +122,9 @@ class _ReaderDownloadedIllustrationState
         return const Center(child: CircularProgressIndicator.adaptive());
       }
       final bytes = snapshot.data;
+      final scope = widget.scope;
+      final url = widget.image.url;
+      final generation = _generation;
       if (bytes != null && !identical(bytes, _providerBytes)) {
         _providerBytes = bytes;
         final ImageProvider<Object> provider =
@@ -137,7 +149,7 @@ class _ReaderDownloadedIllustrationState
         cacheManager: widget.cacheManager,
         onRetryProviderFailure: _downloadedProvider == null
             ? null
-            : _dropCorruptOfflineCopy,
+            : () => _dropCorruptOfflineCopy(scope, url, generation),
       );
     },
   );

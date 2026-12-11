@@ -17,6 +17,7 @@ import 'package:fqapp/services/poster_cache.dart';
 
 import 'package:fqapp/widgets/missing_illustration_chapters.dart';
 import 'package:fqapp/widgets/reader/reader_downloaded_illustration.dart';
+import 'package:fqapp/widgets/reader/reader_illustration.dart';
 import 'package:hive_ce/hive.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -578,123 +579,268 @@ void main() {
     },
   );
 
-  testWidgets('retrying a corrupt offline illustration drops it and fetches', (
-    tester,
-  ) async {
-    const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
-    final messenger = tester.binding.defaultBinaryMessenger;
-    final cacheRoot = Directory.systemTemp.createTempSync(
-      'fqapp-offline-fallback-',
+  for (final fullscreen in [false, true]) {
+    final location = fullscreen ? 'fullscreen' : 'inline';
+    testWidgets(
+      'retrying a corrupt offline illustration drops it and fetches in $location',
+      (tester) async {
+        const pathProvider = MethodChannel('plugins.flutter.io/path_provider');
+        final messenger = tester.binding.defaultBinaryMessenger;
+        final cacheRoot = Directory.systemTemp.createTempSync(
+          'fqapp-offline-fallback-',
+        );
+        messenger.setMockMethodCallHandler(
+          pathProvider,
+          (_) async => cacheRoot.path,
+        );
+        addTearDown(() async {
+          messenger.setMockMethodCallHandler(pathProvider, null);
+          await cacheRoot.delete(recursive: true);
+        });
+
+        // CachedNetworkImageProvider keys omit the cache manager. Give each
+        // route case its own URL so a previous case's decoded frame cannot
+        // bypass this case's transport or make its recovery assertion pass.
+        final sourceUrl = '$_url&recovery=$location';
+        final renewedUrl = '$sourceUrl&x-expires=1&x-signature=rotated';
+        final png = base64Decode(_png64);
+        final broken = Uint8List.sublistView(png, 0, 11);
+        var requests = 0;
+        final transport = MockClient((request) async {
+          expect(request.url.toString(), renewedUrl);
+          requests++;
+          return http.Response.bytes(
+            png,
+            200,
+            headers: {'content-type': 'image/png'},
+          );
+        });
+        addTearDown(transport.close);
+
+        final cache = await tester.runAsync(() async {
+          await store.write(
+            bookId: 'book',
+            chapterId: 'chapter',
+            title: '正文',
+            text: '章节',
+            pinned: true,
+          );
+          expect(
+            await store.saveOfflineIllustration(
+              'book',
+              'chapter',
+              sourceUrl,
+              broken,
+            ),
+            isTrue,
+          );
+          return PosterCache.withConfig(
+            Config(
+              'offline_fallback_images',
+              repo: JsonCacheInfoRepository(
+                path: '${cacheRoot.path}/index.json',
+              ),
+              fileService: HttpFileService(httpClient: transport),
+            ),
+          );
+        });
+        expect(cache, isNotNull);
+
+        try {
+          await tester.runAsync(
+            () => tester.pumpWidget(
+              MaterialApp(
+                home: Scaffold(
+                  body: SizedBox(
+                    width: 320,
+                    height: 260,
+                    child: ReaderDownloadedIllustration(
+                      image: ChapterImage(url: renewedUrl),
+                      scope: (
+                        cache: store,
+                        bookId: 'book',
+                        chapterId: 'chapter',
+                      ),
+                      cacheManager: cache,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+
+          final retry = find.text('重试插图');
+          final watch = Stopwatch()..start();
+          while (retry.evaluate().isEmpty &&
+              watch.elapsed < const Duration(seconds: 5)) {
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 10)),
+            );
+            await tester.pump();
+          }
+          expect(retry, findsOneWidget);
+          expect(requests, 0);
+
+          if (fullscreen) {
+            await tester.runAsync(() => tester.tap(find.text('插图加载失败')));
+            await tester.pumpAndSettle();
+            expect(
+              find.byKey(const ValueKey('reader-illustration-viewer')),
+              findsOneWidget,
+            );
+          }
+          final retryButton = find.text('重试插图');
+          await tester.runAsync(() => tester.tap(retryButton.last));
+          final recoveredImage = fullscreen
+              ? find.descendant(
+                  of: find.byKey(const ValueKey('reader-illustration-viewer')),
+                  matching: find.byType(RawImage),
+                )
+              : find.byType(RawImage);
+          watch.reset();
+          while (!tester
+                  .widgetList<RawImage>(recoveredImage)
+                  .any((raw) => raw.image != null) &&
+              watch.elapsed < const Duration(seconds: 5)) {
+            await tester.runAsync(() async {
+              await Future<void>.delayed(const Duration(milliseconds: 10));
+              // Pump in the real async zone so flutter_cache_manager's 10s
+              // cleanup timer never lands in FakeAsync.
+              await tester.pump();
+            });
+          }
+          expect(
+            tester
+                .widgetList<RawImage>(recoveredImage)
+                .any((raw) => raw.image != null),
+            isTrue,
+            reason:
+                'requests=$requests, sources=${tester.widgetList<ReaderIllustration>(find.byType(ReaderIllustration)).map((w) => w.providerFactory == null ? "network" : "injected").toList()}, messages=${tester.widgetList<Text>(find.byType(Text)).map((w) => w.data).toList()}',
+          );
+          expect(requests, 1);
+          expect(
+            await tester.runAsync(
+              () => store.offlineIllustration('book', 'chapter', renewedUrl),
+            ),
+            isNull,
+          );
+        } finally {
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.runAsync(
+            () => cache!.dispose().timeout(const Duration(seconds: 10)),
+          );
+        }
+      },
     );
-    messenger.setMockMethodCallHandler(
-      pathProvider,
-      (_) async => cacheRoot.path,
-    );
-    addTearDown(() async {
-      messenger.setMockMethodCallHandler(pathProvider, null);
-      await cacheRoot.delete(recursive: true);
-    });
+  }
 
-    final png = base64Decode(_png64);
-    final broken = Uint8List.sublistView(png, 0, 11);
-    var requests = 0;
-    final transport = MockClient((request) async {
-      expect(request.url.toString(), _renewed);
-      requests++;
-      return http.Response.bytes(
-        png,
-        200,
-        headers: {'content-type': 'image/png'},
-      );
-    });
-    addTearDown(transport.close);
+  for (final changeScope in [false, true]) {
+    testWidgets(
+      'old retry preserves a new offline image (scope=$changeScope)',
+      (tester) async {
+        // Create the completers in the real async zone: completing one while
+        // runAsync awaits a FakeAsync-owned future would otherwise deadlock.
+        final delayed = (await tester.runAsync(
+          () async => _DelayedRemovalCache(),
+        ))!;
+        store = delayed;
+        final png = base64Decode(_png64);
+        final broken = Uint8List.sublistView(png, 0, 11);
+        final nextChapter = changeScope ? 'next-chapter' : 'chapter';
+        final nextUrl = changeScope
+            ? _url
+            : 'https://images.example.test/next.png';
+        await tester.runAsync(() async {
+          for (final chapter in {'chapter', nextChapter}) {
+            await store.write(
+              bookId: 'book',
+              chapterId: chapter,
+              title: chapter,
+              text: '正文',
+              pinned: true,
+            );
+          }
+          await store.saveOfflineIllustration('book', 'chapter', _url, broken);
+          await store.saveOfflineIllustration(
+            'book',
+            nextChapter,
+            nextUrl,
+            png,
+          );
+        });
 
-    final cache = await tester.runAsync(() async {
-      await store.write(
-        bookId: 'book',
-        chapterId: 'chapter',
-        title: '正文',
-        text: '章节',
-        pinned: true,
-      );
-      expect(
-        await store.saveOfflineIllustration('book', 'chapter', _url, broken),
-        isTrue,
-      );
-      return PosterCache.withConfig(
-        Config(
-          'offline_fallback_images',
-          repo: JsonCacheInfoRepository(path: '${cacheRoot.path}/index.json'),
-          fileService: HttpFileService(httpClient: transport),
-        ),
-      );
-    });
-    expect(cache, isNotNull);
-
-    try {
-      await tester.runAsync(
-        () => tester.pumpWidget(
-          MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 320,
-                height: 260,
-                child: ReaderDownloadedIllustration(
-                  image: const ChapterImage(url: _renewed),
-                  scope: (cache: store, bookId: 'book', chapterId: 'chapter'),
-                  cacheManager: cache,
+        Future<void> showImage(String chapter, String url) => tester.runAsync(
+          () => tester.pumpWidget(
+            MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: 320,
+                  height: 260,
+                  child: ReaderDownloadedIllustration(
+                    key: const ValueKey('reused-offline-image'),
+                    image: ChapterImage(url: url),
+                    scope: (cache: store, bookId: 'book', chapterId: chapter),
+                  ),
                 ),
               ),
             ),
           ),
-        ),
-      );
-
-      final retry = find.text('重试插图');
-      final watch = Stopwatch()..start();
-      while (retry.evaluate().isEmpty &&
-          watch.elapsed < const Duration(seconds: 5)) {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
-        await tester.pump();
-      }
-      expect(retry, findsOneWidget);
-      expect(requests, 0);
 
-      await tester.runAsync(() => tester.tap(retry));
-      watch.reset();
-      while (!tester
-              .widgetList<RawImage>(find.byType(RawImage))
-              .any((raw) => raw.image != null) &&
-          watch.elapsed < const Duration(seconds: 5)) {
-        await tester.runAsync(() async {
-          await Future<void>.delayed(const Duration(milliseconds: 10));
-          // Pump in the real async zone so flutter_cache_manager's 10s
-          // cleanup timer never lands in FakeAsync.
+        try {
+          await showImage('chapter', _url);
+          await _waitFor(tester, () => find.text('重试插图').evaluate().isNotEmpty);
+          await tester.runAsync(() => tester.tap(find.text('重试插图')));
+          expect(delayed.removalStarted.isCompleted, isTrue);
+          await showImage(nextChapter, nextUrl);
+          await _expectPainted(tester, find.byType(RawImage));
+          await tester.runAsync(() async {
+            delayed.releaseRemoval.complete();
+            await delayed.removalFinished.future.timeout(
+              const Duration(seconds: 10),
+            );
+          });
           await tester.pump();
-        });
-      }
-      expect(
-        tester
-            .widgetList<RawImage>(find.byType(RawImage))
-            .any((raw) => raw.image != null),
-        isTrue,
-      );
-      expect(requests, 1);
-      expect(
-        await tester.runAsync(
-          () => store.offlineIllustration('book', 'chapter', _renewed),
-        ),
-        isNull,
-      );
-    } finally {
-      await tester.pumpWidget(const SizedBox.shrink());
-      await tester.runAsync(
-        () => cache!.dispose().timeout(const Duration(seconds: 10)),
-      );
-    }
-  });
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 30)),
+          );
+          await tester.pump();
+          expect(
+            tester
+                .widget<ReaderIllustration>(find.byType(ReaderIllustration))
+                .providerFactory,
+            isNotNull,
+          );
+          expect(
+            tester
+                .widgetList<RawImage>(find.byType(RawImage))
+                .any((raw) => raw.image != null),
+            isTrue,
+            reason:
+                'The previous retry must not discard the current offline frame',
+          );
+          expect(
+            await tester.runAsync(
+              () => store.offlineIllustration('book', nextChapter, nextUrl),
+            ),
+            png,
+          );
+        } finally {
+          await tester.runAsync(() async {
+            if (!delayed.releaseRemoval.isCompleted) {
+              delayed.releaseRemoval.complete();
+            }
+            if (delayed.removalStarted.isCompleted) {
+              await delayed.removalFinished.future.timeout(
+                const Duration(seconds: 10),
+              );
+            }
+          });
+          await tester.pumpWidget(const SizedBox.shrink());
+        }
+      },
+    );
+  }
 
   testWidgets(
     'offline Windows HEIF keeps cached bytes and reports HEIF diagnostics',
@@ -800,6 +946,27 @@ void main() {
     },
     skip: !Platform.isWindows,
   );
+}
+
+class _DelayedRemovalCache extends ChapterCacheStore {
+  final removalStarted = Completer<void>();
+  final releaseRemoval = Completer<void>();
+  final removalFinished = Completer<void>();
+
+  @override
+  Future<bool> removeOfflineIllustration(
+    String bookId,
+    String chapterId,
+    String url,
+  ) async {
+    removalStarted.complete();
+    await releaseRemoval.future;
+    try {
+      return await super.removeOfflineIllustration(bookId, chapterId, url);
+    } finally {
+      removalFinished.complete();
+    }
+  }
 }
 
 class _HangingSendClient extends http.BaseClient {
