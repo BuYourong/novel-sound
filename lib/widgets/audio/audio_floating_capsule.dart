@@ -320,15 +320,15 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
     VoidCallback? onOpenBook,
   }) {
     final routes = _routes;
-    if (routes == null) return const SizedBox.shrink();
+    if (routes == null && !inReaderMenu) return const SizedBox.shrink();
     return ListenableBuilder(
-      listenable: Listenable.merge([routes, _tick]),
+      listenable: routes == null ? _tick : Listenable.merge([routes, _tick]),
       builder: (context, _) {
         final session = _session;
         final tts = _tts;
         final recent = _recent;
         // The reader's menu/route owns visibility; popup sheets cover it.
-        final visible = inReaderMenu || routes.visible;
+        final visible = inReaderMenu || (routes?.visible ?? false);
         Widget? player;
         if (session != null && !session._closed) {
           final error = session._error != null;
@@ -354,7 +354,7 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
             // Buffering still pauses; an error retries like the page's button.
             canToggle: error || session._ready,
             visible: visible,
-            bottomInset: routes.bottomInset,
+            bottomInset: routes?.bottomInset ?? 0,
             onOpen: () => _openAudio(session),
             onToggle: () => unawaited(
               error
@@ -381,7 +381,7 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
             loading: tts.loading,
             canToggle: true,
             visible: visible,
-            bottomInset: routes.bottomInset,
+            bottomInset: routes?.bottomInset ?? 0,
             onOpen: () => _openTts(tts, onOpenBook: onOpenBook),
             onToggle: () => unawaited(tts.toggle()),
             // 播放中给朗读设置（语速等），暂停时给「选择播放引擎」。
@@ -404,8 +404,8 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
             loading: _resuming,
             canToggle: !_resuming,
             // The reader can borrow the home shell's recoverable idle player.
-            visible: visible && (inReaderMenu || routes.atRoot),
-            bottomInset: routes.bottomInset,
+            visible: visible && (inReaderMenu || (routes?.atRoot ?? false)),
+            bottomInset: routes?.bottomInset ?? 0,
             onOpen: () => unawaited(_resumeRecent(recent, open: true)),
             onToggle: () => unawaited(_resumeRecent(recent, open: false)),
             // 没有会话＝没在播：三点给「选择播放引擎」，不摆音色。

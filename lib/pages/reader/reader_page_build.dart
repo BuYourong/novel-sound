@@ -847,6 +847,18 @@ extension _ReaderPageBuild on _ReaderPageState {
                               child: child,
                             ),
                           ),
+                          if (classic)
+                            AnimatedBuilder(
+                              animation: _chrome,
+                              child: _buildClassicClosedCapsule(preset),
+                              builder: (context, child) => Offstage(
+                                offstage:
+                                    _chrome.value > 0 ||
+                                    _settingsPreviewActive ||
+                                    _progressPreviewActive,
+                                child: child,
+                              ),
+                            ),
                         ],
                       ),
                     ),

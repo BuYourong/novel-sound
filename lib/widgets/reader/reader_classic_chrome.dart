@@ -9,7 +9,6 @@ import 'package:flutter_lucide/flutter_lucide.dart';
 
 import '../../services/reader_preferences.dart';
 import '../../services/reader_menu_settings.dart';
-import 'reader_classic_listening_controls.dart';
 import 'reader_listen_capsule.dart';
 import 'reader_theme.dart';
 
@@ -305,12 +304,7 @@ class _ReaderClassicControlsState extends State<ReaderClassicControls> {
                         child: Column(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (widget.playback case final playback?)
-                              ReaderClassicListeningControls(
-                                preset: preset,
-                                playback: playback,
-                              )
-                            else if (widget.menuSettings.flag(
+                            if (widget.menuSettings.flag(
                               'readMenuShowChapterProgress',
                             ))
                               widget.progressControl ?? _chapterSeek(preset),
