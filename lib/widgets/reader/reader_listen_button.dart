@@ -41,7 +41,9 @@ class ReaderListenButton extends StatelessWidget {
       child: Material(
         color: preset.isEink ? Colors.white : Colors.transparent,
         shape: CircleBorder(
-          side: preset.isEink ? const BorderSide() : BorderSide.none,
+          side: preset.isEink
+              ? const BorderSide(color: Colors.black, width: 1.5)
+              : BorderSide.none,
         ),
         clipBehavior: Clip.antiAlias,
         child: InkWell(

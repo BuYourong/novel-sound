@@ -847,21 +847,24 @@ extension _ReaderPageBuild on _ReaderPageState {
                               child: child,
                             ),
                           ),
-                          if (classic)
-                            AnimatedBuilder(
-                              animation: _chrome,
-                              child: _buildClassicClosedCapsule(preset),
-                              builder: (context, child) => Offstage(
-                                offstage:
-                                    _chrome.value > 0 ||
-                                    _settingsPreviewActive ||
-                                    _progressPreviewActive,
-                                child: child,
-                              ),
-                            ),
                         ],
                       ),
                     ),
+                    if (classic)
+                      Positioned.fill(
+                        child: AnimatedBuilder(
+                          animation: _chrome,
+                          builder: (context, _) => Offstage(
+                            offstage:
+                                _settingsPreviewActive ||
+                                _progressPreviewActive,
+                            child: _buildClassicFloatingCapsule(
+                              preset,
+                              _chrome.value,
+                            ),
+                          ),
+                        ),
+                      ),
                     if (classic)
                       ReaderToast(
                         message: _readerToastMessage,
@@ -1217,13 +1220,8 @@ extension _ReaderPageBuild on _ReaderPageState {
                           ? null
                           : () {
                               if (playback == null) {
-                                unawaited(
-                                  _openListening(
-                                    fromPage: true,
-                                    keepControls: true,
-                                  ),
-                                );
-                              } else if (!playback.playing) {
+                                unawaited(_openListening(fromPage: true));
+                              } else {
                                 playback.onToggle?.call();
                               }
                             },
