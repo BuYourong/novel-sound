@@ -189,9 +189,58 @@ function buildIos(mode, outPath) {
     'release',
     'libfq_plugin_host.a',
   );
+  const tmpDir = path.join(
+    CRATE_DIR,
+    'target',
+    target,
+    'release',
+    'ios_repack',
+  );
+  fs.mkdirSync(tmpDir, { recursive: true });
+  // Localize internal Rust std/compiler_builtins symbols via `ld -r` so
+  // `-force_load` never collides with `libfqapi_core.a` in Runner.app.
+  const exportList = path.join(tmpDir, 'exports.txt');
+  fs.writeFileSync(
+    exportList,
+    [
+      '_fq_plugin_free_string',
+      '_fq_plugin_inspect_zip',
+      '_fq_plugin_load',
+      '_fq_plugin_unload',
+      '_fq_plugin_invoke',
+      '_fq_plugin_get_logs',
+    ].join('\n') + '\n',
+  );
+  const mergedObj = path.join(tmpDir, 'fq_plugin_host_merged.o');
+  const platformFlag = mode === 'device' ? 'ios' : 'ios-simulator';
+  execFileSync(
+    'xcrun',
+    [
+      'ld',
+      '-r',
+      '-arch',
+      'arm64',
+      '-platform_version',
+      platformFlag,
+      '14.0',
+      '14.0',
+      '-all_load',
+      '-exported_symbols_list',
+      exportList,
+      src,
+      '-o',
+      mergedObj,
+    ],
+    { stdio: 'inherit' },
+  );
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  fs.copyFileSync(src, outPath);
-  console.log(`Staged ${outPath} (${fs.statSync(outPath).size} bytes)`);
+  if (fs.existsSync(outPath)) fs.unlinkSync(outPath);
+  execFileSync('xcrun', ['ar', 'rcs', outPath, mergedObj], {
+    stdio: 'inherit',
+  });
+  console.log(
+    `Staged localized ${outPath} (${fs.statSync(outPath).size} bytes)`,
+  );
 }
 
 function main() {
