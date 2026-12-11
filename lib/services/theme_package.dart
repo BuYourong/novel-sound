@@ -402,23 +402,89 @@ class ThemeDockSpec {
 
 @immutable
 class ThemeNavigationSpec {
-  const ThemeNavigationSpec({this.iconSet = 'outline'});
+  const ThemeNavigationSpec({
+    this.iconSet = 'outline',
+    this.customIcons = const {},
+    this.launcherIcon = 'default',
+  });
   static const iconSets = ['outline', 'filled', 'rounded'];
+  static const iconSlots = ['home', 'drama', 'shelf', 'profile'];
+  static const launcherIcons = ['default', 'archive', 'study', 'minimal'];
   final String iconSet;
-  Map<String, dynamic> toJson() => {'iconSet': iconSet};
-  factory ThemeNavigationSpec.fromJson(Object? raw) => ThemeNavigationSpec(
-    iconSet: raw is Map && iconSets.contains(raw['iconSet'])
-        ? raw['iconSet'] as String
-        : 'outline',
+  final Map<String, String> customIcons;
+  final String launcherIcon;
+
+  ThemeNavigationSpec copyWith({
+    String? iconSet,
+    Map<String, String>? customIcons,
+    String? launcherIcon,
+  }) => ThemeNavigationSpec(
+    iconSet: iconSet ?? this.iconSet,
+    customIcons: customIcons ?? this.customIcons,
+    launcherIcon: launcherIcon ?? this.launcherIcon,
   );
+
+  Map<String, dynamic> toJson() => {
+    'iconSet': iconSet,
+    if (customIcons.isNotEmpty) 'customIcons': customIcons,
+    if (launcherIcon != 'default') 'launcherIcon': launcherIcon,
+  };
+
+  factory ThemeNavigationSpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeNavigationSpec();
+    final rawIcons = raw['customIcons'];
+    final customIcons = <String, String>{};
+    if (rawIcons is Map) {
+      for (final slot in iconSlots) {
+        final v = rawIcons[slot];
+        if (v is String && v.isNotEmpty) customIcons[slot] = v;
+      }
+    }
+    return ThemeNavigationSpec(
+      iconSet: iconSets.contains(raw['iconSet'])
+          ? raw['iconSet'] as String
+          : 'outline',
+      customIcons: customIcons,
+      launcherIcon: launcherIcons.contains(raw['launcherIcon'])
+          ? raw['launcherIcon'] as String
+          : 'default',
+    );
+  }
 }
 
 @immutable
 class ThemeTypographySpec {
-  const ThemeTypographySpec({this.fontFamily = 'system'});
+  const ThemeTypographySpec({
+    this.fontFamily = 'system',
+    this.customFontPath,
+    this.customFontFamily,
+  });
   static const fontFamilies = ['system', 'serif', 'Home Serif', 'monospace'];
   final String fontFamily;
-  String? get resolvedFontFamily => fontFamily == 'system' ? null : fontFamily;
+  final String? customFontPath;
+  final String? customFontFamily;
+
+  String? get resolvedFontFamily {
+    if (customFontFamily != null && customFontFamily!.isNotEmpty) {
+      return customFontFamily;
+    }
+    return fontFamily == 'system' ? null : fontFamily;
+  }
+
+  ThemeTypographySpec copyWith({
+    String? fontFamily,
+    String? customFontPath,
+    String? customFontFamily,
+    bool clearCustomFont = false,
+  }) => ThemeTypographySpec(
+    fontFamily: fontFamily ?? this.fontFamily,
+    customFontPath: clearCustomFont
+        ? null
+        : (customFontPath ?? this.customFontPath),
+    customFontFamily: clearCustomFont
+        ? null
+        : (customFontFamily ?? this.customFontFamily),
+  );
 
   ThemeData apply(ThemeData base) {
     final family = resolvedFontFamily;
@@ -443,29 +509,229 @@ class ThemeTypographySpec {
     );
   }
 
-  Map<String, dynamic> toJson() => {'fontFamily': fontFamily};
-  factory ThemeTypographySpec.fromJson(Object? raw) => ThemeTypographySpec(
-    fontFamily: raw is Map && fontFamilies.contains(raw['fontFamily'])
-        ? raw['fontFamily'] as String
-        : 'system',
-  );
+  Map<String, dynamic> toJson() => {
+    'fontFamily': fontFamily,
+    if (customFontPath != null && customFontPath!.isNotEmpty)
+      'customFontPath': customFontPath,
+    if (customFontFamily != null && customFontFamily!.isNotEmpty)
+      'customFontFamily': customFontFamily,
+  };
+
+  factory ThemeTypographySpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeTypographySpec();
+    final path = raw['customFontPath'];
+    final customFamily = raw['customFontFamily'];
+    return ThemeTypographySpec(
+      fontFamily: fontFamilies.contains(raw['fontFamily'])
+          ? raw['fontFamily'] as String
+          : 'system',
+      customFontPath: path is String && path.isNotEmpty ? path : null,
+      customFontFamily: customFamily is String && customFamily.isNotEmpty
+          ? customFamily
+          : null,
+    );
+  }
 }
 
 @immutable
 class ThemeCoverSpec {
-  const ThemeCoverSpec({this.shape = 'rounded', this.overlay = false});
+  const ThemeCoverSpec({
+    this.shape = 'rounded',
+    this.overlay = false,
+    this.defaultCoverPath,
+    this.albumPaths = const [],
+    this.rotateAlbum = false,
+  });
   static const shapes = ['rounded', 'square', 'oval'];
+  static const maxAlbumImages = 12;
   final String shape;
   final bool overlay;
-  Map<String, dynamic> toJson() => {'shape': shape, 'overlay': overlay};
-  factory ThemeCoverSpec.fromJson(Object? raw) => ThemeCoverSpec(
-    shape: raw is Map && shapes.contains(raw['shape'])
-        ? raw['shape'] as String
-        : 'rounded',
-    overlay: raw is Map && raw['overlay'] is bool
-        ? raw['overlay'] as bool
-        : false,
+  final String? defaultCoverPath;
+  final List<String> albumPaths;
+  final bool rotateAlbum;
+
+  /// Picks a deterministic cover path from [albumPaths] when rotation is
+  /// enabled, falling back to [defaultCoverPath].
+  String? resolveCoverPath([String? seedKey]) {
+    if (rotateAlbum && albumPaths.isNotEmpty) {
+      final hash = (seedKey ?? '').codeUnits.fold<int>(
+        0,
+        (acc, c) => (acc * 31 + c) & 0x7fffffff,
+      );
+      return albumPaths[hash % albumPaths.length];
+    }
+    if (defaultCoverPath != null && defaultCoverPath!.isNotEmpty) {
+      return defaultCoverPath;
+    }
+    if (albumPaths.isNotEmpty) return albumPaths.first;
+    return null;
+  }
+
+  ThemeCoverSpec copyWith({
+    String? shape,
+    bool? overlay,
+    String? defaultCoverPath,
+    bool clearDefaultCover = false,
+    List<String>? albumPaths,
+    bool? rotateAlbum,
+  }) => ThemeCoverSpec(
+    shape: shape ?? this.shape,
+    overlay: overlay ?? this.overlay,
+    defaultCoverPath: clearDefaultCover
+        ? null
+        : (defaultCoverPath ?? this.defaultCoverPath),
+    albumPaths: albumPaths ?? this.albumPaths,
+    rotateAlbum: rotateAlbum ?? this.rotateAlbum,
   );
+
+  Map<String, dynamic> toJson() => {
+    'shape': shape,
+    'overlay': overlay,
+    if (defaultCoverPath != null && defaultCoverPath!.isNotEmpty)
+      'defaultCoverPath': defaultCoverPath,
+    if (albumPaths.isNotEmpty) 'albumPaths': albumPaths,
+    if (rotateAlbum) 'rotateAlbum': rotateAlbum,
+  };
+
+  factory ThemeCoverSpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeCoverSpec();
+    final def = raw['defaultCoverPath'];
+    final rawAlbums = raw['albumPaths'];
+    final albums = <String>[
+      if (rawAlbums is List)
+        for (final item in rawAlbums)
+          if (item is String && item.isNotEmpty) item,
+    ];
+    return ThemeCoverSpec(
+      shape: shapes.contains(raw['shape']) ? raw['shape'] as String : 'rounded',
+      overlay: raw['overlay'] is bool ? raw['overlay'] as bool : false,
+      defaultCoverPath: def is String && def.isNotEmpty ? def : null,
+      albumPaths: albums.length > maxAlbumImages
+          ? albums.sublist(0, maxAlbumImages)
+          : albums,
+      rotateAlbum: raw['rotateAlbum'] == true,
+    );
+  }
+}
+
+@immutable
+class ThemeContainerBackgroundSpec {
+  const ThemeContainerBackgroundSpec({
+    this.path,
+    this.blur = 0,
+    this.opacity = 0.92,
+    this.glassBlur = 0,
+  });
+
+  final String? path;
+  final double blur;
+  final double opacity;
+  final double glassBlur;
+
+  bool get hasCustomization =>
+      (path != null && path!.isNotEmpty) || glassBlur > 0 || opacity < 0.99;
+
+  ThemeContainerBackgroundSpec copyWith({
+    String? path,
+    bool clearPath = false,
+    double? blur,
+    double? opacity,
+    double? glassBlur,
+  }) => ThemeContainerBackgroundSpec(
+    path: clearPath ? null : (path ?? this.path),
+    blur: (blur ?? this.blur).clamp(0, 24),
+    opacity: (opacity ?? this.opacity).clamp(.25, 1),
+    glassBlur: (glassBlur ?? this.glassBlur).clamp(0, 24),
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (path != null && path!.isNotEmpty) 'path': path,
+    'blur': blur.clamp(0, 24),
+    'opacity': opacity.clamp(.25, 1),
+    'glassBlur': glassBlur.clamp(0, 24),
+  };
+
+  factory ThemeContainerBackgroundSpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeContainerBackgroundSpec();
+    final path = raw['path'];
+    final blur = raw['blur'];
+    final opacity = raw['opacity'];
+    final glassBlur = raw['glassBlur'];
+    return ThemeContainerBackgroundSpec(
+      path: path is String && path.isNotEmpty ? path : null,
+      blur: blur is num && blur.isFinite ? blur.toDouble().clamp(0, 24) : 0,
+      opacity: opacity is num && opacity.isFinite
+          ? opacity.toDouble().clamp(.25, 1)
+          : 0.92,
+      glassBlur: glassBlur is num && glassBlur.isFinite
+          ? glassBlur.toDouble().clamp(0, 24)
+          : 0,
+    );
+  }
+}
+
+@immutable
+class ThemeContainersSpec {
+  const ThemeContainersSpec({
+    this.detail = const ThemeContainerBackgroundSpec(),
+    this.panel = const ThemeContainerBackgroundSpec(),
+    this.search = const ThemeContainerBackgroundSpec(),
+    this.drawer = const ThemeContainerBackgroundSpec(),
+  });
+
+  static const slots = ['detail', 'panel', 'search', 'drawer'];
+  final ThemeContainerBackgroundSpec detail;
+  final ThemeContainerBackgroundSpec panel;
+  final ThemeContainerBackgroundSpec search;
+  final ThemeContainerBackgroundSpec drawer;
+
+  ThemeContainerBackgroundSpec forSlot(String slot) => switch (slot) {
+    'detail' => detail,
+    'panel' => panel,
+    'search' => search,
+    'drawer' => drawer,
+    _ => const ThemeContainerBackgroundSpec(),
+  };
+
+  ThemeContainersSpec withSlot(
+    String slot,
+    ThemeContainerBackgroundSpec spec,
+  ) => switch (slot) {
+    'detail' => copyWith(detail: spec),
+    'panel' => copyWith(panel: spec),
+    'search' => copyWith(search: spec),
+    'drawer' => copyWith(drawer: spec),
+    _ => this,
+  };
+
+  ThemeContainersSpec copyWith({
+    ThemeContainerBackgroundSpec? detail,
+    ThemeContainerBackgroundSpec? panel,
+    ThemeContainerBackgroundSpec? search,
+    ThemeContainerBackgroundSpec? drawer,
+  }) => ThemeContainersSpec(
+    detail: detail ?? this.detail,
+    panel: panel ?? this.panel,
+    search: search ?? this.search,
+    drawer: drawer ?? this.drawer,
+  );
+
+  Map<String, dynamic> toJson() => {
+    if (detail.hasCustomization) 'detail': detail.toJson(),
+    if (panel.hasCustomization) 'panel': panel.toJson(),
+    if (search.hasCustomization) 'search': search.toJson(),
+    if (drawer.hasCustomization) 'drawer': drawer.toJson(),
+  };
+
+  factory ThemeContainersSpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeContainersSpec();
+    return ThemeContainersSpec(
+      detail: ThemeContainerBackgroundSpec.fromJson(raw['detail']),
+      panel: ThemeContainerBackgroundSpec.fromJson(raw['panel']),
+      search: ThemeContainerBackgroundSpec.fromJson(raw['search']),
+      drawer: ThemeContainerBackgroundSpec.fromJson(raw['drawer']),
+    );
+  }
 }
 
 @immutable
@@ -509,6 +775,7 @@ class ThemePresentation extends ThemeExtension<ThemePresentation> {
     this.typography = const ThemeTypographySpec(),
     this.covers = const ThemeCoverSpec(),
     this.effects = const ThemeEffectsSpec(),
+    this.containers = const ThemeContainersSpec(),
   });
   final ThemeBackgroundSpec dayBackground;
   final ThemeBackgroundSpec nightBackground;
@@ -517,9 +784,23 @@ class ThemePresentation extends ThemeExtension<ThemePresentation> {
   final ThemeTypographySpec typography;
   final ThemeCoverSpec covers;
   final ThemeEffectsSpec effects;
+  final ThemeContainersSpec containers;
 
   ThemeBackgroundSpec background(Brightness brightness) =>
       brightness == Brightness.dark ? nightBackground : dayBackground;
+
+  /// All local file paths referenced by this presentation (backgrounds,
+  /// covers, container backgrounds, custom nav icons, and custom font).
+  Iterable<String> get allAssetPaths => <String>[
+    if (dayBackground.path != null) dayBackground.path!,
+    if (nightBackground.path != null) nightBackground.path!,
+    if (covers.defaultCoverPath != null) covers.defaultCoverPath!,
+    ...covers.albumPaths,
+    for (final slot in ThemeContainersSpec.slots)
+      if (containers.forSlot(slot).path != null) containers.forSlot(slot).path!,
+    ...navigation.customIcons.values,
+    if (typography.customFontPath != null) typography.customFontPath!,
+  ];
 
   static ThemePresentation fromJson(
     Map<String, dynamic> raw, {
@@ -537,18 +818,23 @@ class ThemePresentation extends ThemeExtension<ThemePresentation> {
       typography: ThemeTypographySpec.fromJson(map['typography']),
       covers: ThemeCoverSpec.fromJson(map['covers']),
       effects: ThemeEffectsSpec.fromJson(map['effects']),
+      containers: ThemeContainersSpec.fromJson(map['containers']),
     );
   }
 
-  Map<String, dynamic> toJson() => {
-    'dayBackground': dayBackground.toJson(),
-    'nightBackground': nightBackground.toJson(),
-    'dock': dock.toJson(),
-    'navigation': navigation.toJson(),
-    'typography': typography.toJson(),
-    'covers': covers.toJson(),
-    'effects': effects.toJson(),
-  };
+  Map<String, dynamic> toJson() {
+    final containersJson = containers.toJson();
+    return {
+      'dayBackground': dayBackground.toJson(),
+      'nightBackground': nightBackground.toJson(),
+      'dock': dock.toJson(),
+      'navigation': navigation.toJson(),
+      'typography': typography.toJson(),
+      'covers': covers.toJson(),
+      'effects': effects.toJson(),
+      if (containersJson.isNotEmpty) 'containers': containersJson,
+    };
+  }
 
   /// Edits known fields without erasing future keys in nested namespaces.
   Map<String, dynamic> mergeExtensions(Map<String, dynamic> existing) {
@@ -575,6 +861,7 @@ class ThemePresentation extends ThemeExtension<ThemePresentation> {
     ThemeTypographySpec? typography,
     ThemeCoverSpec? covers,
     ThemeEffectsSpec? effects,
+    ThemeContainersSpec? containers,
   }) => ThemePresentation(
     dayBackground: dayBackground ?? this.dayBackground,
     nightBackground: nightBackground ?? this.nightBackground,
@@ -583,6 +870,7 @@ class ThemePresentation extends ThemeExtension<ThemePresentation> {
     typography: typography ?? this.typography,
     covers: covers ?? this.covers,
     effects: effects ?? this.effects,
+    containers: containers ?? this.containers,
   );
 
   @override

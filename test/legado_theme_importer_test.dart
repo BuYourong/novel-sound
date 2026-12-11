@@ -77,7 +77,7 @@ void main() {
       final zip = _buildZip({
         'manifest.json': utf8.encode(jsonEncode(manifest)),
         'assets/day.png': _samplePng(r: 220, g: 235, b: 225),
-        'fonts/custom.ttf': [1, 2, 3, 4],
+        'fonts/custom.ttf': [0x00, 0x01, 0x00, 0x00, 0, 1, 0, 0, 0, 0, 0, 0],
       });
 
       final outcome = await files.decodePackageWithReport(zip);
@@ -100,18 +100,10 @@ void main() {
       expect(presentation.dock.floating, isTrue);
       expect(presentation.dock.opacity, closeTo(0.8, 0.01));
 
-      // Ignored categories reported accurately.
-      expect(
-        outcome.ignoredCategories,
-        containsAll([
-          '封面图集',
-          '自定义导航图标图片',
-          '容器独立背景',
-          '抽屉与毛玻璃参数',
-          '特效脚本与专有渲染器',
-          '自定义字体文件',
-        ]),
-      );
+      // Phase 2 resources (font, blur, etc.) are now applied; only shaders/scripts remain ignored.
+      expect(presentation.typography.customFontPath, isNotNull);
+      expect(presentation.containers.detail.glassBlur, greaterThan(0));
+      expect(outcome.ignoredCategories, equals(['特效脚本与专有渲染器']));
       // Unknown key summary retained safely.
       final meta = pkg.extensions['legado_import'] as Map;
       expect(meta['unknownKeys'], contains('customFutureFlag'));
@@ -465,6 +457,113 @@ void main() {
       expect(importedPres.dayBackground.blur, 10);
       expect(importedPres.dock.floating, isTrue);
       expect(importedPres.dock.opacity, closeTo(0.8, 0.01));
+    },
+  );
+
+  test(
+    'phase 2 resources (cover album, container glass/bg, nav icons, launcher icon, font) round-trip in legado_NG ZIP',
+    () async {
+      final bgDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}theme-backgrounds',
+      );
+      await bgDir.create(recursive: true);
+
+      Future<String> writePng(String hexId) async {
+        final f = File(
+          '${bgDir.path}${Platform.pathSeparator}theme-$hexId.png',
+        );
+        await f.writeAsBytes(_samplePng());
+        return f.path;
+      }
+
+      final defaultCover = await writePng('11111111111111111111111111111111');
+      final album1 = await writePng('22222222222222222222222222222222');
+      final album2 = await writePng('33333333333333333333333333333333');
+      final detailBg = await writePng('44444444444444444444444444444444');
+      final homeIcon = await writePng('55555555555555555555555555555555');
+      final fontFile = File(
+        '${bgDir.path}${Platform.pathSeparator}theme-font-66666666666666666666666666666666.ttf',
+      );
+      // Minimal valid TrueType header (0x00010000 + padding)
+      await fontFile.writeAsBytes(
+        Uint8List.fromList([0x00, 0x01, 0x00, 0x00, 0, 1, 0, 0, 0, 0, 0, 0]),
+      );
+
+      final presentation = ThemePresentation(
+        covers: ThemeCoverSpec(
+          defaultCoverPath: defaultCover,
+          albumPaths: [album1, album2],
+          rotateAlbum: true,
+        ),
+        containers: ThemeContainersSpec(
+          detail: ThemeContainerBackgroundSpec(
+            path: detailBg,
+            glassBlur: 14,
+            opacity: 0.8,
+          ),
+        ),
+        navigation: ThemeNavigationSpec(
+          customIcons: {'home': homeIcon},
+          launcherIcon: 'study',
+        ),
+        typography: ThemeTypographySpec(
+          customFontPath: fontFile.path,
+          customFontFamily: 'theme-font-666666666666',
+        ),
+      );
+      final original = ThemePackage(
+        id: 'custom.phase2',
+        name: '二期资源测试',
+        baseStyle: AppThemeStyle.study,
+        light: ThemeColors.fromSeed(
+          seed: const Color(0xFF3E6A72),
+          brightness: Brightness.light,
+        ),
+        dark: ThemeColors.fromSeed(
+          seed: const Color(0xFF3E6A72),
+          brightness: Brightness.dark,
+        ),
+        radius: 16,
+        extensions: presentation.mergeExtensions({}),
+      );
+
+      final zipBytes = await files.encodeLegadoZip(original);
+      final outcome = await files.decodePackageWithReport(zipBytes);
+      expect(outcome.ignoredCategories, isEmpty);
+
+      final restored = outcome.package.presentation(Brightness.light);
+      expect(restored.covers.defaultCoverPath, isNotNull);
+      expect(restored.covers.albumPaths.length, 2);
+      expect(restored.covers.rotateAlbum, isTrue);
+      expect(restored.covers.resolveCoverPath('book-a'), isNotNull);
+      expect(restored.containers.detail.path, isNotNull);
+      expect(restored.containers.detail.glassBlur, 14);
+      expect(restored.containers.detail.opacity, closeTo(0.8, 0.01));
+      expect(restored.navigation.customIcons['home'], isNotNull);
+      expect(restored.navigation.launcherIcon, 'study');
+      expect(restored.typography.customFontPath, isNotNull);
+      expect(restored.typography.customFontFamily, isNotNull);
+    },
+  );
+
+  test(
+    'rejects invalid font binary in legado_NG ZIP without leaking files',
+    () async {
+      final badFontZip = _buildZip({
+        'manifest.json': utf8.encode(
+          jsonEncode({
+            'formatVersion': 1,
+            'name': '坏字体测试',
+            'resources': {'appFontPath': 'bad.ttf'},
+            'config': {'cPrimary': 0xFF336699},
+          }),
+        ),
+        'bad.ttf': utf8.encode('not-a-valid-ttf-font'),
+      });
+      await expectLater(
+        () => files.decodePackageWithReport(badFontZip),
+        throwsA(isA<FormatException>()),
+      );
     },
   );
 }

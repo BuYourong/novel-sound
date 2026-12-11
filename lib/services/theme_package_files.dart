@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import 'app_theme_style.dart';
 import 'legado_theme_importer.dart';
 import 'platform_channel.dart';
+import 'theme_font_registry.dart';
 import 'theme_package.dart';
 
 class ThemeImportOutcome {
@@ -34,17 +35,18 @@ class ThemePackageFiles {
   static const maxImageBytes = 10 * 1024 * 1024;
   static const maxImagePixels = 32 * 1000 * 1000;
   static const maxImageEdge = 1440;
-  static const maxPackageBytes = 16 * 1024 * 1024;
+  static const maxPackageBytes = 32 * 1024 * 1024;
   static const _reader = AppMethodChannel('fqapp/reader');
   static const _files = AppMethodChannel('fqapp/library_backup');
   static const _backgroundKeys = ['dayBackground', 'nightBackground'];
-  static final _ownedName = RegExp(r'^theme-[0-9a-f]{32}\.png$');
+  static final _ownedName = RegExp(
+    r'^theme-(?:font-)?[0-9a-f]{32}\.(?:png|ttf)$',
+  );
   final Future<Directory> Function() _supportDirectory;
 
-  /// Cancellation returns null. Platform picker errors reach the UI unchanged.
-  Future<ThemeBackgroundSpec?> pickBackground(
-    ThemeBackgroundSpec previous,
-  ) async {
+  /// Picks an arbitrary image through the platform picker, normalizes it to a
+  /// safe PNG, and stores it in the app-owned theme directory.
+  Future<String?> pickImageAsset() async {
     final selected = await _reader.invokeMapMethod<String, dynamic>(
       'pickImage',
       {'maxBytes': maxImageBytes},
@@ -60,13 +62,39 @@ class ThemePackageFiles {
     } else {
       final path = selected['path'];
       if (path is! String || path.isEmpty) {
-        throw const FormatException('未能读取所选背景图片，请重新选择');
+        throw const FormatException('未能读取所选图片，请重新选择');
       }
       bytes = await _readImage(File(path));
     }
     final normalized = await normalizeImage(bytes);
+    return _writeImage(normalized);
+  }
+
+  /// Picks a `.ttf` / `.otf` font file, validates its binary header and size,
+  /// stores it in the app-owned directory, and registers it with [FontLoader].
+  Future<({String path, String family})?> pickFontAsset() async {
+    final bytes = await _files.invokeMethod<Uint8List>('openBackup', {
+      'maxBytes': ThemeFontRegistry.maxFontBytes,
+    });
+    if (bytes == null) return null;
+    if (!ThemeFontRegistry.isValidFontBytes(bytes)) {
+      throw const FormatException('不支持此字体文件，请选择有效的 TTF 或 OTF 字体');
+    }
+    final id = _randomId();
+    final path = await _writeFont(bytes, id: id);
+    final family = 'theme-font-${id.substring(0, 12)}';
+    await ThemeFontRegistry.ensureLoaded(family: family, path: path);
+    return (path: path, family: family);
+  }
+
+  /// Cancellation returns null. Platform picker errors reach the UI unchanged.
+  Future<ThemeBackgroundSpec?> pickBackground(
+    ThemeBackgroundSpec previous,
+  ) async {
+    final path = await pickImageAsset();
+    if (path == null) return null;
     return ThemeBackgroundSpec(
-      path: await _writeImage(normalized),
+      path: path,
       blur: previous.blur,
       dim: previous.dim,
     );
@@ -94,28 +122,67 @@ class ThemePackageFiles {
 
   Future<Uint8List> encodeLegadoZip(ThemePackage package) async {
     final presentation = package.presentation(Brightness.light);
-    Uint8List? dayBytes;
-    Uint8List? nightBytes;
-    final dayPath = presentation.dayBackground.path;
-    if (dayPath != null && dayPath.isNotEmpty) {
-      final file = await _ownedFile(dayPath);
+    Future<Uint8List?> readOwnedPng(String? path, String label) async {
+      if (path == null || path.isEmpty) return null;
+      final file = await _ownedFile(path);
       if (file == null) {
-        throw const FormatException('主题白天背景图片已不可用，请重新选择后导出');
+        throw FormatException('$label已不可用，请重新选择后导出');
       }
-      dayBytes = await normalizeImage(await _readImage(file));
+      return normalizeImage(await _readImage(file));
     }
-    final nightPath = presentation.nightBackground.path;
-    if (nightPath != null && nightPath.isNotEmpty) {
-      final file = await _ownedFile(nightPath);
+
+    final dayBytes = await readOwnedPng(
+      presentation.dayBackground.path,
+      '主题白天背景图片',
+    );
+    final nightBytes = await readOwnedPng(
+      presentation.nightBackground.path,
+      '主题夜间背景图片',
+    );
+    final defaultCoverBytes = await readOwnedPng(
+      presentation.covers.defaultCoverPath,
+      '默认封面图片',
+    );
+    final coverAlbumBytes = <Uint8List>[];
+    for (final albumPath in presentation.covers.albumPaths) {
+      final bytes = await readOwnedPng(albumPath, '封面图集图片');
+      if (bytes != null) coverAlbumBytes.add(bytes);
+    }
+    final containerBgBytes = <String, Uint8List>{};
+    for (final slot in ThemeContainersSpec.slots) {
+      final bytes = await readOwnedPng(
+        presentation.containers.forSlot(slot).path,
+        '容器背景图片',
+      );
+      if (bytes != null) containerBgBytes[slot] = bytes;
+    }
+    final navIconBytes = <String, Uint8List>{};
+    for (final entry in presentation.navigation.customIcons.entries) {
+      final bytes = await readOwnedPng(entry.value, '自定义导航图标');
+      if (bytes != null) navIconBytes[entry.key] = bytes;
+    }
+    Uint8List? fontBytes;
+    final fontPath = presentation.typography.customFontPath;
+    if (fontPath != null && fontPath.isNotEmpty) {
+      final file = await _ownedFile(fontPath);
       if (file == null) {
-        throw const FormatException('主题夜间背景图片已不可用，请重新选择后导出');
+        throw const FormatException('主题自定义字体文件已不可用，请重新选择后导出');
       }
-      nightBytes = await normalizeImage(await _readImage(file));
+      final rawFont = await file.readAsBytes();
+      if (!ThemeFontRegistry.isValidFontBytes(rawFont)) {
+        throw const FormatException('主题自定义字体文件无效');
+      }
+      fontBytes = rawFont;
     }
     final bytes = LegadoThemeImporter.encodePortableZip(
       package,
       dayBackgroundBytes: dayBytes,
       nightBackgroundBytes: nightBytes,
+      defaultCoverBytes: defaultCoverBytes,
+      coverAlbumBytes: coverAlbumBytes,
+      containerBackgroundBytes: containerBgBytes,
+      navIconBytes: navIconBytes,
+      fontBytes: fontBytes,
     );
     _checkPackageLength(bytes.length);
     return bytes;
@@ -260,6 +327,28 @@ class ThemePackageFiles {
     final normalizedNight = draft.nightBackgroundBytes != null
         ? await normalizeImage(draft.nightBackgroundBytes!)
         : null;
+    final normalizedDefaultCover = draft.defaultCoverBytes != null
+        ? await normalizeImage(draft.defaultCoverBytes!)
+        : null;
+    final normalizedAlbums = <Uint8List>[];
+    for (final albumBytes in draft.coverAlbumBytes) {
+      normalizedAlbums.add(await normalizeImage(albumBytes));
+    }
+    final normalizedContainers = <String, Uint8List>{};
+    for (final entry in draft.containerBackgroundBytes.entries) {
+      normalizedContainers[entry.key] = await normalizeImage(entry.value);
+    }
+    final normalizedNavIcons = <String, Uint8List>{};
+    for (final entry in draft.navIconBytes.entries) {
+      normalizedNavIcons[entry.key] = await normalizeImage(entry.value);
+    }
+    Uint8List? validatedFont;
+    if (draft.fontBytes != null) {
+      if (!ThemeFontRegistry.isValidFontBytes(draft.fontBytes!)) {
+        throw const FormatException('主题压缩包内字体文件无效或超过 12 MB');
+      }
+      validatedFont = draft.fontBytes;
+    }
 
     final created = <String>[];
     try {
@@ -273,6 +362,44 @@ class ThemePackageFiles {
         nightPath = await _writeImage(normalizedNight);
         created.add(nightPath);
       }
+      String? defaultCoverPath;
+      if (normalizedDefaultCover != null) {
+        defaultCoverPath = await _writeImage(normalizedDefaultCover);
+        created.add(defaultCoverPath);
+      }
+      final albumPaths = <String>[];
+      for (final albumBytes in normalizedAlbums) {
+        final path = await _writeImage(albumBytes);
+        created.add(path);
+        albumPaths.add(path);
+      }
+      var containers = draft.presentation.containers;
+      for (final entry in normalizedContainers.entries) {
+        final path = await _writeImage(entry.value);
+        created.add(path);
+        containers = containers.withSlot(
+          entry.key,
+          containers.forSlot(entry.key).copyWith(path: path),
+        );
+      }
+      final navIcons = <String, String>{};
+      for (final entry in normalizedNavIcons.entries) {
+        final path = await _writeImage(entry.value);
+        created.add(path);
+        navIcons[entry.key] = path;
+      }
+      String? fontPath;
+      String? fontFamily;
+      if (validatedFont != null) {
+        final fontId = _randomId();
+        fontPath = await _writeFont(validatedFont, id: fontId);
+        created.add(fontPath);
+        fontFamily = 'theme-font-${fontId.substring(0, 12)}';
+        await ThemeFontRegistry.ensureLoaded(
+          family: fontFamily,
+          path: fontPath,
+        );
+      }
       final presentation = draft.presentation.copyWith(
         dayBackground: ThemeBackgroundSpec(
           path: dayPath,
@@ -283,6 +410,18 @@ class ThemePackageFiles {
           path: nightPath,
           blur: draft.presentation.nightBackground.blur,
           dim: draft.presentation.nightBackground.dim,
+        ),
+        covers: draft.presentation.covers.copyWith(
+          defaultCoverPath: defaultCoverPath,
+          albumPaths: albumPaths,
+        ),
+        containers: containers,
+        navigation: draft.presentation.navigation.copyWith(
+          customIcons: navIcons,
+        ),
+        typography: draft.presentation.typography.copyWith(
+          customFontPath: fontPath,
+          customFontFamily: fontFamily,
         ),
       );
       final extensions = presentation.mergeExtensions({
@@ -329,15 +468,9 @@ class ThemePackageFiles {
   }) async {
     final retained = <String>{};
     for (final package in retainedPackages) {
-      final presentation = package.extensions['presentation'];
-      if (presentation is! Map) continue;
-      for (final key in _backgroundKeys) {
-        final background = presentation[key];
-        final path = background is Map ? background['path'] : null;
-        if (path is String) {
-          final file = await _ownedFile(path);
-          if (file != null) retained.add(file.path);
-        }
+      for (final path in package.presentation(Brightness.light).allAssetPaths) {
+        final file = await _ownedFile(path);
+        if (file != null) retained.add(file.path);
       }
     }
     for (final path in paths.toSet()) {
@@ -358,6 +491,23 @@ class ThemePackageFiles {
     return Directory(
       '${support.path}${Platform.pathSeparator}theme-backgrounds',
     ).create(recursive: true);
+  }
+
+  Future<String> _writeFont(Uint8List bytes, {required String id}) async {
+    File? created;
+    try {
+      final root = await _directory();
+      final file = File(
+        '${root.path}${Platform.pathSeparator}theme-font-$id.ttf',
+      );
+      await file.create(exclusive: true);
+      created = file;
+      await file.writeAsBytes(bytes, flush: true);
+      return file.path;
+    } on FileSystemException {
+      if (created != null && await created.exists()) await created.delete();
+      throw const FormatException('无法保存主题字体文件，请检查可用存储空间');
+    }
   }
 
   Future<String> _writeImage(Uint8List bytes) async {

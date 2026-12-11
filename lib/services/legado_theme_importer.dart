@@ -26,6 +26,11 @@ class LegadoThemeImportDraft {
     this.seed,
     this.dayBackgroundBytes,
     this.nightBackgroundBytes,
+    this.defaultCoverBytes,
+    this.coverAlbumBytes = const [],
+    this.containerBackgroundBytes = const {},
+    this.navIconBytes = const {},
+    this.fontBytes,
   });
 
   final String name;
@@ -41,6 +46,11 @@ class LegadoThemeImportDraft {
   final ThemeSeedSpec? seed;
   final Uint8List? dayBackgroundBytes;
   final Uint8List? nightBackgroundBytes;
+  final Uint8List? defaultCoverBytes;
+  final List<Uint8List> coverAlbumBytes;
+  final Map<String, Uint8List> containerBackgroundBytes;
+  final Map<String, Uint8List> navIconBytes;
+  final Uint8List? fontBytes;
 }
 
 /// Safe ZIP reader and format mapper for external Legado theme packages:
@@ -412,10 +422,121 @@ class LegadoThemeImporter {
         config['transparentNavBar'] == true ||
         (rawBottomOpacity != null && rawBottomOpacity < 100);
 
+    final defaultCoverPath =
+        _nonEmptyString(resources['coverDefaultImage']) ??
+        _nonEmptyString(config['coverDefaultImage']) ??
+        _nonEmptyString(resources['coverDefaultImageDark']) ??
+        _nonEmptyString(config['coverDefaultImageDark']);
+    final defaultCoverBytes = _resolveImageBytes(
+      entries,
+      basePrefix,
+      defaultCoverPath,
+    );
+
+    final coverAlbumBytes = <Uint8List>[];
+    if (root['coverAlbums'] is List) {
+      for (final item in (root['coverAlbums'] as List)) {
+        if (coverAlbumBytes.length >= ThemeCoverSpec.maxAlbumImages) break;
+        final path = item is String
+            ? _nonEmptyString(item)
+            : (item is Map ? _nonEmptyString(item['path']) : null);
+        final bytes = _resolveImageBytes(entries, basePrefix, path);
+        if (bytes != null) coverAlbumBytes.add(bytes);
+      }
+    }
+
+    final containerBgBytes = <String, Uint8List>{};
+    void tryContainer(String slot, List<String?> candidates) {
+      for (final raw in candidates) {
+        final bytes = _resolveImageBytes(entries, basePrefix, raw);
+        if (bytes != null) {
+          containerBgBytes[slot] = bytes;
+          return;
+        }
+      }
+    }
+
+    tryContainer('detail', [
+      _nonEmptyString(resources['containerDetail']),
+      _nonEmptyString(resources['largeContainerBackgroundImageLight']),
+      _nonEmptyString(config['largeContainerBackgroundImageLight']),
+    ]);
+    tryContainer('panel', [
+      _nonEmptyString(resources['containerPanel']),
+      _nonEmptyString(resources['itemBackgroundImageLight']),
+      _nonEmptyString(config['itemBackgroundImageLight']),
+    ]);
+    tryContainer('search', [_nonEmptyString(resources['containerSearch'])]);
+    tryContainer('drawer', [_nonEmptyString(resources['containerDrawer'])]);
+
+    final enableBlur =
+        config['enableBlur'] == true || config['enableProgressiveBlur'] == true;
+    final glassBlur =
+        (_parseDouble(config['containerGlassBlur']) ??
+                _parseDouble(config['cardBackgroundBlur']) ??
+                (enableBlur ? 12.0 : 0.0))
+            .clamp(0.0, 24.0);
+    final containerOpacity =
+        (_parseDouble(config['containerOpacity']) ?? (enableBlur ? 0.84 : 0.92))
+            .clamp(0.25, 1.0);
+    final containersSpec = ThemeContainersSpec(
+      detail: ThemeContainerBackgroundSpec(
+        blur: dayBlur,
+        opacity: containerOpacity,
+        glassBlur: glassBlur,
+      ),
+      panel: ThemeContainerBackgroundSpec(
+        blur: dayBlur,
+        opacity: containerOpacity,
+        glassBlur: glassBlur,
+      ),
+      search: ThemeContainerBackgroundSpec(
+        opacity: containerOpacity,
+        glassBlur: glassBlur,
+      ),
+      drawer: ThemeContainerBackgroundSpec(
+        opacity: containerOpacity,
+        glassBlur: glassBlur,
+      ),
+    );
+
+    final navIconBytes = <String, Uint8List>{};
+    const navKeyMap = <String, List<String>>{
+      'home': ['navIconHome', 'navIconDiscover'],
+      'drama': ['navIconDrama', 'navIconExplore'],
+      'shelf': ['navIconShelf', 'navIconBookshelf'],
+      'profile': ['navIconProfile', 'navIconMine'],
+    };
+    for (final entry in navKeyMap.entries) {
+      for (final key in entry.value) {
+        final raw =
+            _nonEmptyString(resources[key]) ?? _nonEmptyString(config[key]);
+        final bytes = _resolveImageBytes(entries, basePrefix, raw);
+        if (bytes != null) {
+          navIconBytes[entry.key] = bytes;
+          break;
+        }
+      }
+    }
+
+    final fontPath =
+        _nonEmptyString(resources['appFontPath']) ??
+        _nonEmptyString(config['appFontPath']) ??
+        _firstFontEntry(entries);
+    final fontBytes = _resolveImageBytes(entries, basePrefix, fontPath);
+
     final presentation = ThemePresentation(
       dayBackground: ThemeBackgroundSpec(blur: dayBlur),
       nightBackground: ThemeBackgroundSpec(blur: nightBlur),
       dock: ThemeDockSpec(floating: dockFloating, opacity: dockOpacity),
+      navigation: ThemeNavigationSpec(
+        launcherIcon: _nonEmptyString(config['launcherIcon']) ?? 'default',
+      ),
+      covers: ThemeCoverSpec(
+        rotateAlbum:
+            config['rotateCoverAlbum'] == true || coverAlbumBytes.length > 1,
+      ),
+      containers: containersSpec,
     );
 
     final ignored = _collectMd3IgnoredCategories(
@@ -471,6 +592,11 @@ class LegadoThemeImporter {
       seed: seedSpec,
       dayBackgroundBytes: dayBgBytes,
       nightBackgroundBytes: nightBgBytes,
+      defaultCoverBytes: defaultCoverBytes,
+      coverAlbumBytes: coverAlbumBytes,
+      containerBackgroundBytes: containerBgBytes,
+      navIconBytes: navIconBytes,
+      fontBytes: fontBytes,
     );
   }
 
@@ -590,6 +716,11 @@ class LegadoThemeImporter {
     ThemePackage package, {
     Uint8List? dayBackgroundBytes,
     Uint8List? nightBackgroundBytes,
+    Uint8List? defaultCoverBytes,
+    List<Uint8List> coverAlbumBytes = const [],
+    Map<String, Uint8List> containerBackgroundBytes = const {},
+    Map<String, Uint8List> navIconBytes = const {},
+    Uint8List? fontBytes,
   }) {
     final seed = package.seed;
     final meta = package.metadata;
@@ -601,12 +732,49 @@ class LegadoThemeImporter {
     if (nightBackgroundBytes != null && nightBackgroundBytes.isNotEmpty) {
       resources['bgImageDark'] = 'resources/bg_dark.png';
     }
+    if (defaultCoverBytes != null && defaultCoverBytes.isNotEmpty) {
+      resources['coverDefaultImage'] = 'resources/cover_default.png';
+    }
+    final coverAlbums = <String>[];
+    for (var i = 0; i < coverAlbumBytes.length; i++) {
+      if (coverAlbumBytes[i].isEmpty) continue;
+      coverAlbums.add('resources/cover_album_$i.png');
+    }
+    const containerResourceKeys = <String, String>{
+      'detail': 'containerDetail',
+      'panel': 'containerPanel',
+      'search': 'containerSearch',
+      'drawer': 'containerDrawer',
+    };
+    for (final entry in containerBackgroundBytes.entries) {
+      final resKey = containerResourceKeys[entry.key];
+      if (resKey != null && entry.value.isNotEmpty) {
+        resources[resKey] = 'resources/container_${entry.key}.png';
+      }
+    }
+    const navResourceKeys = <String, String>{
+      'home': 'navIconHome',
+      'drama': 'navIconDrama',
+      'shelf': 'navIconShelf',
+      'profile': 'navIconProfile',
+    };
+    for (final entry in navIconBytes.entries) {
+      final resKey = navResourceKeys[entry.key];
+      if (resKey != null && entry.value.isNotEmpty) {
+        resources[resKey] = 'resources/nav_${entry.key}.png';
+      }
+    }
+    if (fontBytes != null && fontBytes.isNotEmpty) {
+      resources['appFontPath'] = 'resources/theme_font.ttf';
+    }
+    final detailContainer = presentation.containers.detail;
     final manifest = <String, dynamic>{
       'formatVersion': 1,
       'name': package.name,
       if (meta.author.isNotEmpty) 'author': meta.author,
       if (meta.version.isNotEmpty) 'version': meta.version,
       if (meta.description.isNotEmpty) 'description': meta.description,
+      if (coverAlbums.isNotEmpty) 'coverAlbums': coverAlbums,
       'config': <String, dynamic>{
         'themeName': package.name,
         'paletteStyle': seed.paletteStyle,
@@ -632,6 +800,15 @@ class LegadoThemeImporter {
         'bgImageDarkBlur': presentation.nightBackground.blur,
         'bottomBarOpacity': (presentation.dock.opacity * 100).round(),
         'transparentNavBar': presentation.dock.floating,
+        if (presentation.covers.rotateAlbum) 'rotateCoverAlbum': true,
+        if (presentation.navigation.launcherIcon != 'default')
+          'launcherIcon': presentation.navigation.launcherIcon,
+        if (detailContainer.glassBlur > 0) ...{
+          'enableBlur': true,
+          'containerGlassBlur': detailContainer.glassBlur,
+        },
+        if (detailContainer.opacity < 0.99)
+          'containerOpacity': detailContainer.opacity,
       },
       if (resources.isNotEmpty) 'resources': resources,
     };
@@ -659,6 +836,47 @@ class LegadoThemeImporter {
           nightBackgroundBytes.length,
           nightBackgroundBytes,
         ),
+      );
+    }
+    if (defaultCoverBytes != null && defaultCoverBytes.isNotEmpty) {
+      archive.addFile(
+        ArchiveFile(
+          'resources/cover_default.png',
+          defaultCoverBytes.length,
+          defaultCoverBytes,
+        ),
+      );
+    }
+    for (var i = 0; i < coverAlbumBytes.length; i++) {
+      final bytes = coverAlbumBytes[i];
+      if (bytes.isEmpty) continue;
+      archive.addFile(
+        ArchiveFile('resources/cover_album_$i.png', bytes.length, bytes),
+      );
+    }
+    for (final entry in containerBackgroundBytes.entries) {
+      if (entry.value.isEmpty) continue;
+      archive.addFile(
+        ArchiveFile(
+          'resources/container_${entry.key}.png',
+          entry.value.length,
+          entry.value,
+        ),
+      );
+    }
+    for (final entry in navIconBytes.entries) {
+      if (entry.value.isEmpty) continue;
+      archive.addFile(
+        ArchiveFile(
+          'resources/nav_${entry.key}.png',
+          entry.value.length,
+          entry.value,
+        ),
+      );
+    }
+    if (fontBytes != null && fontBytes.isNotEmpty) {
+      archive.addFile(
+        ArchiveFile('resources/theme_font.ttf', fontBytes.length, fontBytes),
       );
     }
     return Uint8List.fromList(ZipEncoder().encode(archive));
@@ -720,6 +938,16 @@ class LegadoThemeImporter {
     return trimmed.isEmpty ? null : trimmed;
   }
 
+  static String? _firstFontEntry(Map<String, ArchiveFile> entries) {
+    for (final key in entries.keys) {
+      final lower = key.toLowerCase();
+      if (lower.endsWith('.ttf') || lower.endsWith('.otf')) {
+        return key;
+      }
+    }
+    return null;
+  }
+
   static bool _hasFontEntry(Map<String, ArchiveFile> entries) =>
       entries.keys.any((k) {
         final lower = k.toLowerCase();
@@ -736,36 +964,6 @@ class LegadoThemeImporter {
     Map<String, ArchiveFile> entries,
   ) {
     final ignored = <String>[];
-    if (root['coverAlbums'] is List &&
-            (root['coverAlbums'] as List).isNotEmpty ||
-        _nonEmptyString(config['coverDefaultImage']) != null ||
-        _nonEmptyString(config['coverDefaultImageDark']) != null ||
-        resources.keys.any((k) => k.startsWith('cover'))) {
-      ignored.add('封面图集');
-    }
-    if (config.keys.any(
-          (k) => k.startsWith('navIcon') && _nonEmptyString(config[k]) != null,
-        ) ||
-        resources.keys.any((k) => k.startsWith('navIcon'))) {
-      ignored.add('自定义导航图标图片');
-    }
-    if (_nonEmptyString(config['largeContainerBackgroundImageLight']) != null ||
-        _nonEmptyString(config['largeContainerBackgroundImageDark']) != null ||
-        _nonEmptyString(config['itemBackgroundImageLight']) != null ||
-        _nonEmptyString(config['itemBackgroundImageDark']) != null ||
-        resources.keys.any(
-          (k) =>
-              k.startsWith('largeContainer') || k.startsWith('itemBackground'),
-        )) {
-      ignored.add('容器独立背景');
-    }
-    if (config['enableBlur'] == true ||
-        config['enableProgressiveBlur'] == true ||
-        config['overrideBaseCardBorder'] == true ||
-        config['enableItemDivider'] == true ||
-        config.keys.any((k) => k.toLowerCase().contains('drawer'))) {
-      ignored.add('抽屉与毛玻璃参数');
-    }
     final engine = _nonEmptyString(config['composeEngine'])?.toLowerCase();
     if ((engine != null && engine != 'material') ||
         config.keys.any(
@@ -774,11 +972,6 @@ class LegadoThemeImporter {
               k.toLowerCase().contains('script'),
         )) {
       ignored.add('特效脚本与专有渲染器');
-    }
-    if (_nonEmptyString(config['appFontPath']) != null ||
-        resources.containsKey('appFontPath') ||
-        _hasFontEntry(entries)) {
-      ignored.add('自定义字体文件');
     }
     return ignored;
   }
