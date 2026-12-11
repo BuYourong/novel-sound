@@ -30,7 +30,11 @@ class ThemeEditorPage extends StatefulWidget {
 class _ThemeEditorPageState extends State<ThemeEditorPage> {
   late ThemePackage _draft;
   late ThemePresentation _presentation;
+  late ThemeSeedSpec _seed;
   late final TextEditingController _name;
+  late final TextEditingController _author;
+  late final TextEditingController _version;
+  late final TextEditingController _description;
   final _scrollController = ScrollController();
   final _form = GlobalKey<FormState>();
   Brightness _brightness = Brightness.light;
@@ -43,6 +47,7 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   bool _backgroundExpanded = false;
   bool _dockExpanded = false;
   bool _otherExpanded = false;
+  bool _metadataExpanded = false;
   final _files = ThemePackageFiles();
   final _imagePaths = <String>{};
 
@@ -69,8 +74,13 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
           radius: AppStyleTokens.forStyle(widget.baseStyle).panelRadius,
         );
     _presentation = _draft.presentation(Brightness.light);
+    _seed = _draft.seed;
     _imagePaths.addAll(_paths(_draft).whereType<String>());
     _name = TextEditingController(text: _draft.name);
+    final meta = _draft.metadata;
+    _author = TextEditingController(text: meta.author);
+    _version = TextEditingController(text: meta.version);
+    _description = TextEditingController(text: meta.description);
     _scrollController.addListener(_onScroll);
   }
 
@@ -99,6 +109,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     _scrollController.dispose();
     unawaited(_cleanupImages());
     _name.dispose();
+    _author.dispose();
+    _version.dispose();
+    _description.dispose();
     super.dispose();
   }
 
@@ -111,6 +124,43 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     } catch (_) {
       // A storage cleanup failure cannot discard or invalidate a saved theme.
     }
+  }
+
+  void _applySeed(ThemeSeedSpec nextSeed) {
+    final seedColor = nextSeed.seedColor ?? _draft.light.accent;
+    final resolved = nextSeed.copyWith(enabled: true, seedColor: seedColor);
+    final light = ThemeColors.fromSeed(
+      seed: seedColor,
+      brightness: Brightness.light,
+      variant: resolved.variant,
+      contrastLevel: resolved.contrastLevel,
+      pureBlack: false,
+    );
+    final dark = ThemeColors.fromSeed(
+      seed: seedColor,
+      brightness: Brightness.dark,
+      variant: resolved.variant,
+      contrastLevel: resolved.contrastLevel,
+      pureBlack: resolved.pureBlack,
+    );
+    setState(() {
+      _seed = resolved;
+      _draft = _draft.copyWith(light: light, dark: dark).withSeed(resolved);
+      _dirty = true;
+    });
+  }
+
+  Future<void> _pickSeedColor() async {
+    final initial = _seed.seedColor ?? _draft.light.accent;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (context) => _ColorPicker(
+        label: '种子色',
+        color: initial,
+        onChanged: (color) => _applySeed(_seed.copyWith(seedColor: color)),
+      ),
+    );
   }
 
   void _change(ThemePackage draft) => setState(() {
@@ -205,7 +255,15 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
 
   Future<void> _save() async {
     if (_saving || _picking || !_form.currentState!.validate()) return;
-    final draft = _draft.copyWith(name: _name.text.trim());
+    final draft = _draft
+        .copyWith(name: _name.text.trim())
+        .withMetadata(
+          ThemeMetadata(
+            author: _author.text.trim(),
+            version: _version.text.trim(),
+            description: _description.text.trim(),
+          ),
+        );
     final issues = draft.contrastIssues;
     if (issues.isNotEmpty) {
       final result = await showDialog<Object?>(
@@ -404,13 +462,137 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                 _EditorSection(
                   key: const ValueKey('theme-section-colors'),
                   title: '配色',
-                  subtitle: '预设、五色与面板圆角',
+                  subtitle: '种子色生成、预设、五色微调与面板圆角',
                   expanded: _colorsExpanded,
                   onToggle: () =>
                       setState(() => _colorsExpanded = !_colorsExpanded),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      Text(
+                        '种子色自动生成',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      ListTile(
+                        key: const ValueKey('theme-seed-picker'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: Container(
+                          width: 32,
+                          height: 32,
+                          decoration: BoxDecoration(
+                            color: _seed.seedColor ?? colors.accent,
+                            borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: colors.line),
+                          ),
+                        ),
+                        title: const Text('选择种子色'),
+                        subtitle: Text(
+                          _seed.enabled && _seed.seedColor != null
+                              ? '${_hex(_seed.seedColor!)} · ${ThemeSeedSpec.paletteStyleLabel(_seed.paletteStyle)}'
+                              : '点选或自定义种子色，自动生成整套 MD3 配色',
+                        ),
+                        trailing: const Icon(Icons.palette_outlined),
+                        onTap: _pickSeedColor,
+                      ),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final swatch in const <Color>[
+                            Color(0xFFEF5038),
+                            Color(0xFF3E6A72),
+                            Color(0xFF3A7D5C),
+                            Color(0xFF4A6FA5),
+                            Color(0xFF7B5EA7),
+                            Color(0xFFB85D43),
+                          ])
+                            InkWell(
+                              key: ValueKey(
+                                'theme-seed-swatch-${swatch.toARGB32().toRadixString(16)}',
+                              ),
+                              onTap: () =>
+                                  _applySeed(_seed.copyWith(seedColor: swatch)),
+                              borderRadius: BorderRadius.circular(16),
+                              child: Container(
+                                width: 32,
+                                height: 32,
+                                decoration: BoxDecoration(
+                                  color: swatch,
+                                  shape: BoxShape.circle,
+                                  border: Border.all(
+                                    color:
+                                        _seed.enabled &&
+                                            _seed.seedColor?.toARGB32() ==
+                                                swatch.toARGB32()
+                                        ? Theme.of(context).colorScheme.onSurface
+                                        : colors.line,
+                                    width:
+                                        _seed.enabled &&
+                                            _seed.seedColor?.toARGB32() ==
+                                                swatch.toARGB32()
+                                        ? 2.2
+                                        : 1,
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      if (_seed.enabled) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          '调色板风格',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final style in ThemeSeedSpec.paletteStyles)
+                              ChoiceChip(
+                                key: ValueKey('theme-seed-style-$style'),
+                                label: Text(
+                                  ThemeSeedSpec.paletteStyleLabel(style),
+                                ),
+                                selected: _seed.paletteStyle == style,
+                                onSelected: (_) => _applySeed(
+                                  _seed.copyWith(paletteStyle: style),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 10),
+                        Text(
+                          '对比度',
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
+                        const SizedBox(height: 6),
+                        SegmentedButton<double>(
+                          key: const ValueKey('theme-seed-contrast'),
+                          segments: const [
+                            ButtonSegment(value: -1.0, label: Text('低')),
+                            ButtonSegment(value: 0.0, label: Text('标准')),
+                            ButtonSegment(value: 0.5, label: Text('中')),
+                            ButtonSegment(value: 1.0, label: Text('高')),
+                          ],
+                          selected: {_seed.contrastLevel},
+                          onSelectionChanged: (values) => _applySeed(
+                            _seed.copyWith(contrastLevel: values.first),
+                          ),
+                        ),
+                        SwitchListTile.adaptive(
+                          key: const ValueKey('theme-seed-pure-black'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('深色纯黑 (OLED)'),
+                          subtitle: const Text('深色模式背景使用纯黑 #000000'),
+                          value: _seed.pureBlack,
+                          onChanged: (value) =>
+                              _applySeed(_seed.copyWith(pureBlack: value)),
+                        ),
+                      ],
+                      const Divider(height: 24),
                       Text(
                         '预设配色',
                         style: Theme.of(context).textTheme.titleSmall,
@@ -427,12 +609,21 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                                 light: _presets[i].$2,
                                 dark: _presets[i].$3,
                                 brightness: _brightness,
-                                onTap: () => _change(
-                                  _draft.copyWith(
-                                    light: _presets[i].$2,
-                                    dark: _presets[i].$3,
-                                  ),
-                                ),
+                                onTap: () {
+                                  final disabledSeed = _seed.copyWith(
+                                    enabled: false,
+                                  );
+                                  setState(() {
+                                    _seed = disabledSeed;
+                                    _draft = _draft
+                                        .copyWith(
+                                          light: _presets[i].$2,
+                                          dark: _presets[i].$3,
+                                        )
+                                        .withSeed(disabledSeed);
+                                    _dirty = true;
+                                  });
+                                },
                               ),
                             ),
                           ],
@@ -446,35 +637,35 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                               colors.accent,
                               (color) => _draft
                                   .colors(_brightness)
-                                  .copyWith(accent: color),
+                                  .withManualOverride(accent: color),
                             ),
                             (
                               '背景',
                               colors.background,
                               (color) => _draft
                                   .colors(_brightness)
-                                  .copyWith(background: color),
+                                  .withManualOverride(background: color),
                             ),
                             (
                               '卡片',
                               colors.card,
                               (color) => _draft
                                   .colors(_brightness)
-                                  .copyWith(card: color),
+                                  .withManualOverride(card: color),
                             ),
                             (
                               '正文',
                               colors.text,
                               (color) => _draft
                                   .colors(_brightness)
-                                  .copyWith(text: color),
+                                  .withManualOverride(text: color),
                             ),
                             (
                               '次要文字',
                               colors.muted,
                               (color) => _draft
                                   .colors(_brightness)
-                                  .copyWith(muted: color),
+                                  .withManualOverride(muted: color),
                             ),
                           ])
                         ListTile(
@@ -821,6 +1012,46 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                             ),
                           ),
                         ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 10),
+                _EditorSection(
+                  key: const ValueKey('theme-section-metadata'),
+                  title: '包信息',
+                  subtitle: '作者、版本号与说明（导出主题包时附带）',
+                  expanded: _metadataExpanded,
+                  onToggle: () =>
+                      setState(() => _metadataExpanded = !_metadataExpanded),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      TextFormField(
+                        key: const ValueKey('theme-meta-author'),
+                        controller: _author,
+                        maxLength: 40,
+                        decoration: const InputDecoration(labelText: '作者（可选）'),
+                        onChanged: (_) => setState(() => _dirty = true),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const ValueKey('theme-meta-version'),
+                        controller: _version,
+                        maxLength: 24,
+                        decoration: const InputDecoration(
+                          labelText: '版本号（可选，如 1.0.0）',
+                        ),
+                        onChanged: (_) => setState(() => _dirty = true),
+                      ),
+                      const SizedBox(height: 8),
+                      TextFormField(
+                        key: const ValueKey('theme-meta-description'),
+                        controller: _description,
+                        maxLength: 200,
+                        maxLines: 3,
+                        decoration: const InputDecoration(labelText: '说明（可选）'),
+                        onChanged: (_) => setState(() => _dirty = true),
                       ),
                     ],
                   ),

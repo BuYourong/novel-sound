@@ -22,6 +22,8 @@ class LegadoThemeImportDraft {
     required this.presentation,
     required this.ignoredCategories,
     required this.metadataExtension,
+    this.metadata = const ThemeMetadata(),
+    this.seed,
     this.dayBackgroundBytes,
     this.nightBackgroundBytes,
   });
@@ -35,6 +37,8 @@ class LegadoThemeImportDraft {
   final ThemePresentation presentation;
   final List<String> ignoredCategories;
   final Map<String, dynamic> metadataExtension;
+  final ThemeMetadata metadata;
+  final ThemeSeedSpec? seed;
   final Uint8List? dayBackgroundBytes;
   final Uint8List? nightBackgroundBytes;
 }
@@ -332,7 +336,7 @@ class LegadoThemeImporter {
     final darkSeed = _parseColorInt(config['cNPrimary']) ?? lightSeed;
 
     final lightBase = lightSeed != null
-        ? _colorsFromSeed(
+        ? ThemeColors.fromSeed(
             seed: lightSeed,
             brightness: Brightness.light,
             variant: variant,
@@ -341,7 +345,7 @@ class LegadoThemeImporter {
           )
         : defaultLight;
     final darkBase = darkSeed != null
-        ? _colorsFromSeed(
+        ? ThemeColors.fromSeed(
             seed: darkSeed,
             brightness: Brightness.dark,
             variant: variant,
@@ -349,36 +353,29 @@ class LegadoThemeImporter {
             pureBlack: pureBlack,
           )
         : (pureBlack
-              ? defaultDark.copyWith(
+              ? defaultDark.withManualOverride(
                   background: const Color(0xff000000),
-                  card: const Color(0xff121212),
+                  card: const Color(0xff141418),
                 )
               : defaultDark);
 
-    final light = ThemeColors(
-      accent: _parseColorInt(config['themeColor']) ?? lightBase.accent,
-      background:
-          _parseColorInt(config['themeBackgroundColor']) ??
-          lightBase.background,
+    final light = lightBase.withManualOverride(
+      accent: _parseColorInt(config['themeColor']),
+      background: _parseColorInt(config['themeBackgroundColor']),
       card:
           _parseColorInt(config['labelContainerColor']) ??
-          _parseColorInt(config['bookshelfCardColor']) ??
-          lightBase.card,
-      text: _parseColorInt(config['primaryTextColor']) ?? lightBase.text,
-      muted: _parseColorInt(config['secondaryTextColor']) ?? lightBase.muted,
+          _parseColorInt(config['bookshelfCardColor']),
+      text: _parseColorInt(config['primaryTextColor']),
+      muted: _parseColorInt(config['secondaryTextColor']),
     );
-    final dark = ThemeColors(
-      accent: _parseColorInt(config['themeColorNight']) ?? darkBase.accent,
-      background:
-          _parseColorInt(config['themeBackgroundColorNight']) ??
-          darkBase.background,
+    final dark = darkBase.withManualOverride(
+      accent: _parseColorInt(config['themeColorNight']),
+      background: _parseColorInt(config['themeBackgroundColorNight']),
       card:
           _parseColorInt(config['labelContainerColorNight']) ??
-          _parseColorInt(config['bookshelfCardColorDark']) ??
-          darkBase.card,
-      text: _parseColorInt(config['primaryTextColorNight']) ?? darkBase.text,
-      muted:
-          _parseColorInt(config['secondaryTextColorNight']) ?? darkBase.muted,
+          _parseColorInt(config['bookshelfCardColorDark']),
+      text: _parseColorInt(config['primaryTextColorNight']),
+      muted: _parseColorInt(config['secondaryTextColorNight']),
     );
 
     final overrideRadius = config['overrideBaseCardCornerRadius'] == true;
@@ -429,6 +426,32 @@ class LegadoThemeImporter {
     );
     final unknownSummary = _extractUnknownSummary(config, _knownMd3Keys);
 
+    final metadata = ThemeMetadata(
+      author:
+          _nonEmptyString(root['author']) ??
+          _nonEmptyString(config['author']) ??
+          '',
+      version:
+          _nonEmptyString(root['version']) ??
+          _nonEmptyString(config['version']) ??
+          '',
+      description:
+          _nonEmptyString(root['description']) ??
+          _nonEmptyString(config['description']) ??
+          '',
+    );
+    final seedSpec = lightSeed != null
+        ? ThemeSeedSpec(
+            enabled: true,
+            seedColor: lightSeed,
+            paletteStyle: ThemeSeedSpec.paletteStyles.contains(paletteStyle)
+                ? paletteStyle
+                : 'tonalSpot',
+            contrastLevel: contrastLevel,
+            pureBlack: pureBlack,
+          )
+        : null;
+
     return LegadoThemeImportDraft(
       name: name,
       sourceFormat: sourceFormat,
@@ -444,6 +467,8 @@ class LegadoThemeImporter {
         'pureBlack': pureBlack,
         if (unknownSummary.isNotEmpty) 'unknownKeys': unknownSummary,
       },
+      metadata: metadata,
+      seed: seedSpec,
       dayBackgroundBytes: dayBgBytes,
       nightBackgroundBytes: nightBgBytes,
     );
@@ -558,55 +583,89 @@ class LegadoThemeImporter {
     );
   }
 
-  static ThemeColors _colorsFromSeed({
-    required Color seed,
-    required Brightness brightness,
-    required DynamicSchemeVariant variant,
-    required double contrastLevel,
-    required bool pureBlack,
+  /// Encodes a [ThemePackage] into a legado_NG PORTABLE_V1 (`manifest.json`)
+  /// ZIP archive that can be imported by legado_NG and losslessly re-imported
+  /// by [parseZip].
+  static Uint8List encodePortableZip(
+    ThemePackage package, {
+    Uint8List? dayBackgroundBytes,
+    Uint8List? nightBackgroundBytes,
   }) {
-    final scheme = ColorScheme.fromSeed(
-      seedColor: seed,
-      brightness: brightness,
-      dynamicSchemeVariant: variant,
-      contrastLevel: contrastLevel,
+    final seed = package.seed;
+    final meta = package.metadata;
+    final presentation = package.presentation(Brightness.light);
+    final resources = <String, String>{};
+    if (dayBackgroundBytes != null && dayBackgroundBytes.isNotEmpty) {
+      resources['bgImageLight'] = 'resources/bg_light.png';
+    }
+    if (nightBackgroundBytes != null && nightBackgroundBytes.isNotEmpty) {
+      resources['bgImageDark'] = 'resources/bg_dark.png';
+    }
+    final manifest = <String, dynamic>{
+      'formatVersion': 1,
+      'name': package.name,
+      if (meta.author.isNotEmpty) 'author': meta.author,
+      if (meta.version.isNotEmpty) 'version': meta.version,
+      if (meta.description.isNotEmpty) 'description': meta.description,
+      'config': <String, dynamic>{
+        'themeName': package.name,
+        'paletteStyle': seed.paletteStyle,
+        'customContrast': seed.contrastLevel,
+        'isPureBlack': seed.pureBlack,
+        if (seed.enabled && seed.seedColor != null) ...{
+          'cPrimary': seed.seedColor!.toARGB32(),
+          'cNPrimary': seed.seedColor!.toARGB32(),
+        },
+        'themeColor': package.light.accent.toARGB32(),
+        'themeColorNight': package.dark.accent.toARGB32(),
+        'themeBackgroundColor': package.light.background.toARGB32(),
+        'themeBackgroundColorNight': package.dark.background.toARGB32(),
+        'labelContainerColor': package.light.card.toARGB32(),
+        'labelContainerColorNight': package.dark.card.toARGB32(),
+        'primaryTextColor': package.light.text.toARGB32(),
+        'primaryTextColorNight': package.dark.text.toARGB32(),
+        'secondaryTextColor': package.light.muted.toARGB32(),
+        'secondaryTextColorNight': package.dark.muted.toARGB32(),
+        'overrideBaseCardCornerRadius': true,
+        'baseCardCornerRadius': package.radius,
+        'bgImageLightBlur': presentation.dayBackground.blur,
+        'bgImageDarkBlur': presentation.nightBackground.blur,
+        'bottomBarOpacity': (presentation.dock.opacity * 100).round(),
+        'transparentNavBar': presentation.dock.floating,
+      },
+      if (resources.isNotEmpty) 'resources': resources,
+    };
+
+    final archive = Archive();
+    final manifestBytes = utf8.encode(
+      const JsonEncoder.withIndent('  ').convert(manifest),
     );
-    return ThemeColors(
-      accent: scheme.primary,
-      background: pureBlack && brightness == Brightness.dark
-          ? const Color(0xff000000)
-          : scheme.surface,
-      card: pureBlack && brightness == Brightness.dark
-          ? const Color(0xff121212)
-          : scheme.surfaceContainer,
-      text: scheme.onSurface,
-      muted: scheme.onSurfaceVariant,
+    archive.addFile(
+      ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
     );
+    if (dayBackgroundBytes != null && dayBackgroundBytes.isNotEmpty) {
+      archive.addFile(
+        ArchiveFile(
+          'resources/bg_light.png',
+          dayBackgroundBytes.length,
+          dayBackgroundBytes,
+        ),
+      );
+    }
+    if (nightBackgroundBytes != null && nightBackgroundBytes.isNotEmpty) {
+      archive.addFile(
+        ArchiveFile(
+          'resources/bg_dark.png',
+          nightBackgroundBytes.length,
+          nightBackgroundBytes,
+        ),
+      );
+    }
+    return Uint8List.fromList(ZipEncoder().encode(archive));
   }
 
-  static DynamicSchemeVariant _mapDynamicSchemeVariant(String raw) {
-    switch (raw.trim().toLowerCase()) {
-      case 'fidelity':
-        return DynamicSchemeVariant.fidelity;
-      case 'monochrome':
-        return DynamicSchemeVariant.monochrome;
-      case 'neutral':
-        return DynamicSchemeVariant.neutral;
-      case 'vibrant':
-        return DynamicSchemeVariant.vibrant;
-      case 'expressive':
-        return DynamicSchemeVariant.expressive;
-      case 'content':
-        return DynamicSchemeVariant.content;
-      case 'rainbow':
-        return DynamicSchemeVariant.rainbow;
-      case 'fruitsalad':
-      case 'fruit_salad':
-        return DynamicSchemeVariant.fruitSalad;
-      default:
-        return DynamicSchemeVariant.tonalSpot;
-    }
-  }
+  static DynamicSchemeVariant _mapDynamicSchemeVariant(String raw) =>
+      ThemeSeedSpec.dynamicSchemeVariant(raw);
 
   static double _mapContrastLevel(Object? raw) {
     if (raw is num && raw.isFinite) return raw.toDouble().clamp(-1.0, 1.0);

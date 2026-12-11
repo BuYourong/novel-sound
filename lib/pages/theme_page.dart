@@ -34,10 +34,49 @@ class _ThemePageState extends State<ThemePage> {
     setState(() => _transferring = true);
     try {
       if (package != null) {
-        if (await _files.exportPackage(package) && mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('主题包已导出，包含日夜背景图片。')));
+        final format = await showDialog<String>(
+          context: context,
+          builder: (context) => SimpleDialog(
+            key: const ValueKey('theme-export-format-dialog'),
+            title: const Text('选择导出格式'),
+            children: [
+              SimpleDialogOption(
+                key: const ValueKey('theme-export-format-fqapp'),
+                onPressed: () => Navigator.pop(context, 'fqapp'),
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.code_outlined),
+                  title: Text('自有格式 (.json)'),
+                  subtitle: Text('完整保留全部颜色层级、扩展与日夜背景'),
+                ),
+              ),
+              SimpleDialogOption(
+                key: const ValueKey('theme-export-format-legado'),
+                onPressed: () => Navigator.pop(context, 'legado'),
+                child: const ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  leading: Icon(Icons.folder_zip_outlined),
+                  title: Text('legado_NG 兼容格式 (.zip)'),
+                  subtitle: Text('生成 manifest.json 主题包，支持互通与往返导入'),
+                ),
+              ),
+            ],
+          ),
+        );
+        if (format == null || !mounted) return;
+        final exported = format == 'legado'
+            ? await _files.exportLegadoZip(package)
+            : await _files.exportPackage(package);
+        if (exported && mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                format == 'legado'
+                    ? '已导出 legado_NG 兼容主题包 (.zip)。'
+                    : '主题包已导出，包含日夜背景图片。',
+              ),
+            ),
+          );
         }
       } else {
         final outcome = await _files.importPackageWithReport(
