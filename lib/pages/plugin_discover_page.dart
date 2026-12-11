@@ -53,9 +53,7 @@ class _PluginDiscoverPageState extends State<PluginDiscoverPage> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(
-        title: Text('${widget.plugin.name} · 题材发现'),
-      ),
+      appBar: AppBar(title: Text('${widget.plugin.name} · 题材发现')),
       body: Column(
         children: [
           Container(
@@ -95,33 +93,33 @@ class _PluginDiscoverPageState extends State<PluginDiscoverPage> {
             child: _loading
                 ? const Center(child: CircularProgressIndicator())
                 : _error != null
-                    ? Center(child: Text('加载失败：$_error'))
-                    : ListView.separated(
-                        padding: const EdgeInsets.all(12),
-                        itemCount: _result?.items.length ?? 0,
-                        separatorBuilder: (_, _) => const SizedBox(height: 8),
-                        itemBuilder: (ctx, i) {
-                          final item = _result!.items[i];
-                          return Card(
-                            child: ListTile(
-                              title: Text(item.title),
-                              subtitle: Text(
-                                '${item.category} · ${item.author} · ${item.latestChapter}\n${item.intro}',
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              isThreeLine: true,
-                              trailing: Chip(
-                                label: Text(
-                                  item.status == 'completed' ? '完结' : '连载',
-                                  style: const TextStyle(fontSize: 11),
-                                ),
-                                visualDensity: VisualDensity.compact,
-                              ),
+                ? Center(child: Text('加载失败：$_error'))
+                : ListView.separated(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _result?.items.length ?? 0,
+                    separatorBuilder: (_, _) => const SizedBox(height: 8),
+                    itemBuilder: (ctx, i) {
+                      final item = _result!.items[i];
+                      return Card(
+                        child: ListTile(
+                          title: Text(item.title),
+                          subtitle: Text(
+                            '${item.category} · ${item.author} · ${item.latestChapter}\n${item.intro}',
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          isThreeLine: true,
+                          trailing: Chip(
+                            label: Text(
+                              item.status == 'completed' ? '完结' : '连载',
+                              style: const TextStyle(fontSize: 11),
                             ),
-                          );
-                        },
-                      ),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
           ),
         ],
       ),

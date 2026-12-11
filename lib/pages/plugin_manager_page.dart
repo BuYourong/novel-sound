@@ -76,9 +76,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       inspection = _manager.inspectZip(zipPath);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('ZIP 校验失败：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('ZIP 校验失败：$e')));
       return;
     }
 
@@ -156,12 +156,14 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     try {
       final installed = await _manager.installZip(zipPath);
       if (!mounted) return;
-      setState(() => _statusMessage = '已安装并启用：${installed.name} v${installed.version}');
+      setState(
+        () => _statusMessage = '已安装并启用：${installed.name} v${installed.version}',
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('安装失败：$e')),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('安装失败：$e')));
     }
   }
 
@@ -178,7 +180,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
               : SingleChildScrollView(
                   child: Text(
                     logs.join('\n'),
-                    style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
+                    style: const TextStyle(
+                      fontFamily: 'monospace',
+                      fontSize: 12,
+                    ),
                   ),
                 ),
         ),
@@ -225,9 +230,7 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ),
           Expanded(
             child: plugins.isEmpty
-                ? const Center(
-                    child: Text('尚未安装书源插件\n点击右上角「导入 ZIP」安装本地插件包'),
-                  )
+                ? const Center(child: Text('尚未安装书源插件\n点击右上角「导入 ZIP」安装本地插件包'))
                 : ListView.separated(
                     padding: const EdgeInsets.all(12),
                     itemCount: plugins.length,
@@ -245,7 +248,9 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   Expanded(
                                     child: Text(
                                       '${item.name}  v${item.version}',
-                                      style: Theme.of(ctx).textTheme.titleMedium,
+                                      style: Theme.of(
+                                        ctx,
+                                      ).textTheme.titleMedium,
                                     ),
                                   ),
                                   Chip(
@@ -254,7 +259,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                   ),
                                   Switch(
                                     value: item.enabled,
-                                    onChanged: (v) => _manager.setEnabled(item.id, v),
+                                    onChanged: (v) =>
+                                        _manager.setEnabled(item.id, v),
                                   ),
                                 ],
                               ),
@@ -295,7 +301,8 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                     child: const Text('日志'),
                                   ),
                                   TextButton(
-                                    onPressed: () => _manager.uninstall(item.id),
+                                    onPressed: () =>
+                                        _manager.uninstall(item.id),
                                     child: const Text('卸载'),
                                   ),
                                 ],

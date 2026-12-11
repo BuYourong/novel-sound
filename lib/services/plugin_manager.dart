@@ -42,10 +42,11 @@ class PluginInspection {
 
   static PluginInspection fromNative(Map<String, dynamic> raw) {
     final manifest = (raw['manifest'] as Map).cast<String, dynamic>();
-    final perms =
-        ((manifest['permissions'] as Map?) ?? const {}).cast<String, dynamic>();
-    List<String> strList(dynamic v) =>
-        v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
+    final perms = ((manifest['permissions'] as Map?) ?? const {})
+        .cast<String, dynamic>();
+    List<String> strList(dynamic v) => v is List
+        ? v.map((e) => e.toString()).toList(growable: false)
+        : const [];
     return PluginInspection(
       id: (manifest['id'] ?? '').toString(),
       name: (manifest['name'] ?? '').toString(),
@@ -94,36 +95,37 @@ class InstalledPlugin {
   bool get supportsDiscover => capabilities.contains('discover');
 
   InstalledPlugin copyWith({bool? enabled}) => InstalledPlugin(
-        id: id,
-        name: name,
-        version: version,
-        author: author,
-        description: description,
-        zipPath: zipPath,
-        capabilities: capabilities,
-        httpHosts: httpHosts,
-        signedRequestHosts: signedRequestHosts,
-        trustLevel: trustLevel,
-        enabled: enabled ?? this.enabled,
-      );
+    id: id,
+    name: name,
+    version: version,
+    author: author,
+    description: description,
+    zipPath: zipPath,
+    capabilities: capabilities,
+    httpHosts: httpHosts,
+    signedRequestHosts: signedRequestHosts,
+    trustLevel: trustLevel,
+    enabled: enabled ?? this.enabled,
+  );
 
   Map<String, dynamic> toJson() => {
-        'id': id,
-        'name': name,
-        'version': version,
-        'author': author,
-        'description': description,
-        'zipPath': zipPath,
-        'capabilities': capabilities,
-        'httpHosts': httpHosts,
-        'signedRequestHosts': signedRequestHosts,
-        'trustLevel': trustLevel,
-        'enabled': enabled,
-      };
+    'id': id,
+    'name': name,
+    'version': version,
+    'author': author,
+    'description': description,
+    'zipPath': zipPath,
+    'capabilities': capabilities,
+    'httpHosts': httpHosts,
+    'signedRequestHosts': signedRequestHosts,
+    'trustLevel': trustLevel,
+    'enabled': enabled,
+  };
 
   static InstalledPlugin fromJson(Map<String, dynamic> j) {
-    List<String> strList(dynamic v) =>
-        v is List ? v.map((e) => e.toString()).toList(growable: false) : const [];
+    List<String> strList(dynamic v) => v is List
+        ? v.map((e) => e.toString()).toList(growable: false)
+        : const [];
     return InstalledPlugin(
       id: (j['id'] ?? '').toString(),
       name: (j['name'] ?? '').toString(),
@@ -161,7 +163,8 @@ class PluginDiscoverItem {
   final String status;
   final List<String> tags;
 
-  static PluginDiscoverItem fromJson(Map<String, dynamic> j) => PluginDiscoverItem(
+  static PluginDiscoverItem fromJson(Map<String, dynamic> j) =>
+      PluginDiscoverItem(
         bookId: (j['bookId'] ?? '').toString(),
         title: (j['title'] ?? '').toString(),
         author: (j['author'] ?? '').toString(),
@@ -170,7 +173,9 @@ class PluginDiscoverItem {
         latestChapter: (j['latestChapter'] ?? '').toString(),
         status: (j['status'] ?? 'unknown').toString(),
         tags: (j['tags'] is List)
-            ? (j['tags'] as List).map((e) => e.toString()).toList(growable: false)
+            ? (j['tags'] as List)
+                  .map((e) => e.toString())
+                  .toList(growable: false)
             : const [],
       );
 }
@@ -219,9 +224,9 @@ class PluginManager extends ChangeNotifier {
           _plugins
             ..clear()
             ..addAll(
-              list
-                  .whereType<Map>()
-                  .map((e) => InstalledPlugin.fromJson(e.cast<String, dynamic>())),
+              list.whereType<Map>().map(
+                (e) => InstalledPlugin.fromJson(e.cast<String, dynamic>()),
+              ),
             );
         }
       } catch (_) {

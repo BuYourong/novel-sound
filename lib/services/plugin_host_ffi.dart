@@ -13,16 +13,18 @@ typedef _LoadDart = Pointer<Utf8> Function(Pointer<Utf8> zipPath);
 typedef _UnloadNative = Int32 Function(Pointer<Utf8> pluginId);
 typedef _UnloadDart = int Function(Pointer<Utf8> pluginId);
 
-typedef _InvokeNative = Pointer<Utf8> Function(
-  Pointer<Utf8> pluginId,
-  Pointer<Utf8> op,
-  Pointer<Utf8> reqJson,
-);
-typedef _InvokeDart = Pointer<Utf8> Function(
-  Pointer<Utf8> pluginId,
-  Pointer<Utf8> op,
-  Pointer<Utf8> reqJson,
-);
+typedef _InvokeNative =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> pluginId,
+      Pointer<Utf8> op,
+      Pointer<Utf8> reqJson,
+    );
+typedef _InvokeDart =
+    Pointer<Utf8> Function(
+      Pointer<Utf8> pluginId,
+      Pointer<Utf8> op,
+      Pointer<Utf8> reqJson,
+    );
 
 typedef _LogsNative = Pointer<Utf8> Function(Pointer<Utf8> pluginId);
 typedef _LogsDart = Pointer<Utf8> Function(Pointer<Utf8> pluginId);
@@ -33,22 +35,22 @@ typedef _FreeStringDart = void Function(Pointer<Utf8> ptr);
 /// Dart FFI binding to the native `wasmi` plugin host (`fq_plugin_host`).
 class PluginHostFfi {
   PluginHostFfi._(DynamicLibrary lib)
-      : _inspect = lib.lookupFunction<_InspectNative, _InspectDart>(
-          'fq_plugin_inspect_zip',
-        ),
-        _load = lib.lookupFunction<_LoadNative, _LoadDart>('fq_plugin_load'),
-        _unload = lib.lookupFunction<_UnloadNative, _UnloadDart>(
-          'fq_plugin_unload',
-        ),
-        _invoke = lib.lookupFunction<_InvokeNative, _InvokeDart>(
-          'fq_plugin_invoke',
-        ),
-        _getLogs = lib.lookupFunction<_LogsNative, _LogsDart>(
-          'fq_plugin_get_logs',
-        ),
-        _freeString = lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
-          'fq_plugin_free_string',
-        );
+    : _inspect = lib.lookupFunction<_InspectNative, _InspectDart>(
+        'fq_plugin_inspect_zip',
+      ),
+      _load = lib.lookupFunction<_LoadNative, _LoadDart>('fq_plugin_load'),
+      _unload = lib.lookupFunction<_UnloadNative, _UnloadDart>(
+        'fq_plugin_unload',
+      ),
+      _invoke = lib.lookupFunction<_InvokeNative, _InvokeDart>(
+        'fq_plugin_invoke',
+      ),
+      _getLogs = lib.lookupFunction<_LogsNative, _LogsDart>(
+        'fq_plugin_get_logs',
+      ),
+      _freeString = lib.lookupFunction<_FreeStringNative, _FreeStringDart>(
+        'fq_plugin_free_string',
+      );
 
   final _InspectDart _inspect;
   final _LoadDart _load;
