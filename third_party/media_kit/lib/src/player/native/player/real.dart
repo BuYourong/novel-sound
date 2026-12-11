@@ -103,19 +103,22 @@ class NativePlayer extends PlatformPlayer {
 
       Initializer(mpv).dispose(ctx);
 
-      // Signal the mpv core thread to shut down cleanly before releasing the
-      // handle; calling mpv_terminate_destroy directly crashes in libmpv-2.dll
-      // on Windows (0xC0000005).
-      final cmd = 'quit'.toNativeUtf8();
-      try {
-        mpv.mpv_command_string(ctx, cmd.cast());
-      } finally {
-        calloc.free(cmd);
+      if (Platform.isWindows) {
+        // On Windows with the bundled libmpv-2.dll (2023-09-24), both
+        // mpv_terminate_destroy(ctx) and mpv_destroy(ctx) crash with
+        // 0xC0000005 at libmpv-2.dll+0x142fc1. Sending 'quit' cleanly stops
+        // the mpv core without crashing (matching NativeReferenceHolder above).
+        final cmd = 'quit'.toNativeUtf8();
+        try {
+          mpv.mpv_command_string(ctx, cmd.cast());
+        } finally {
+          calloc.free(cmd);
+        }
+      } else {
+        Future.delayed(const Duration(seconds: 5), () {
+          mpv.mpv_terminate_destroy(ctx);
+        });
       }
-
-      Future.delayed(const Duration(seconds: 5), () {
-        mpv.mpv_destroy(ctx);
-      });
     }
 
     if (synchronized) {
