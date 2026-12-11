@@ -51,17 +51,17 @@ Future<void> main() async {
   });
 
   try {
-    await (player.platform as NativePlayer).setProperty('ao', 'null');
-    logStage('setProperty ao=null done');
+    final native = player.platform as NativePlayer;
+    await native.setProperty('ao', 'null');
+    // media_kit defaults to vid=no without a VideoController; enable video
+    // before open() so silent video-only synthetic clips are not aborted by mpv
+    // with "No video or audio streams selected".
+    await native.setProperty('vid', 'auto');
+    logStage('setProperty ao=null, vid=auto done');
 
     await player.open(Media(source), play: false);
     await _until(() => player.state.duration > Duration.zero, 'duration');
     logStage('duration ready (${player.state.duration})');
-
-    // media_kit defaults to vid=no without a VideoController; select the video
-    // track explicitly so silent video-only synthetic clips decode and advance.
-    await player.setVideoTrack(VideoTrack.auto());
-    logStage('setVideoTrack auto done');
 
     await player.play();
     await _until(
