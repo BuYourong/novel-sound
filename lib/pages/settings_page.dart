@@ -33,6 +33,7 @@ import '../widgets/settings/settings_presentation.dart';
 import '../widgets/wenku/wenku_ui.dart';
 import 'about_page.dart';
 import 'core_library_page.dart';
+import 'plugin_manager_page.dart';
 import 'api_service_page.dart';
 import 'proxy_settings_page.dart';
 import 'boss_key_settings_page.dart';
@@ -347,6 +348,14 @@ class _SettingsPageState extends State<SettingsPage> {
         subtitle: isIOSPlatform ? '查看内置核心，iOS 不支持导入' : '查看、导入或恢复本机核心库',
         group: SettingsCategoryGroup.system,
         pageBuilder: (_) => const CoreLibraryPage(),
+        items: const [],
+      ),
+      SettingsCategory(
+        icon: CupertinoIcons.cube_box,
+        title: '书源插件',
+        subtitle: '导入、启用或卸载本地 ZIP 书源插件',
+        group: SettingsCategoryGroup.system,
+        pageBuilder: (_) => const PluginManagerPage(),
         items: const [],
       ),
       SettingsCategory(
