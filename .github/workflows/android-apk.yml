@@ -239,6 +239,15 @@ jobs:
       - name: Stage checked-in Android core binaries
         run: node scripts/prepare_core.cjs --stage-android
 
+      - name: Build and stage open-source WASM plugin host (libfq_plugin_host.so)
+        run: |
+          rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+          node scripts/build_plugin_host.cjs --android
+          for abi in arm64-v8a armeabi-v7a x86_64; do
+            test -s "android/app/src/main/jniLibs/$abi/libfq_plugin_host.so"
+            ls -lh "android/app/src/main/jniLibs/$abi/libfq_plugin_host.so"
+          done
+
       - name: Host FFI integration tests (Dart -> FRB -> precompiled core, mock upstream)
         run: bash scripts/run_rust_host_tests.sh
 

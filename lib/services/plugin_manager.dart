@@ -363,4 +363,16 @@ class PluginManager extends ChangeNotifier {
   List<String> getLogs(String pluginId) {
     return PluginHostFfi.tryOpen()?.getLogs(pluginId) ?? const [];
   }
+
+  /// Trigger an unauthorized-domain HTTP request and a signed-request burst
+  /// so the host records `[BLOCKED]` and `[RATE_LIMIT]` entries in plugin logs.
+  void runSandboxSelfCheck(InstalledPlugin plugin) {
+    final host = PluginHostFfi.tryOpen();
+    if (host == null) return;
+    host.loadPlugin(plugin.zipPath);
+    host.invoke(plugin.id, 'test_http_blocked', const {});
+    for (var i = 0; i < 12; i++) {
+      host.invoke(plugin.id, 'test_signed_http', const {});
+    }
+  }
 }

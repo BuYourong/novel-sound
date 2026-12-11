@@ -66,6 +66,9 @@ jobs:
         run: |
           set -o pipefail
           mkdir -p build/validation/ios
+          rustup target add aarch64-apple-ios
+          node scripts/build_plugin_host.cjs --ios-device --out=dist/libfq_plugin_host-ios-arm64.a
+          test -s dist/libfq_plugin_host-ios-arm64.a
           bash scripts/build_ios.sh device 2>&1 | tee build/validation/ios/build-device.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         id: ipa

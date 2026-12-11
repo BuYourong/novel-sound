@@ -1,5 +1,10 @@
+import 'dart:io';
+
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 
 import '../services/plugin_manager.dart';
 import 'plugin_discover_page.dart';
@@ -12,6 +17,8 @@ class PluginManagerPage extends StatefulWidget {
 }
 
 class _PluginManagerPageState extends State<PluginManagerPage> {
+  static const _bundledSampleAsset = 'assets/plugins/short_drama_discover.zip';
+
   final _manager = PluginManager.instance;
   String? _statusMessage;
 
@@ -39,35 +46,23 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
     await _inspectAndConfirmInstall(file.path);
   }
 
-  Future<void> _promptPathImport() async {
-    final controller = TextEditingController(
-      text: '/sdcard/Download/short_drama_discover.zip',
-    );
-    final path = await showDialog<String>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('按路径导入 ZIP 插件'),
-        content: TextField(
-          controller: controller,
-          decoration: const InputDecoration(
-            labelText: '本地 ZIP 文件路径',
-            hintText: '/sdcard/Download/plugin.zip',
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, controller.text.trim()),
-            child: const Text('校验并导入'),
-          ),
-        ],
-      ),
-    );
-    if (path == null || path.isEmpty || !mounted) return;
-    await _inspectAndConfirmInstall(path);
+  Future<void> _importBundledSample() async {
+    try {
+      final bytes = await rootBundle.load(_bundledSampleAsset);
+      final tempDir = await getTemporaryDirectory();
+      final tempFile = File(p.join(tempDir.path, 'short_drama_discover.zip'));
+      await tempFile.writeAsBytes(
+        bytes.buffer.asUint8List(bytes.offsetInBytes, bytes.lengthInBytes),
+        flush: true,
+      );
+      if (!mounted) return;
+      await _inspectAndConfirmInstall(tempFile.path);
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text('读取内置示例插件失败：$e')));
+    }
   }
 
   Future<void> _inspectAndConfirmInstall(String zipPath) async {
@@ -76,9 +71,10 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       inspection = _manager.inspectZip(zipPath);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(
-        context,
-      ).showSnackBar(SnackBar(content: Text('ZIP 校验失败：$e')));
+      final msg = e.toString().contains('Permission denied')
+          ? '无法读取该路径（系统存储权限受限），请通过系统文件选择器「导入 ZIP」选择文件。'
+          : 'ZIP 校验失败：$e';
+      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
       return;
     }
 
@@ -204,11 +200,6 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
       appBar: AppBar(
         title: const Text('书源插件'),
         actions: [
-          IconButton(
-            tooltip: '按路径导入',
-            icon: const Icon(Icons.folder_open),
-            onPressed: _promptPathImport,
-          ),
           TextButton.icon(
             onPressed: _pickAndImportZip,
             icon: const Icon(Icons.add),
@@ -230,7 +221,26 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
             ),
           Expanded(
             child: plugins.isEmpty
-                ? const Center(child: Text('尚未安装书源插件\n点击右上角「导入 ZIP」安装本地插件包'))
+                ? Center(
+                    child: Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          const Text(
+                            '尚未安装书源插件\n点击右上角「导入 ZIP」选择本地插件包，或一键体验内置示例',
+                            textAlign: TextAlign.center,
+                          ),
+                          const SizedBox(height: 16),
+                          FilledButton.tonalIcon(
+                            onPressed: _importBundledSample,
+                            icon: const Icon(Icons.extension),
+                            label: const Text('安装内置示例插件'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  )
                 : ListView.separated(
                     padding: const EdgeInsets.all(12),
                     itemCount: plugins.length,
@@ -295,15 +305,33 @@ class _PluginManagerPageState extends State<PluginManagerPage> {
                                       },
                                       child: const Text('打开题材发现'),
                                     ),
-                                  const SizedBox(width: 8),
-                                  TextButton(
-                                    onPressed: () => _showLogs(item),
-                                    child: const Text('日志'),
-                                  ),
-                                  TextButton(
-                                    onPressed: () =>
-                                        _manager.uninstall(item.id),
-                                    child: const Text('卸载'),
+                                  const SizedBox(width: 4),
+                                  PopupMenuButton<String>(
+                                    tooltip: '更多操作',
+                                    onSelected: (action) {
+                                      if (action == 'logs') {
+                                        _showLogs(item);
+                                      } else if (action == 'sandbox_check') {
+                                        _manager.runSandboxSelfCheck(item);
+                                        _showLogs(item);
+                                      } else if (action == 'uninstall') {
+                                        _manager.uninstall(item.id);
+                                      }
+                                    },
+                                    itemBuilder: (_) => const [
+                                      PopupMenuItem(
+                                        value: 'logs',
+                                        child: Text('查看运行日志'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'sandbox_check',
+                                        child: Text('调试：运行沙箱拦截自检'),
+                                      ),
+                                      PopupMenuItem(
+                                        value: 'uninstall',
+                                        child: Text('卸载插件'),
+                                      ),
+                                    ],
                                   ),
                                 ],
                               ),
