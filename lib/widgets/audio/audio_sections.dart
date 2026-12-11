@@ -1386,7 +1386,6 @@ class AudioVoiceRow extends StatelessWidget {
                     ),
                   ),
                 ),
-                Text('声音', style: TextStyle(color: theme.muted, fontSize: 12)),
                 const SizedBox(width: 2),
                 Icon(LucideIcons.chevron_right, size: 14, color: theme.muted),
               ],
