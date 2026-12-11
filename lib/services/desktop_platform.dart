@@ -1937,6 +1937,19 @@ class _DesktopPlayer {
       await subscription.cancel();
     }
     try {
+      await player.stop();
+      final native = player.platform;
+      if (native is NativePlayer) {
+        final deadline = DateTime.now().add(const Duration(milliseconds: 500));
+        while (DateTime.now().isBefore(deadline)) {
+          try {
+            if (await native.getProperty('idle-active') == 'yes') break;
+          } catch (_) {
+            break;
+          }
+          await Future<void>.delayed(const Duration(milliseconds: 25));
+        }
+      }
       await player.dispose();
     } finally {
       media?.close();

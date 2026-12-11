@@ -87,11 +87,22 @@ Future<void> main() async {
     if (errors.isNotEmpty) {
       throw StateError('mpv reported playback errors: $errors');
     }
+
+    await player.stop();
+    await _until(
+      () async => await native.getProperty('idle-active') == 'yes',
+      'idle before dispose',
+    );
+    logStage('idle-active=yes before dispose');
   } finally {
     await errorSub.cancel();
     await logSub.cancel();
     await player.dispose();
     logStage('dispose done');
+    // media_kit 1.2.6 schedules mpv_terminate_destroy 5s after dispose.
+    // Wait past that window to prove delayed native teardown does not crash.
+    await Future<void>.delayed(const Duration(seconds: 6));
+    logStage('delayed teardown window survived (+6s)');
   }
   logStage('PASS: desktop libmpv playback verification succeeded');
 }
