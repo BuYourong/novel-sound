@@ -87,6 +87,12 @@ function buildAndroid(abis) {
     }
     run('cargo', ['build', '--release', '--lib', '--target', cfg.target], {
       [cfg.linkerEnv]: linker,
+      RUSTFLAGS: [
+        process.env.RUSTFLAGS,
+        '-C link-arg=-Wl,-z,max-page-size=16384',
+      ]
+        .filter(Boolean)
+        .join(' '),
     });
     const src = path.join(
       CRATE_DIR,
