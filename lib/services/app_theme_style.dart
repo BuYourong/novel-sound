@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'theme_font_registry.dart';
 import 'theme_package.dart';
 
 /// Visual presentation is independent from light/dark mode, reader paper and
@@ -114,6 +116,7 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
                   AppThemeStyle.fromStorage(decoded['style']);
               if (selectedPackage == null) _selectedId = null;
             }
+            _ensureSelectedFontLoaded();
             notifyListeners();
           }
         } on FormatException {
@@ -127,6 +130,19 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     } finally {
       _loading = null;
     }
+  }
+
+  void _ensureSelectedFontLoaded() {
+    final typo = selectedPackage?.presentation(Brightness.light).typography;
+    if (typo == null || typo.customFontPath == null) return;
+    unawaited(
+      ThemeFontRegistry.ensureLoaded(
+        family: typo.customFontFamily,
+        path: typo.customFontPath,
+      ).then((loaded) {
+        if (loaded) notifyListeners();
+      }),
+    );
   }
 
   /// Applies immediately. A false result means this session changed, but the
@@ -162,6 +178,7 @@ class AppThemeStyleStore extends ValueNotifier<AppThemeStyle> {
     if (select) {
       _selectedId = theme.id;
       value = theme.baseStyle;
+      _ensureSelectedFontLoaded();
     }
     notifyListeners();
     final saved = await _save();

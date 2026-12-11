@@ -110,6 +110,65 @@ class ThemeBackdrop extends StatelessWidget {
   }
 }
 
+/// Container-level background and frosted-glass surface for detail, panel,
+/// search, and drawer slots. Automatically bypassed on e-ink mode.
+class ThemeContainerSurface extends StatelessWidget {
+  const ThemeContainerSurface({
+    super.key,
+    required this.slot,
+    required this.child,
+    this.borderRadius,
+  });
+
+  final String slot;
+  final Widget child;
+  final BorderRadius? borderRadius;
+
+  @override
+  Widget build(BuildContext context) {
+    final presentation = Theme.of(context).extension<ThemePresentation>();
+    final spec = presentation?.containers.forSlot(slot);
+    if (spec == null || !spec.hasCustomization) return child;
+    final surface = Theme.of(context).colorScheme.surface;
+    Widget content = Stack(
+      fit: StackFit.passthrough,
+      children: [
+        if (spec.path != null && spec.path!.isNotEmpty)
+          Positioned.fill(
+            child: IgnorePointer(
+              child: Image.file(
+                File(spec.path!),
+                key: ValueKey('theme-container-bg-$slot'),
+                fit: BoxFit.cover,
+                excludeFromSemantics: true,
+                errorBuilder: (_, _, _) => ColoredBox(color: surface),
+              ),
+            ),
+          ),
+        Positioned.fill(
+          child: IgnorePointer(
+            child: ColoredBox(color: surface.withValues(alpha: spec.opacity)),
+          ),
+        ),
+        child,
+      ],
+    );
+    if (spec.glassBlur > 0) {
+      content = BackdropFilter(
+        key: ValueKey('theme-container-glass-$slot'),
+        filter: ImageFilter.blur(
+          sigmaX: spec.glassBlur,
+          sigmaY: spec.glassBlur,
+        ),
+        child: content,
+      );
+    }
+    return borderRadius != null
+        ? ClipRRect(borderRadius: borderRadius!, child: content)
+        : ClipRect(child: content);
+  }
+}
+
 class _ThemeEffectLayer extends StatefulWidget {
   const _ThemeEffectLayer({
     super.key,

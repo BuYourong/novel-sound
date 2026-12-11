@@ -48,13 +48,12 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
   bool _dockExpanded = false;
   bool _otherExpanded = false;
   bool _metadataExpanded = false;
+  String _containerSlot = 'detail';
   final _files = ThemePackageFiles();
   final _imagePaths = <String>{};
 
-  Iterable<String?> _paths(ThemePackage theme) {
-    final presentation = theme.presentation(Brightness.light);
-    return [presentation.dayBackground.path, presentation.nightBackground.path];
-  }
+  Iterable<String?> _paths(ThemePackage theme) =>
+      theme.presentation(Brightness.light).allAssetPaths;
 
   @override
   void initState() {
@@ -175,6 +174,127 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
     );
     _dirty = true;
   });
+
+  Future<void> _pickAssetWithFeedback(
+    Future<void> Function() action, {
+    required String fallbackError,
+  }) async {
+    if (_picking || _saving) return;
+    setState(() => _picking = true);
+    try {
+      await action();
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              error is FormatException
+                  ? error.message.toString()
+                  : fallbackError,
+            ),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _picking = false);
+    }
+  }
+
+  Future<void> _pickContainerBackground(String slot) =>
+      _pickAssetWithFeedback(() async {
+        final path = await _files.pickImageAsset();
+        if (path == null) return;
+        _imagePaths.add(path);
+        if (!mounted) {
+          await _cleanupImages();
+          return;
+        }
+        final prev = _presentation.containers.forSlot(slot);
+        _changePresentation(
+          _presentation.copyWith(
+            containers: _presentation.containers.withSlot(
+              slot,
+              prev.copyWith(path: path),
+            ),
+          ),
+        );
+      }, fallbackError: '未能选择容器背景图片，请重试。');
+
+  Future<void> _pickNavIcon(String slot) => _pickAssetWithFeedback(() async {
+    final path = await _files.pickImageAsset();
+    if (path == null) return;
+    _imagePaths.add(path);
+    if (!mounted) {
+      await _cleanupImages();
+      return;
+    }
+    final nextIcons = Map<String, String>.from(
+      _presentation.navigation.customIcons,
+    )..[slot] = path;
+    _changePresentation(
+      _presentation.copyWith(
+        navigation: _presentation.navigation.copyWith(customIcons: nextIcons),
+      ),
+    );
+  }, fallbackError: '未能选择导航图标图片，请重试。');
+
+  Future<void> _pickDefaultCover() => _pickAssetWithFeedback(() async {
+    final path = await _files.pickImageAsset();
+    if (path == null) return;
+    _imagePaths.add(path);
+    if (!mounted) {
+      await _cleanupImages();
+      return;
+    }
+    _changePresentation(
+      _presentation.copyWith(
+        covers: _presentation.covers.copyWith(defaultCoverPath: path),
+      ),
+    );
+  }, fallbackError: '未能选择默认封面图片，请重试。');
+
+  Future<void> _addCoverAlbumImage() => _pickAssetWithFeedback(() async {
+    if (_presentation.covers.albumPaths.length >=
+        ThemeCoverSpec.maxAlbumImages) {
+      throw const FormatException('封面图集最多支持 12 张图片');
+    }
+    final path = await _files.pickImageAsset();
+    if (path == null) return;
+    _imagePaths.add(path);
+    if (!mounted) {
+      await _cleanupImages();
+      return;
+    }
+    final nextAlbums = [..._presentation.covers.albumPaths, path];
+    _changePresentation(
+      _presentation.copyWith(
+        covers: _presentation.covers.copyWith(
+          albumPaths: nextAlbums,
+          rotateAlbum: nextAlbums.length > 1
+              ? true
+              : _presentation.covers.rotateAlbum,
+        ),
+      ),
+    );
+  }, fallbackError: '未能添加封面图集图片，请重试。');
+
+  Future<void> _pickCustomFont() => _pickAssetWithFeedback(() async {
+    final picked = await _files.pickFontAsset();
+    if (picked == null) return;
+    _imagePaths.add(picked.path);
+    if (!mounted) {
+      await _cleanupImages();
+      return;
+    }
+    _changePresentation(
+      _presentation.copyWith(
+        typography: _presentation.typography.copyWith(
+          customFontPath: picked.path,
+          customFontFamily: picked.family,
+        ),
+      ),
+    );
+  }, fallbackError: '未能加载所选字体文件，请重试。');
 
   Future<void> _pickBackground() async {
     if (_picking || _saving) return;
@@ -829,6 +949,108 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                           ),
                         ),
                       ),
+                      const Divider(height: 24),
+                      Text(
+                        '容器级背景与毛玻璃',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 8),
+                      SegmentedButton<String>(
+                        key: const ValueKey('theme-container-slot'),
+                        segments: const [
+                          ButtonSegment(value: 'detail', label: Text('书详情')),
+                          ButtonSegment(value: 'panel', label: Text('面板')),
+                          ButtonSegment(value: 'search', label: Text('搜索')),
+                          ButtonSegment(value: 'drawer', label: Text('抽屉')),
+                        ],
+                        selected: {_containerSlot},
+                        onSelectionChanged: (values) =>
+                            setState(() => _containerSlot = values.first),
+                      ),
+                      Builder(
+                        builder: (context) {
+                          final slotSpec = _presentation.containers.forSlot(
+                            _containerSlot,
+                          );
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              ListTile(
+                                key: const ValueKey('theme-container-pick'),
+                                contentPadding: EdgeInsets.zero,
+                                leading: const Icon(Icons.wallpaper_outlined),
+                                title: Text(
+                                  slotSpec.path == null
+                                      ? '选择容器背景图片'
+                                      : '更换容器背景图片',
+                                ),
+                                subtitle: Text(
+                                  slotSpec.path == null ? '未设置图片' : '已设置独立背景图',
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: _picking || _saving
+                                    ? null
+                                    : () => _pickContainerBackground(
+                                        _containerSlot,
+                                      ),
+                              ),
+                              if (slotSpec.path != null)
+                                TextButton.icon(
+                                  onPressed: () => _changePresentation(
+                                    _presentation.copyWith(
+                                      containers: _presentation.containers
+                                          .withSlot(
+                                            _containerSlot,
+                                            slotSpec.copyWith(clearPath: true),
+                                          ),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.image_not_supported_outlined,
+                                  ),
+                                  label: const Text('移除当前容器图片'),
+                                ),
+                              Text('毛玻璃模糊 · ${slotSpec.glassBlur.round()} dp'),
+                              Slider(
+                                key: const ValueKey('theme-container-blur'),
+                                value: slotSpec.glassBlur,
+                                max: 24,
+                                divisions: 24,
+                                label: '${slotSpec.glassBlur.round()} dp',
+                                onChanged: (value) => _changePresentation(
+                                  _presentation.copyWith(
+                                    containers: _presentation.containers
+                                        .withSlot(
+                                          _containerSlot,
+                                          slotSpec.copyWith(glassBlur: value),
+                                        ),
+                                  ),
+                                ),
+                              ),
+                              Text(
+                                '容器不透明度 · ${(slotSpec.opacity * 100).round()}%',
+                              ),
+                              Slider(
+                                key: const ValueKey('theme-container-opacity'),
+                                value: slotSpec.opacity,
+                                min: .25,
+                                max: 1,
+                                divisions: 15,
+                                label: '${(slotSpec.opacity * 100).round()}%',
+                                onChanged: (value) => _changePresentation(
+                                  _presentation.copyWith(
+                                    containers: _presentation.containers
+                                        .withSlot(
+                                          _containerSlot,
+                                          slotSpec.copyWith(opacity: value),
+                                        ),
+                                  ),
+                                ),
+                              ),
+                            ],
+                          );
+                        },
+                      ),
                     ],
                   ),
                 ),
@@ -1008,13 +1230,183 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                         value: _presentation.covers.overlay,
                         onChanged: (value) => _changePresentation(
                           _presentation.copyWith(
-                            covers: ThemeCoverSpec(
-                              shape: _presentation.covers.shape,
+                            covers: _presentation.covers.copyWith(
                               overlay: value,
                             ),
                           ),
                         ),
                       ),
+                      const Divider(height: 20),
+                      Text(
+                        '封面图集与默认封面',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      ListTile(
+                        key: const ValueKey('theme-cover-default-pick'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.menu_book_outlined),
+                        title: Text(
+                          _presentation.covers.defaultCoverPath == null
+                              ? '选择默认封面图'
+                              : '更换默认封面图',
+                        ),
+                        subtitle: Text(
+                          _presentation.covers.defaultCoverPath == null
+                              ? '未设置'
+                              : '已设置默认封面图',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _picking || _saving ? null : _pickDefaultCover,
+                      ),
+                      ListTile(
+                        key: const ValueKey('theme-cover-album-add'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.collections_outlined),
+                        title: const Text('添加封面图集图片'),
+                        subtitle: Text(
+                          '已添加 ${_presentation.covers.albumPaths.length} / ${ThemeCoverSpec.maxAlbumImages} 张',
+                        ),
+                        trailing: const Icon(
+                          Icons.add_photo_alternate_outlined,
+                        ),
+                        onTap: _picking || _saving ? null : _addCoverAlbumImage,
+                      ),
+                      if (_presentation.covers.albumPaths.isNotEmpty) ...[
+                        SwitchListTile.adaptive(
+                          key: const ValueKey('theme-cover-album-rotate'),
+                          contentPadding: EdgeInsets.zero,
+                          title: const Text('多图轮换封面'),
+                          value: _presentation.covers.rotateAlbum,
+                          onChanged: (value) => _changePresentation(
+                            _presentation.copyWith(
+                              covers: _presentation.covers.copyWith(
+                                rotateAlbum: value,
+                              ),
+                            ),
+                          ),
+                        ),
+                        TextButton.icon(
+                          onPressed: () => _changePresentation(
+                            _presentation.copyWith(
+                              covers: _presentation.covers.copyWith(
+                                albumPaths: const [],
+                                rotateAlbum: false,
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('清空封面图集'),
+                        ),
+                      ],
+                      const Divider(height: 20),
+                      Text(
+                        '自定义导航图标图片',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        children: [
+                          for (final entry in const <(String, String)>[
+                            ('home', '首页'),
+                            ('drama', '短剧'),
+                            ('shelf', '书架'),
+                            ('profile', '我的'),
+                          ])
+                            ActionChip(
+                              key: ValueKey('theme-nav-icon-${entry.$1}'),
+                              avatar: Icon(
+                                _presentation.navigation.customIcons
+                                        .containsKey(entry.$1)
+                                    ? Icons.check_circle_outline
+                                    : Icons.add_photo_alternate_outlined,
+                                size: 16,
+                              ),
+                              label: Text(entry.$2),
+                              onPressed: _picking || _saving
+                                  ? null
+                                  : () => _pickNavIcon(entry.$1),
+                            ),
+                        ],
+                      ),
+                      if (_presentation.navigation.customIcons.isNotEmpty)
+                        TextButton.icon(
+                          onPressed: () => _changePresentation(
+                            _presentation.copyWith(
+                              navigation: _presentation.navigation.copyWith(
+                                customIcons: const {},
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.restore_outlined),
+                          label: const Text('恢复内置导航图标'),
+                        ),
+                      const Divider(height: 20),
+                      Text(
+                        '启动器图标（偏好记录）',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      const SizedBox(height: 6),
+                      SegmentedButton<String>(
+                        key: const ValueKey('theme-launcher-icon'),
+                        segments: const [
+                          ButtonSegment(value: 'default', label: Text('默认')),
+                          ButtonSegment(value: 'archive', label: Text('档案')),
+                          ButtonSegment(value: 'study', label: Text('书斋')),
+                          ButtonSegment(value: 'minimal', label: Text('极简')),
+                        ],
+                        selected: {_presentation.navigation.launcherIcon},
+                        onSelectionChanged: (values) => _changePresentation(
+                          _presentation.copyWith(
+                            navigation: _presentation.navigation.copyWith(
+                              launcherIcon: values.first,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        '桌面/当前未配置动态别名的平台仅保存偏好并随主题包导出，不更改桌面图标。',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Theme.of(context).colorScheme.onSurfaceVariant,
+                        ),
+                      ),
+                      const Divider(height: 20),
+                      Text(
+                        '自定义主题字体文件 (.ttf/.otf)',
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      ListTile(
+                        key: const ValueKey('theme-font-pick'),
+                        contentPadding: EdgeInsets.zero,
+                        leading: const Icon(Icons.font_download_outlined),
+                        title: Text(
+                          _presentation.typography.customFontPath == null
+                              ? '导入字体文件'
+                              : '更换字体文件',
+                        ),
+                        subtitle: Text(
+                          _presentation.typography.customFontPath == null
+                              ? '未打包字体，使用上方内置字体'
+                              : '已绑定自定义字体（${_presentation.typography.customFontFamily ?? ''}）',
+                        ),
+                        trailing: const Icon(Icons.chevron_right),
+                        onTap: _picking || _saving ? null : _pickCustomFont,
+                      ),
+                      if (_presentation.typography.customFontPath != null)
+                        TextButton.icon(
+                          onPressed: () => _changePresentation(
+                            _presentation.copyWith(
+                              typography: _presentation.typography.copyWith(
+                                clearCustomFont: true,
+                              ),
+                            ),
+                          ),
+                          icon: const Icon(Icons.delete_outline),
+                          label: const Text('移除自定义字体'),
+                        ),
                     ],
                   ),
                 ),

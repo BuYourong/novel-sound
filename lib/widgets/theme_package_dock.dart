@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../services/theme_package.dart';
@@ -39,10 +41,10 @@ class ThemePackageDock extends StatelessWidget {
       ),
     };
     final items = [
-      (icons.$1, '首页'),
-      if (showDrama) (icons.$2, '短剧'),
-      (icons.$3, '书架'),
-      (icons.$4, '我的'),
+      ('home', icons.$1, '首页'),
+      if (showDrama) ('drama', icons.$2, '短剧'),
+      ('shelf', icons.$3, '书架'),
+      ('profile', icons.$4, '我的'),
     ];
     final selected = !showDrama && selectedIndex > 0
         ? selectedIndex - 1
@@ -96,14 +98,14 @@ class ThemePackageDock extends StatelessWidget {
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
-                                  Icon(
-                                    item.$1,
-                                    size: 21,
+                                  _buildNavIcon(
+                                    slot: item.$1,
+                                    fallback: item.$2,
                                     color: selected == index ? accent : text,
                                   ),
                                   const SizedBox(height: 3),
                                   Text(
-                                    item.$2,
+                                    item.$3,
                                     style: TextStyle(
                                       fontSize: 11,
                                       color: selected == index ? accent : text,
@@ -126,5 +128,25 @@ class ThemePackageDock extends StatelessWidget {
         ),
       ),
     );
+  }
+
+  Widget _buildNavIcon({
+    required String slot,
+    required IconData fallback,
+    required Color color,
+  }) {
+    final customPath = navigation.customIcons[slot];
+    if (customPath != null && customPath.isNotEmpty) {
+      return Image.file(
+        File(customPath),
+        key: ValueKey('theme-nav-custom-icon-$slot'),
+        width: 21,
+        height: 21,
+        fit: BoxFit.contain,
+        excludeFromSemantics: true,
+        errorBuilder: (_, _, _) => Icon(fallback, size: 21, color: color),
+      );
+    }
+    return Icon(fallback, size: 21, color: color);
   }
 }
