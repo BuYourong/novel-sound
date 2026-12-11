@@ -8,8 +8,22 @@ import 'package:flutter/foundation.dart';
 import 'package:image/image.dart' as img;
 import 'package:path_provider/path_provider.dart';
 
+import 'app_theme_style.dart';
+import 'legado_theme_importer.dart';
 import 'platform_channel.dart';
 import 'theme_package.dart';
+
+class ThemeImportOutcome {
+  const ThemeImportOutcome({
+    required this.package,
+    this.sourceFormat = 'fqapp-theme',
+    this.ignoredCategories = const [],
+  });
+
+  final ThemePackage package;
+  final String sourceFormat;
+  final List<String> ignoredCategories;
+}
 
 /// Portable theme files and private background images. Saving a returned theme
 /// in the library remains the caller's responsibility.
@@ -68,11 +82,18 @@ class ThemePackageFiles {
         false;
   }
 
-  Future<ThemePackage?> importPackage() async {
+  Future<ThemePackage?> importPackage() async =>
+      (await importPackageWithReport())?.package;
+
+  Future<ThemeImportOutcome?> importPackageWithReport({
+    AppThemeStyle fallbackBaseStyle = AppThemeStyle.classic,
+  }) async {
     final bytes = await _files.invokeMethod<Uint8List>('openBackup', {
       'maxBytes': maxPackageBytes,
     });
-    return bytes == null ? null : decodePackage(bytes);
+    return bytes == null
+        ? null
+        : decodePackageWithReport(bytes, fallbackBaseStyle: fallbackBaseStyle);
   }
 
   /// Replaces only understood local path fields with embedded image data.
@@ -114,13 +135,22 @@ class ThemePackageFiles {
 
   /// Fully validates and normalizes all embedded images before writing any
   /// files. Imported path strings are discarded, never opened on this device.
-  Future<ThemePackage> decodePackage(Uint8List bytes) async {
+  Future<ThemePackage> decodePackage(Uint8List bytes) async =>
+      (await decodePackageWithReport(bytes)).package;
+
+  Future<ThemeImportOutcome> decodePackageWithReport(
+    Uint8List bytes, {
+    AppThemeStyle fallbackBaseStyle = AppThemeStyle.classic,
+  }) async {
     _checkPackageLength(bytes.length);
+    if (LegadoThemeImporter.looksLikeZip(bytes)) {
+      return _decodeLegadoZip(bytes, fallbackBaseStyle: fallbackBaseStyle);
+    }
     late Map<String, dynamic> envelope;
     try {
       envelope = _jsonObject(jsonDecode(utf8.decode(bytes)));
     } on FormatException {
-      throw const FormatException('主题文件不是有效的 JSON 文件');
+      throw const FormatException('主题文件不是有效的 JSON 或 ZIP 主题包');
     }
     if (envelope['format'] != 'fqapp-theme' || envelope['version'] != 1) {
       throw const FormatException('不支持此主题文件格式或版本');
@@ -162,13 +192,7 @@ class ThemePackageFiles {
       }
     }
     json['id'] = 'custom.${_randomId()}';
-    // The model's limit is UTF-16 length; take whole graphemes within it.
-    var name = '';
-    for (final grapheme in (json['name'] as String).trim().characters) {
-      if (name.length + grapheme.length > 37) break;
-      name += grapheme;
-    }
-    json['name'] = '$name 副本'.trim();
+    json['name'] = _formatImportedName(json['name'] as String);
     final created = <String>[];
     try {
       for (final entry in normalized.entries) {
@@ -176,11 +200,83 @@ class ThemePackageFiles {
         created.add(path);
         (presentation![entry.key] as Map<String, dynamic>)['path'] = path;
       }
-      return ThemePackage.fromJson(json)!;
+      return ThemeImportOutcome(package: ThemePackage.fromJson(json)!);
     } catch (_) {
       await discardDraftBackgrounds(created, retainedPackages: const []);
       rethrow;
     }
+  }
+
+  Future<ThemeImportOutcome> _decodeLegadoZip(
+    Uint8List bytes, {
+    required AppThemeStyle fallbackBaseStyle,
+  }) async {
+    final draft = LegadoThemeImporter.parseZip(
+      bytes,
+      fallbackBaseStyle: fallbackBaseStyle,
+    );
+    final normalizedDay = draft.dayBackgroundBytes != null
+        ? await normalizeImage(draft.dayBackgroundBytes!)
+        : null;
+    final normalizedNight = draft.nightBackgroundBytes != null
+        ? await normalizeImage(draft.nightBackgroundBytes!)
+        : null;
+
+    final created = <String>[];
+    try {
+      String? dayPath;
+      String? nightPath;
+      if (normalizedDay != null) {
+        dayPath = await _writeImage(normalizedDay);
+        created.add(dayPath);
+      }
+      if (normalizedNight != null) {
+        nightPath = await _writeImage(normalizedNight);
+        created.add(nightPath);
+      }
+      final presentation = draft.presentation.copyWith(
+        dayBackground: ThemeBackgroundSpec(
+          path: dayPath,
+          blur: draft.presentation.dayBackground.blur,
+          dim: draft.presentation.dayBackground.dim,
+        ),
+        nightBackground: ThemeBackgroundSpec(
+          path: nightPath,
+          blur: draft.presentation.nightBackground.blur,
+          dim: draft.presentation.nightBackground.dim,
+        ),
+      );
+      final extensions = presentation.mergeExtensions({
+        'legado_import': draft.metadataExtension,
+      });
+      final package = ThemePackage(
+        id: 'custom.${_randomId()}',
+        name: _formatImportedName(draft.name),
+        baseStyle: draft.baseStyle,
+        light: draft.light,
+        dark: draft.dark,
+        radius: draft.radius,
+        extensions: extensions,
+      );
+      return ThemeImportOutcome(
+        package: package,
+        sourceFormat: draft.sourceFormat,
+        ignoredCategories: draft.ignoredCategories,
+      );
+    } catch (_) {
+      await discardDraftBackgrounds(created, retainedPackages: const []);
+      rethrow;
+    }
+  }
+
+  static String _formatImportedName(String raw) {
+    // The model's limit is UTF-16 length; take whole graphemes within it.
+    var name = '';
+    for (final grapheme in raw.trim().characters) {
+      if (name.length + grapheme.length > 37) break;
+      name += grapheme;
+    }
+    return '$name 副本'.trim();
   }
 
   /// Deletes only files created by this service, and only when none of the

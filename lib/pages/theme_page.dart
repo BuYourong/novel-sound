@@ -40,8 +40,11 @@ class _ThemePageState extends State<ThemePage> {
           ).showSnackBar(const SnackBar(content: Text('主题包已导出，包含日夜背景图片。')));
         }
       } else {
-        final imported = await _files.importPackage();
-        if (imported == null) return;
+        final outcome = await _files.importPackageWithReport(
+          fallbackBaseStyle: _store.value,
+        );
+        if (outcome == null) return;
+        final imported = outcome.package;
         if (!mounted) {
           await _discardImages(imported);
           return;
@@ -52,9 +55,40 @@ class _ThemePageState extends State<ThemePage> {
           throw const FormatException('未能保存导入的主题，请重试。');
         }
         if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('主题包已作为副本导入并使用。')));
+          if (outcome.ignoredCategories.isNotEmpty) {
+            await showDialog<void>(
+              context: context,
+              builder: (context) => AlertDialog(
+                key: const ValueKey('theme-import-ignored-dialog'),
+                title: const Text('主题包已导入并使用'),
+                content: SingleChildScrollView(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('已导入「${imported.name}」。以下外部主题项当前版本暂不支持，已忽略：'),
+                      const SizedBox(height: 10),
+                      for (final item in outcome.ignoredCategories)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 4),
+                          child: Text('• $item'),
+                        ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('知道了'),
+                  ),
+                ],
+              ),
+            );
+          } else {
+            ScaffoldMessenger.of(
+              context,
+            ).showSnackBar(const SnackBar(content: Text('主题包已作为副本导入并使用。')));
+          }
         }
       }
     } catch (error) {
