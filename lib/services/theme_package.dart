@@ -147,16 +147,13 @@ class ThemePackage {
 
   ThemeSeedSpec get seed => ThemeSeedSpec.fromJson(extensions['seed']);
 
-  ThemeMetadata get metadata =>
-      ThemeMetadata.fromJson(extensions['metadata']);
+  ThemeMetadata get metadata => ThemeMetadata.fromJson(extensions['metadata']);
 
-  ThemePackage withSeed(ThemeSeedSpec spec) => copyWith(
-    extensions: {...extensions, 'seed': spec.toJson()},
-  );
+  ThemePackage withSeed(ThemeSeedSpec spec) =>
+      copyWith(extensions: {...extensions, 'seed': spec.toJson()});
 
-  ThemePackage withMetadata(ThemeMetadata meta) => copyWith(
-    extensions: {...extensions, 'metadata': meta.toJson()},
-  );
+  ThemePackage withMetadata(ThemeMetadata meta) =>
+      copyWith(extensions: {...extensions, 'metadata': meta.toJson()});
 }
 
 @immutable
@@ -1010,7 +1007,8 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
 
   Color get resolvedSecondary => secondary ?? _shiftHue(accent, 24);
   Color get resolvedOnSecondary => onSecondary ?? _bestOn(resolvedSecondary);
-  Color get resolvedTertiary => tertiary ?? _shiftHue(accent, -36, satScale: 0.9);
+  Color get resolvedTertiary =>
+      tertiary ?? _shiftHue(accent, -36, satScale: 0.9);
   Color get resolvedOnTertiary => onTertiary ?? _bestOn(resolvedTertiary);
 
   Color get resolvedPrimaryContainer =>

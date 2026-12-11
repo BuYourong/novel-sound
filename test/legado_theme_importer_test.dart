@@ -323,7 +323,10 @@ void main() {
       expect(light.surfaceContainerLow, isNotNull);
       expect(light.surfaceContainerHigh, isNotNull);
       expect(light.surfaceContainerHighest, isNotNull);
-      expect(light.surfaceContainerHigh, isNot(equals(light.surfaceContainerLow)));
+      expect(
+        light.surfaceContainerHigh,
+        isNot(equals(light.surfaceContainerLow)),
+      );
 
       expect(darkOled.background, const Color(0xFF000000));
       expect(darkOled.surfaceContainerLowest, const Color(0xFF000000));
@@ -406,21 +409,24 @@ void main() {
         dayBackground: ThemeBackgroundSpec(path: dayFile.path, blur: 10),
         dock: const ThemeDockSpec(floating: true, opacity: 0.8),
       );
-      final original = ThemePackage(
-        id: 'custom.roundtrip',
-        name: '往返测试主题',
-        baseStyle: AppThemeStyle.classic,
-        light: light,
-        dark: dark,
-        radius: 18,
-        extensions: presentation.mergeExtensions({}),
-      ).withSeed(seedSpec).withMetadata(
-        const ThemeMetadata(
-          author: '测试作者',
-          version: '1.2.0',
-          description: '支持 legado_NG 往返导入导出',
-        ),
-      );
+      final original =
+          ThemePackage(
+                id: 'custom.roundtrip',
+                name: '往返测试主题',
+                baseStyle: AppThemeStyle.classic,
+                light: light,
+                dark: dark,
+                radius: 18,
+                extensions: presentation.mergeExtensions({}),
+              )
+              .withSeed(seedSpec)
+              .withMetadata(
+                const ThemeMetadata(
+                  author: '测试作者',
+                  version: '1.2.0',
+                  description: '支持 legado_NG 往返导入导出',
+                ),
+              );
 
       // 1. Native JSON format preserves metadata & MD3 roles.
       final nativeBytes = await files.encodePackage(original);

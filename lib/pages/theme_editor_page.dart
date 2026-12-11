@@ -525,7 +525,9 @@ class _ThemeEditorPageState extends State<ThemeEditorPage> {
                                         _seed.enabled &&
                                             _seed.seedColor?.toARGB32() ==
                                                 swatch.toARGB32()
-                                        ? Theme.of(context).colorScheme.onSurface
+                                        ? Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface
                                         : colors.line,
                                     width:
                                         _seed.enabled &&
