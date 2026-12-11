@@ -399,7 +399,11 @@ class _AudioPlaybackController extends ChangeNotifier
       _bindChapterOrder();
       await _openChapter(
         _index,
-        restoreHistory: true,
+        restoreHistory:
+            request.resumeSession &&
+            request.startPosition == null &&
+            request.startParagraph == null &&
+            request.startFraction == null,
         autoplay: request.autoplay,
         position: _resolvedStartPosition,
         paragraph: _resolvedStartParagraph,
@@ -447,7 +451,10 @@ class _AudioPlaybackController extends ChangeNotifier
     _syncListenClock();
   }
 
-  Future<void> _prepareSettings({String? forceToneId}) async {
+  Future<void> _prepareSettings({
+    String? forceToneId,
+    bool initializeFromHistory = true,
+  }) async {
     final generation = ++_settingsGeneration;
     await AudioPreferences.instance.load();
     final history = _history.load(_bookId).catchError((Object _) => null);
@@ -493,9 +500,14 @@ class _AudioPlaybackController extends ChangeNotifier
         savedTone is String &&
         savedTone.trim().isNotEmpty &&
         !byId.containsKey(savedTone)) {
-      if (generation == 1 && _chapters.isNotEmpty) {
+      if (initializeFromHistory && _chapters.isNotEmpty) {
         savedToneDownloaded =
-            await _localSource(_chapters[_index].itemId, savedTone) != null;
+            await _localSource(
+              _chapters[_index].itemId,
+              savedTone,
+              bookId: _bookId,
+            ) !=
+            null;
         if (_closed || generation != _settingsGeneration) return;
         if (savedToneDownloaded) {
           byId[savedTone] = AudioVoice(id: savedTone, label: '已保存音色');
@@ -526,7 +538,7 @@ class _AudioPlaybackController extends ChangeNotifier
       }
       _voices = List.unmodifiable(byId.values);
       _restoredLocalVoice = savedToneDownloaded ? byId[savedTone] : null;
-      if (generation == 1) {
+      if (initializeFromHistory) {
         _rate = AudioPreferences.instance.defaultRate.value;
         if (savedTone is String && byId.containsKey(savedTone)) {
           _automaticTone = saved?['automaticTone'] == true || savedTone == '0';
@@ -1353,7 +1365,7 @@ class _AudioPlaybackController extends ChangeNotifier
     AppLog.d('audio', 'event=source origin=network refresh=$refresh');
     ApiException? unavailable;
     for (final tone in candidates) {
-      final local = await _localSource(itemId, tone);
+      final local = await _localSource(itemId, tone, bookId: bookId);
       if (local != null) {
         AppLog.d('audio', 'event=source origin=local');
         return local;
@@ -1403,12 +1415,16 @@ class _AudioPlaybackController extends ChangeNotifier
   ///
   /// 记录箱没就绪、记录不存在，或文件被外部删掉，都只意味着「这次不能
   /// 离线」，一律返回 null 让调用方继续走在线取流。
-  Future<AudioSource?> _localSource(String itemId, String toneId) async {
+  Future<AudioSource?> _localSource(
+    String itemId,
+    String toneId, {
+    required String bookId,
+  }) async {
     final store = request.downloadStore ?? HiveAudioDownloadStore.instance;
     if (!store.isReady) return null;
     try {
       final cached = await store.chapter(itemId, toneId: toneId);
-      if (cached == null) return null;
+      if (cached == null || cached.bookId != bookId) return null;
       // 用同步探测：这一层会在 widget 测试的 fake-async 区域里跑，真异步
       // 文件 I/O 在那里永不完成（CRIT-014 同源）。
       final stat = File(cached.filePath).statSync();

@@ -9,6 +9,7 @@ import 'package:fqapp/models/audio_extra.dart';
 import 'package:fqapp/models/chapter_media.dart';
 import 'package:fqapp/models/media_item.dart';
 import 'package:fqapp/pages/audio_page.dart';
+import 'package:fqapp/services/audio_download_store.dart';
 import 'package:fqapp/services/audio_preferences.dart';
 import 'package:fqapp/services/audio_source_preferences.dart';
 import 'package:fqapp/models/audio_time_track.dart';
@@ -154,6 +155,25 @@ void main() {
     expect(session.players.last.isPlaying, isFalse);
   });
 
+  testWidgets(
+    'chapter-only open starts at zero instead of saved chapter time',
+    (tester) async {
+      final session = _Session(resumeSession: false);
+      session.store.entries['audio:$_audioBook'] = {
+        'id': 'audio:$_audioBook',
+        'kind': 'audio',
+        'chapterId': _audioChapter,
+        'toneId': '0',
+        'position': 37.5,
+        'duration': 90,
+      };
+
+      await _mount(tester, session);
+
+      expect(session.players.single.position, Duration.zero);
+    },
+  );
+
   testWidgets('retains the original player until the candidate advances', (
     tester,
   ) async {
@@ -205,6 +225,58 @@ void main() {
       expect(original.isPlaying, isTrue);
       expect(find.byKey(ValueKey('audio_session_$_audioBook')), findsOneWidget);
       expect(await AudioSourcePreferences.instance.load(_novelBook), isNull);
+    },
+  );
+
+  testWidgets(
+    'failed saved startup restores the original work and rejects stale voices',
+    (tester) async {
+      final staleExtras = Completer<AudioExtras>();
+      await AudioSourcePreferences.instance.remember(
+        const AudioSourceChoice(
+          workId: _novelBook,
+          kind: AudioSourceKind.intelligent,
+          bookId: _novelBook,
+          toneId: '96',
+        ),
+        aliases: [_audioBook],
+      );
+      final session = _Session(
+        failInitialCreation: true,
+        extras: (bookId) => bookId == _novelBook
+            ? staleExtras.future
+            : Future.value(
+                const AudioExtras(
+                  tones: AudioToneSet(
+                    ttsTones: [AudioTone(id: '64', title: '原书音色')],
+                  ),
+                ),
+              ),
+      );
+
+      await _mount(tester, session);
+      for (var i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        await _flush(tester);
+        if (session.players.length >= 2 && session.players.last.isPlaying) {
+          break;
+        }
+      }
+
+      expect(session.requests, contains('preview:96'));
+      expect(session.requests, contains('$_audioChapter:0'));
+      expect(find.byKey(ValueKey('audio_session_$_audioBook')), findsOneWidget);
+
+      staleExtras.complete(
+        const AudioExtras(
+          tones: AudioToneSet(
+            ttsTones: [AudioTone(id: '777', title: '旧来源延迟音色')],
+          ),
+        ),
+      );
+      await _flush(tester);
+      await _showVoices(tester);
+      expect(find.byKey(const ValueKey('voice_option_777')), findsNothing);
     },
   );
 
@@ -266,6 +338,35 @@ void main() {
     expect(session.players.single.disposed, isFalse);
     expect(session.players.single.isPlaying, isTrue);
     expect(find.text('暂时无法切换声音，请稍后重试'), findsOneWidget);
+  });
+
+  testWidgets('cross-work cache hit checks the actual book identity', (
+    tester,
+  ) async {
+    final fixture = File('test/fixtures/linked_audio_tones.json');
+    final downloads = _SingleAudioDownloadStore(
+      CachedAudioChapter(
+        bookId: 'another-work',
+        itemId: _novelChapter,
+        toneId: '96',
+        title: 'wrong work cache',
+        index: 0,
+        keyHex: '',
+        bytes: fixture.lengthSync(),
+        filePath: fixture.absolute.path,
+        cachedAt: 1700000000000,
+      ),
+    );
+    final session = _Session(downloadStore: downloads);
+    await _mount(tester, session);
+
+    await _chooseVoice(tester, '96');
+
+    expect(session.requests, contains('$_novelChapter:96'));
+    expect(
+      session.players.last.calls,
+      contains('create:https://example.invalid/$_novelChapter-96.mp3'),
+    );
   });
 
   testWidgets(
@@ -343,11 +444,19 @@ class _Session {
     this.tracks,
     this.advanceCandidates = true,
     this.failFirstCandidate = false,
+    this.failInitialCreation = false,
+    this.resumeSession = true,
+    this.downloadStore,
+    this.extras,
   });
 
   final TimePointLoader? tracks;
   final bool advanceCandidates;
   final bool failFirstCandidate;
+  final bool failInitialCreation;
+  final bool resumeSession;
+  final AudioDownloadStore? downloadStore;
+  final Future<AudioExtras> Function(String)? extras;
 
   final Future<List<Chapter>> Function(String)? directory;
   final store = _Store();
@@ -363,15 +472,19 @@ class _Session {
         Chapter(itemId: _audioChapter, title: '001 末世之后，我重生了', volumeName: ''),
       ],
       historyStore: store,
+      downloadStore: downloadStore,
+      resumeSession: resumeSession,
       timePointLoader: tracks,
       voicesLoader: () async => const [],
-      extrasLoader: (bookId) async {
-        final payload = _payload();
-        if (bookId == _novelBook) {
-          (payload['data'] as Map)['req_book_genre_type'] = 0;
-        }
-        return AudioExtras(tones: AudioToneSet.fromPayload(payload));
-      },
+      extrasLoader:
+          extras ??
+          (bookId) async {
+            final payload = _payload();
+            if (bookId == _novelBook) {
+              (payload['data'] as Map)['req_book_genre_type'] = 0;
+            }
+            return AudioExtras(tones: AudioToneSet.fromPayload(payload));
+          },
       directoryLoader: (bookId) {
         directories.add(bookId);
         return directory?.call(bookId) ??
@@ -395,7 +508,9 @@ class _Session {
       playerFactory: () {
         final player = _SelectionPlayer(
           advance: players.isNotEmpty && advanceCandidates,
-          failCreate: players.length == 1 && failFirstCandidate,
+          failCreate: players.isEmpty
+              ? failInitialCreation
+              : players.length == 1 && failFirstCandidate,
         );
         players.add(player);
         return player;
@@ -415,6 +530,57 @@ class _Store extends ControlledReaderStore {
     await super.addHistory(value);
     entries[value['id'] as String] = Map<String, dynamic>.from(value);
   }
+}
+
+class _SingleAudioDownloadStore implements AudioDownloadStore {
+  _SingleAudioDownloadStore(this.cached);
+
+  final CachedAudioChapter cached;
+
+  @override
+  bool isReady = true;
+
+  @override
+  final ValueNotifier<int> changes = ValueNotifier(0);
+
+  @override
+  Future<void> warmUp() async {}
+
+  @override
+  Future<Directory> directory() async => Directory.systemTemp;
+
+  @override
+  Future<void> ensureBook(CachedAudioBook book) async {}
+
+  @override
+  Future<void> saveChapter(CachedAudioChapter chapter) async {}
+
+  @override
+  Future<bool> isDownloaded(String itemId, {required String toneId}) async =>
+      itemId == cached.itemId && toneId == cached.toneId;
+
+  @override
+  Future<CachedAudioChapter?> chapter(
+    String itemId, {
+    required String toneId,
+  }) async =>
+      itemId == cached.itemId && toneId == cached.toneId ? cached : null;
+
+  @override
+  Future<Set<String>> downloadedIds(
+    String bookId, {
+    required String toneId,
+  }) async =>
+      bookId == cached.bookId && toneId == cached.toneId ? {cached.itemId} : {};
+
+  @override
+  Future<void> removeChapter(String itemId, {required String toneId}) async {}
+
+  @override
+  Future<void> removeBook(String bookId, {required String toneId}) async {}
+
+  @override
+  Future<int> totalBytes() async => cached.bytes;
 }
 
 class _SelectionPlayer extends ControlledNativePlayer {

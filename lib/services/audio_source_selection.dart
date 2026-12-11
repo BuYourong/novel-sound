@@ -149,7 +149,7 @@ extension _AudioSourceSelection on _AudioPlaybackController {
         fraction: incoming.startFraction,
         textChapterId: original.itemId,
         autoplay: incoming.autoplay,
-        restoreHistory: true,
+        restoreHistory: false,
       );
       return true;
     }
@@ -452,9 +452,13 @@ extension _AudioSourceSelection on _AudioPlaybackController {
     _resolvedStartParagraph = request.startParagraph;
     _resolvedStartFraction = request.startFraction;
     _resolvedStartSource = null;
+    _workId = null;
+    _toneId = _requestedToneId = request.initialToneId ?? '0';
+    _automaticTone = _requestedToneId == '0';
     _versionHasFixedTone = null;
     _extras = const AudioExtras();
-    _settingsGeneration = 0;
+    _voices = [_AudioPlaybackController._defaultVoice];
+    _restoredLocalVoice = null;
     _settingsReady = _prepareSettings(forceToneId: _resolvedInitialTone);
     if (!_closed && _chapters.isNotEmpty) await _startOrdered();
   }
@@ -498,7 +502,11 @@ extension _AudioSourceSelection on _AudioPlaybackController {
     AudioSourceChoice choice,
     String chapterId,
   ) async {
-    final local = await _localSource(chapterId, choice.toneId);
+    final local = await _localSource(
+      chapterId,
+      choice.toneId,
+      bookId: choice.bookId,
+    );
     if (local != null) return local;
     if (request.sourceLoader case final loader?) {
       final fixed = request.sourceLoaderToneId;
