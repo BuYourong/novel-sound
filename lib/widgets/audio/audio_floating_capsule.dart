@@ -145,6 +145,8 @@ extension _AudioCapsule on _AudioPlaybackScopeState {
                 historyStore: request.historyStore,
                 playerFactory: request.playerFactory,
                 sourceLoader: request.sourceLoader,
+                sourceLoaderToneId: request.sourceLoaderToneId,
+                sourcePreferences: request.sourcePreferences,
                 voicesLoader: request.voicesLoader,
                 extrasLoader: request.extrasLoader,
                 subtitleLoader: request.subtitleLoader,
