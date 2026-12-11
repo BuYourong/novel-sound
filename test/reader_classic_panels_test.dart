@@ -36,12 +36,14 @@ import 'package:fqapp/widgets/reader/settings/reader_settings_widgets.dart';
 
 import 'support/app_ui_host.dart';
 import 'support/fakes.dart';
+import 'support/reader_settings_nav.dart';
 
 /// Shared directory and classic reader panels against the live business layer.
 /// Keeps chapter identity, input/scroll state across style changes, and the
 /// current find/bookmark/volume behaviour under the unified TOC presentation.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  tearDownAll(disposeReaderPortTestConfiguration);
 
   setUpAll(() {
     // `ApiClient.instance` captures the ambient http client when built.
@@ -747,7 +749,8 @@ void main() {
       );
       expect(transformed, isNotNull);
       final store = await _style(AppThemeStyle.classic);
-      await tester.pumpWidget(
+      await pumpReaderWidget(
+        tester,
         AppUiHost(
           store: store,
           home: ReaderPage(
@@ -780,7 +783,7 @@ void main() {
       await store.select(AppThemeStyle.archive);
       await tester.pumpAndSettle();
       await _openControls(tester);
-      await tester.tap(find.byKey(const ValueKey('reader-find-entry')));
+      await openReaderOverflowEntry(tester, 'reader-find-entry');
       await tester.pumpAndSettle();
       await store.select(AppThemeStyle.classic);
       await tester.pumpAndSettle();
@@ -1335,8 +1338,8 @@ void main() {
       expect(find.byKey(const ValueKey('reader-font-size')), findsOneWidget);
       expect(find.text('阅读设置'), findsOneWidget);
 
-      // Font size: two quick taps then an immediate close must still deliver
-      // the final value exactly once through the 120ms merge.
+      // Two quick taps move the new default 18 to 20 in unit steps; immediate
+      // close must still deliver the final value through the 120ms merge.
       await tester.tap(find.byKey(const ValueKey('reader-font-size-increase')));
       await tester.pump();
       await tester.tap(find.byKey(const ValueKey('reader-font-size-increase')));
@@ -1346,21 +1349,33 @@ void main() {
         find.byKey(const ValueKey('reader-appearance-scroll')),
         findsNothing,
       );
-      expect(changes.last.fontSize, 26);
+      expect(changes.last.fontSize, 20);
 
       // Reopen (a fresh sheet gets the committed value) and exercise the rest.
       changes.clear();
       await tester.tap(find.text('open'));
       await tester.pumpAndSettle();
-      expect(find.text('26'), findsOneWidget);
+      expect(find.text('20'), findsOneWidget);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-spacing-loose')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('reader-spacing-loose')));
       await tester.pump(const Duration(milliseconds: 150));
-      expect(changes.last.lineHeight, 2.1);
+      expect(changes.last.lineHeight, 1.6);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-theme-dark')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('reader-theme-dark')));
       await tester.pump(const Duration(milliseconds: 150));
       expect(changes.last.themePreset, ReaderThemePreset.dark);
 
       // Brightness: the classic Material slider keeps the device contract.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-brightness')),
+      );
+      await tester.pumpAndSettle();
       await tester.drag(
         find.byKey(const ValueKey('reader-brightness')),
         const Offset(60, 0),
@@ -1381,6 +1396,10 @@ void main() {
       // 更多设置 is the current full sheet: every option stays reachable.
       // Scroll to the deep 正文替换 entry and exercise it, instead of only
       // finding eagerly-built text.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('reader-more-appearance')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('reader-more-appearance')));
       await tester.pumpAndSettle();
       // The action row below the new sheet still says 更多设置 too.
@@ -1439,6 +1458,10 @@ void main() {
           await tester.pumpAndSettle();
         }
 
+        await tester.ensureVisible(
+          find.byKey(const ValueKey('reader-follow-system')),
+        );
+        await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('reader-follow-system')));
         await tester.pump();
         expect(followCalls, 1, reason: '跟随系统必须调用设备回调');
@@ -1462,6 +1485,10 @@ void main() {
             find.byKey(const ValueKey('reader-font-size-increase')),
           );
         } else {
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('reader-info-compact')),
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.byKey(const ValueKey('reader-info-compact')));
         }
         await tester.pump(const Duration(milliseconds: 150));
@@ -1514,6 +1541,7 @@ void main() {
       final store = await _style(AppThemeStyle.classic);
       final changes = <ReaderPreferences>[];
       await _openSettings(tester, store, changes: changes);
+      // One unit step from the new default 18 must survive both renderers.
       await tester.tap(find.byKey(const ValueKey('reader-font-size-increase')));
       await tester.pump(const Duration(milliseconds: 150));
 
@@ -1523,11 +1551,11 @@ void main() {
         find.byKey(const ValueKey('reader-settings-category-grid')),
         findsOneWidget,
       );
-      expect(changes.last.fontSize, 25);
+      expect(changes.last.fontSize, 19);
 
       await store.select(AppThemeStyle.classic);
       await tester.pumpAndSettle();
-      expect(find.text('25'), findsOneWidget);
+      expect(find.text('19'), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -1760,12 +1788,17 @@ void main() {
       'reader-action-underline',
       'reader-action-bookmark',
     ]) {
+      await tester.ensureVisible(find.byKey(ValueKey(key)));
+      await tester.pump();
       expect(
         find.byKey(ValueKey(key)).hitTestable(),
         findsOneWidget,
         reason: key,
       );
     }
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('reader-action-copy')),
+    );
     await tester.tap(find.byKey(const ValueKey('reader-action-copy')));
     await tester.pumpAndSettle();
     expect(copied, hasLength(1));
@@ -1786,9 +1819,9 @@ void main() {
 
     // The more sheet adds immediately at the current source position.
     await tester.tap(find.byKey(const ValueKey('reader-classic-more')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     await tester.tap(find.byKey(const ValueKey('classic-reader-add-bookmark')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(marks.records, hasLength(1));
     expect(marks.records.single.chapterId, 'c1');
     expect(find.byKey(const ValueKey('reader-bookmarks-scroll')), findsNothing);
@@ -1797,12 +1830,12 @@ void main() {
     // The unified book panel opens on its directory tab.
     await _openControls(tester);
     await tester.tap(find.byKey(const ValueKey('reader-catalogue-entry')));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.byType(ReaderDirectorySheet), findsOneWidget);
     expect(find.byTooltip('搜索'), findsOneWidget);
     expect(find.byKey(const ValueKey('reader-chapter-search')), findsNothing);
     await tester.tap(_row(tester, 1));
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.textContaining('c2 第 0 段'), findsOneWidget);
 
     // The stored source anchor brings the reader back to chapter one.
@@ -1811,7 +1844,7 @@ void main() {
     await tester.tap(
       find.byKey(ValueKey('reader-bookmark-${marks.records.single.key}')),
     );
-    await tester.pumpAndSettle();
+    await pumpReaderAndSettle(tester);
     expect(find.textContaining('c1 第 0 段'), findsOneWidget);
     await _openControls(tester);
     expect(
@@ -2244,7 +2277,8 @@ Future<void> _mountReader(
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);
   addTearDown(tester.view.resetDevicePixelRatio);
-  await tester.pumpWidget(
+  await pumpReaderWidget(
+    tester,
     AppUiHost(
       store: store,
       home: Builder(

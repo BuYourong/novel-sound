@@ -41,6 +41,7 @@ void main() {
 
   tearDown(() async {
     await Hive.close();
+    await disposeReaderPortTestConfiguration();
     if (hiveDirectory.existsSync()) {
       await hiveDirectory.delete(recursive: true);
     }
@@ -155,6 +156,14 @@ void main() {
     });
 
     testWidgets('开始阅读 opens the source-scoped shuqi reader', (tester) async {
+      await prepareReaderPortTestConfiguration(tester);
+      // Create Hive's file handles and stream controllers on the real clock.
+      await tester.runAsync(
+        () => ChapterCacheStore.instance.read(
+          bookId: 'shuqi:34078',
+          chapterId: '2180322',
+        ),
+      );
       final observer = _RouteObserver();
       final store = await _pumpShuqi(tester, observer: observer);
       addTearDown(store.dispose);
@@ -195,20 +204,19 @@ void main() {
 
       await tester.pumpWidget(const SizedBox.shrink());
       await tester.pumpAndSettle();
-      // Hive's deferred flush was scheduled by reader entry on the fake clock.
-      // Drain it while that clock still advances, before tearDown closes Hive.
-      var closed = false;
-      final closing = ChapterCacheStore.instance
-          .books()
-          .then((_) => Hive.close())
-          .then((_) => closed = true);
-      for (var i = 0; i < 200 && !closed; i++) {
+      // Finish fake-clock reader writes before closing the real file handles.
+      var drained = false;
+      final draining = ChapterCacheStore.instance.books().then(
+        (_) => drained = true,
+      );
+      for (var i = 0; i < 200 && !drained; i++) {
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 10)),
         );
         await tester.pump(const Duration(milliseconds: 100));
       }
-      await closing;
+      await draining;
+      await completeReaderIo(tester, Hive.close);
     });
 
     testWidgets('renders on light and dark surfaces', (tester) async {

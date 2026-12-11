@@ -88,6 +88,7 @@ class SettingsHomeList extends StatelessWidget {
     final radius = switch (palette.style) {
       AppThemeStyle.classic => 24.0,
       AppThemeStyle.minimal => 16.0,
+      AppThemeStyle.study => 12.0,
       AppThemeStyle.archive => 4.0,
     };
     final baseBorder = OutlineInputBorder(

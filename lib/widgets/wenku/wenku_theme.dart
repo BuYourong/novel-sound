@@ -115,9 +115,13 @@ class WenkuTonalColors extends ThemeExtension<WenkuTonalColors> {
       );
     }
     if (style != AppThemeStyle.archive) {
-      final background = style == AppThemeStyle.minimal
-          ? (dark ? const Color(0xFF111113) : const Color(0xFFF2F3F5))
-          : (dark ? const Color(0xFF151517) : const Color(0xFFF6F6F6));
+      final background = switch (style) {
+        AppThemeStyle.minimal =>
+          dark ? const Color(0xFF111113) : const Color(0xFFF2F3F5),
+        AppThemeStyle.study =>
+          dark ? const Color(0xFF17191A) : const Color(0xFFF5F1E8),
+        _ => dark ? const Color(0xFF151517) : const Color(0xFFF6F6F6),
+      };
       return WenkuTonalColors(
         pageStart: background,
         pageEnd: background,

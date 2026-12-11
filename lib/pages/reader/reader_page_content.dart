@@ -3,6 +3,17 @@ part of '../reader_page.dart';
 /// The scrolling reader body and its overlays.
 extension _ReaderPageContent on _ReaderPageState {
   Widget _buildContent(ReaderThemePreset preset, EdgeInsets windowPadding) {
+    final epubWindow = _epubPreparedWindow;
+    if (_nativeEpub && _loading && epubWindow != null) {
+      return LayoutBuilder(
+        builder: (context, constraints) => _buildEpubContent(
+          epubWindow.active.chapter.layout,
+          preset,
+          windowPadding,
+          hold: true,
+        ),
+      );
+    }
     final chapterTurn = _chapterTurnRequest;
     if (_loading && chapterTurn != null) {
       // Keep the outgoing page on screen while the neighbouring chapter loads,
@@ -75,6 +86,9 @@ extension _ReaderPageContent on _ReaderPageState {
     return LayoutBuilder(
       builder: (context, constraints) {
         final layout = _prepareLayout(constraints);
+        if (_nativeEpub) {
+          return _buildEpubContent(layout, preset, windowPadding);
+        }
         final scope = _marksScopeFor(preset, layout);
         // 桌面端用鼠标中键定位到点中的那一句。Listener 读原始指针事件，
         // 不参与手势竞技场，所以和翻页、长按、选词都不冲突；移动端没有中键，
@@ -93,6 +107,10 @@ extension _ReaderPageContent on _ReaderPageState {
             key: const ValueKey('reader-page-surface'),
             behavior: HitTestBehavior.translucent,
             onTapUp: (details) {
+              if (isMediaDesktop &&
+                  FocusManager.instance.primaryFocus != _desktopFocusNode) {
+                _desktopFocusNode.requestFocus();
+              }
               _clearLocationHighlight();
               if (_selection != null) {
                 // A tap outside the selection cancels it without turning the
@@ -104,6 +122,15 @@ extension _ReaderPageContent on _ReaderPageState {
                 _marksScope!.consumeMarkTap = false;
                 return;
               }
+              if (_openReaderCharacterAt(details.globalPosition)) return;
+              final edge = _menuSettings.integer('pageTouchClick').toDouble();
+              if (details.localPosition.dx < edge ||
+                  details.localPosition.dy < edge ||
+                  details.localPosition.dx > constraints.maxWidth - edge ||
+                  details.localPosition.dy > constraints.maxHeight - edge) {
+                return;
+              }
+              _syncKeepLight();
               final position = details.localPosition;
               final center =
                   position.dx >= constraints.maxWidth / 3 &&
@@ -155,8 +182,7 @@ extension _ReaderPageContent on _ReaderPageState {
                                     _autoReadNextLayout?.pages.firstOrNull,
                                 autoReadNextSpec: _autoReadNextLayout?.spec,
                                 autoReadAccentColor: preset.accentColor,
-                                autoReadBackgroundBuilder:
-                                    _buildAutoReadBackground,
+                                pageBackgroundBuilder: _buildPageBackground,
                                 // 墨水屏强制零动画翻页：动画帧在墨水屏上全是残影。
                                 // turnStyle == none 时章节边界动画也随之跳过。
                                 instantSwipe: einkEffectiveInstantSwipe(
@@ -273,10 +299,10 @@ extension _ReaderPageContent on _ReaderPageState {
         key: const ValueKey('reader-paragraph-list'),
         controller: _scrollController,
         padding: EdgeInsets.fromLTRB(
-          spec.horizontalPadding,
-          spec.verticalPadding,
-          spec.horizontalPadding,
-          spec.verticalPadding + 32,
+          spec.paddingLeft,
+          spec.paddingTop,
+          spec.paddingRight,
+          spec.paddingBottom + 32,
         ),
         itemCount: layout.blocks.length + 1,
         // Exact extents let a distant saved text position restore in one frame;
