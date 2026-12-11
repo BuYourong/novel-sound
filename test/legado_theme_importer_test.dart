@@ -299,4 +299,172 @@ void main() {
       }
     },
   );
+
+  test(
+    'seed color generates full MD3 hierarchy, pureBlack dark, and respects manual override',
+    () {
+      final light = ThemeColors.fromSeed(
+        seed: const Color(0xFF3A7D5C),
+        brightness: Brightness.light,
+        variant: DynamicSchemeVariant.vibrant,
+        contrastLevel: 0.5,
+      );
+      final darkOled = ThemeColors.fromSeed(
+        seed: const Color(0xFF3A7D5C),
+        brightness: Brightness.dark,
+        variant: DynamicSchemeVariant.vibrant,
+        contrastLevel: 0.5,
+        pureBlack: true,
+      );
+
+      expect(light.secondary, isNotNull);
+      expect(light.tertiary, isNotNull);
+      expect(light.primaryContainer, isNotNull);
+      expect(light.surfaceContainerLow, isNotNull);
+      expect(light.surfaceContainerHigh, isNotNull);
+      expect(light.surfaceContainerHighest, isNotNull);
+      expect(
+        light.surfaceContainerHigh,
+        isNot(equals(light.surfaceContainerLow)),
+      );
+
+      expect(darkOled.background, const Color(0xFF000000));
+      expect(darkOled.surfaceContainerLowest, const Color(0xFF000000));
+      expect(darkOled.card, isNot(equals(const Color(0xFF000000))));
+      expect(darkOled.surfaceContainerHigh, isNot(equals(darkOled.card)));
+
+      // Manual override takes priority over seed-generated color.
+      const manualAccent = Color(0xFFAA2244);
+      final overridden = light.withManualOverride(accent: manualAccent);
+      expect(overridden.accent, manualAccent);
+      expect(overridden.secondary, light.secondary);
+      expect(overridden.tertiary, light.tertiary);
+    },
+  );
+
+  test(
+    'legacy 5-color ThemeColors JSON auto-fills MD3 roles without losing existing colors',
+    () {
+      final legacyJson = <String, dynamic>{
+        'accent': 0xFF356952,
+        'background': 0xFFEEF3ED,
+        'card': 0xFFFAFCF8,
+        'text': 0xFF20372B,
+        'muted': 0xFF526A5B,
+      };
+      final parsed = ThemeColors.fromJson(legacyJson)!;
+      expect(parsed.accent, const Color(0xFF356952));
+      expect(parsed.background, const Color(0xFFEEF3ED));
+      expect(parsed.card, const Color(0xFFFAFCF8));
+      expect(parsed.text, const Color(0xFF20372B));
+      expect(parsed.muted, const Color(0xFF526A5B));
+
+      // Extended MD3 roles are auto-derived and distinct for nested surfaces.
+      expect(parsed.resolvedSecondary, isNot(equals(parsed.accent)));
+      expect(parsed.resolvedTertiary, isNot(equals(parsed.accent)));
+      expect(
+        parsed.resolvedSurfaceContainerHigh,
+        isNot(equals(parsed.resolvedSurfaceContainer)),
+      );
+      expect(
+        parsed.resolvedSurfaceContainerHighest,
+        isNot(equals(parsed.resolvedSurfaceContainerHigh)),
+      );
+    },
+  );
+
+  test(
+    'legado_NG portable ZIP export round-trips colors, seed, metadata, dock and backgrounds',
+    () async {
+      final bgDir = Directory(
+        '${tempDir.path}${Platform.pathSeparator}theme-backgrounds',
+      );
+      await bgDir.create(recursive: true);
+      final dayFile = File(
+        '${bgDir.path}${Platform.pathSeparator}theme-0123456789abcdef0123456789abcdef.png',
+      );
+      await dayFile.writeAsBytes(_samplePng());
+
+      const seedSpec = ThemeSeedSpec(
+        enabled: true,
+        seedColor: Color(0xFF4A6FA5),
+        paletteStyle: 'expressive',
+        contrastLevel: 0.5,
+        pureBlack: true,
+      );
+      final light = ThemeColors.fromSeed(
+        seed: seedSpec.seedColor!,
+        brightness: Brightness.light,
+        variant: seedSpec.variant,
+        contrastLevel: seedSpec.contrastLevel,
+      ).withManualOverride(accent: const Color(0xFFCC3355));
+      final dark = ThemeColors.fromSeed(
+        seed: seedSpec.seedColor!,
+        brightness: Brightness.dark,
+        variant: seedSpec.variant,
+        contrastLevel: seedSpec.contrastLevel,
+        pureBlack: seedSpec.pureBlack,
+      );
+      final presentation = ThemePresentation(
+        dayBackground: ThemeBackgroundSpec(path: dayFile.path, blur: 10),
+        dock: const ThemeDockSpec(floating: true, opacity: 0.8),
+      );
+      final original =
+          ThemePackage(
+                id: 'custom.roundtrip',
+                name: '往返测试主题',
+                baseStyle: AppThemeStyle.classic,
+                light: light,
+                dark: dark,
+                radius: 18,
+                extensions: presentation.mergeExtensions({}),
+              )
+              .withSeed(seedSpec)
+              .withMetadata(
+                const ThemeMetadata(
+                  author: '测试作者',
+                  version: '1.2.0',
+                  description: '支持 legado_NG 往返导入导出',
+                ),
+              );
+
+      // 1. Native JSON format preserves metadata & MD3 roles.
+      final nativeBytes = await files.encodePackage(original);
+      final nativeRestored = await files.decodePackage(nativeBytes);
+      expect(nativeRestored.metadata.author, '测试作者');
+      expect(nativeRestored.metadata.version, '1.2.0');
+      expect(nativeRestored.metadata.description, '支持 legado_NG 往返导入导出');
+      expect(nativeRestored.light.accent, const Color(0xFFCC3355));
+      expect(nativeRestored.dark.background, const Color(0xFF000000));
+
+      // 2. legado_NG manifest.json ZIP format round-trips with zero ignored categories.
+      final zipBytes = await files.encodeLegadoZip(original);
+      expect(LegadoThemeImporter.looksLikeZip(zipBytes), isTrue);
+
+      final outcome = await files.decodePackageWithReport(zipBytes);
+      expect(outcome.sourceFormat, 'legado-ng-portable-v1');
+      expect(outcome.ignoredCategories, isEmpty);
+
+      final imported = outcome.package;
+      expect(imported.light.accent, original.light.accent);
+      expect(imported.light.background, original.light.background);
+      expect(imported.light.card, original.light.card);
+      expect(imported.light.text, original.light.text);
+      expect(imported.light.muted, original.light.muted);
+      expect(imported.dark.background, const Color(0xFF000000));
+      expect(imported.radius, 18);
+      expect(imported.metadata.author, '测试作者');
+      expect(imported.metadata.version, '1.2.0');
+      expect(imported.metadata.description, '支持 legado_NG 往返导入导出');
+      expect(imported.seed.enabled, isTrue);
+      expect(imported.seed.paletteStyle, 'expressive');
+      expect(imported.seed.pureBlack, isTrue);
+
+      final importedPres = imported.presentation(Brightness.light);
+      expect(importedPres.dayBackground.path, isNotNull);
+      expect(importedPres.dayBackground.blur, 10);
+      expect(importedPres.dock.floating, isTrue);
+      expect(importedPres.dock.opacity, closeTo(0.8, 0.01));
+    },
+  );
 }

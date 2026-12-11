@@ -144,6 +144,192 @@ class ThemePackage {
   /// namespaced in the versioned package so older builds can preserve them.
   ThemePresentation presentation(Brightness brightness) =>
       ThemePresentation.fromJson(extensions, brightness: brightness);
+
+  ThemeSeedSpec get seed => ThemeSeedSpec.fromJson(extensions['seed']);
+
+  ThemeMetadata get metadata => ThemeMetadata.fromJson(extensions['metadata']);
+
+  ThemePackage withSeed(ThemeSeedSpec spec) =>
+      copyWith(extensions: {...extensions, 'seed': spec.toJson()});
+
+  ThemePackage withMetadata(ThemeMetadata meta) =>
+      copyWith(extensions: {...extensions, 'metadata': meta.toJson()});
+}
+
+@immutable
+class ThemeMetadata {
+  const ThemeMetadata({
+    this.author = '',
+    this.version = '',
+    this.description = '',
+  });
+
+  final String author;
+  final String version;
+  final String description;
+
+  bool get isEmpty =>
+      author.trim().isEmpty &&
+      version.trim().isEmpty &&
+      description.trim().isEmpty;
+
+  ThemeMetadata copyWith({
+    String? author,
+    String? version,
+    String? description,
+  }) => ThemeMetadata(
+    author: author ?? this.author,
+    version: version ?? this.version,
+    description: description ?? this.description,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'author': author.trim(),
+    'version': version.trim(),
+    'description': description.trim(),
+  };
+
+  factory ThemeMetadata.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeMetadata();
+    String read(String key, int maxLength) {
+      final value = raw[key];
+      if (value is! String) return '';
+      final trimmed = value.trim();
+      return trimmed.length <= maxLength
+          ? trimmed
+          : trimmed.substring(0, maxLength);
+    }
+
+    return ThemeMetadata(
+      author: read('author', 40),
+      version: read('version', 24),
+      description: read('description', 200),
+    );
+  }
+}
+
+@immutable
+class ThemeSeedSpec {
+  const ThemeSeedSpec({
+    this.enabled = false,
+    this.seedColor,
+    this.paletteStyle = 'tonalSpot',
+    this.contrastLevel = 0.0,
+    this.pureBlack = false,
+  });
+
+  static const paletteStyles = <String>[
+    'tonalSpot',
+    'fidelity',
+    'vibrant',
+    'expressive',
+    'neutral',
+    'monochrome',
+    'content',
+    'rainbow',
+    'fruitSalad',
+  ];
+
+  final bool enabled;
+  final Color? seedColor;
+  final String paletteStyle;
+  final double contrastLevel;
+  final bool pureBlack;
+
+  DynamicSchemeVariant get variant => dynamicSchemeVariant(paletteStyle);
+
+  static DynamicSchemeVariant dynamicSchemeVariant(String raw) {
+    switch (raw.trim().toLowerCase()) {
+      case 'fidelity':
+        return DynamicSchemeVariant.fidelity;
+      case 'monochrome':
+        return DynamicSchemeVariant.monochrome;
+      case 'neutral':
+        return DynamicSchemeVariant.neutral;
+      case 'vibrant':
+        return DynamicSchemeVariant.vibrant;
+      case 'expressive':
+        return DynamicSchemeVariant.expressive;
+      case 'content':
+        return DynamicSchemeVariant.content;
+      case 'rainbow':
+        return DynamicSchemeVariant.rainbow;
+      case 'fruitsalad':
+      case 'fruit_salad':
+        return DynamicSchemeVariant.fruitSalad;
+      default:
+        return DynamicSchemeVariant.tonalSpot;
+    }
+  }
+
+  static String paletteStyleLabel(String style) {
+    switch (style) {
+      case 'fidelity':
+        return '忠实';
+      case 'vibrant':
+        return '鲜明';
+      case 'expressive':
+        return '表现';
+      case 'neutral':
+        return '中性';
+      case 'monochrome':
+        return '单色';
+      case 'content':
+        return '内容';
+      case 'rainbow':
+        return '彩虹';
+      case 'fruitSalad':
+        return '果盘';
+      default:
+        return '柔和';
+    }
+  }
+
+  ThemeSeedSpec copyWith({
+    bool? enabled,
+    Color? seedColor,
+    String? paletteStyle,
+    double? contrastLevel,
+    bool? pureBlack,
+  }) => ThemeSeedSpec(
+    enabled: enabled ?? this.enabled,
+    seedColor: seedColor ?? this.seedColor,
+    paletteStyle: paletteStyle ?? this.paletteStyle,
+    contrastLevel: (contrastLevel ?? this.contrastLevel).clamp(-1.0, 1.0),
+    pureBlack: pureBlack ?? this.pureBlack,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'enabled': enabled,
+    if (seedColor != null) 'seedColor': seedColor!.toARGB32(),
+    'paletteStyle': paletteStyles.contains(paletteStyle)
+        ? paletteStyle
+        : 'tonalSpot',
+    'contrastLevel': contrastLevel.clamp(-1.0, 1.0),
+    'pureBlack': pureBlack,
+  };
+
+  factory ThemeSeedSpec.fromJson(Object? raw) {
+    if (raw is! Map) return const ThemeSeedSpec();
+    final rawSeed = raw['seedColor'];
+    final seedColor =
+        rawSeed is int && rawSeed >= 0xff000000 && rawSeed <= 0xffffffff
+        ? Color(rawSeed)
+        : null;
+    final style = raw['paletteStyle'];
+    final contrast = raw['contrastLevel'];
+    return ThemeSeedSpec(
+      enabled: raw['enabled'] == true && seedColor != null,
+      seedColor: seedColor,
+      paletteStyle: style is String && paletteStyles.contains(style)
+          ? style
+          : 'tonalSpot',
+      contrastLevel: contrast is num && contrast.isFinite
+          ? contrast.toDouble().clamp(-1.0, 1.0)
+          : 0.0,
+      pureBlack: raw['pureBlack'] == true,
+    );
+  }
 }
 
 /// Optional theme capabilities.  Keeping these as small value objects makes
@@ -412,6 +598,23 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
     required this.card,
     required this.text,
     required this.muted,
+    this.secondary,
+    this.onSecondary,
+    this.tertiary,
+    this.onTertiary,
+    this.primaryContainer,
+    this.onPrimaryContainer,
+    this.secondaryContainer,
+    this.onSecondaryContainer,
+    this.tertiaryContainer,
+    this.onTertiaryContainer,
+    this.surfaceContainerLowest,
+    this.surfaceContainerLow,
+    this.surfaceContainer,
+    this.surfaceContainerHigh,
+    this.surfaceContainerHighest,
+    this.outline,
+    this.outlineVariant,
   });
 
   final Color accent;
@@ -420,19 +623,110 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
   final Color text;
   final Color muted;
 
+  // Extended MD3 roles (optional for backward compatibility with 5-color themes).
+  final Color? secondary;
+  final Color? onSecondary;
+  final Color? tertiary;
+  final Color? onTertiary;
+  final Color? primaryContainer;
+  final Color? onPrimaryContainer;
+  final Color? secondaryContainer;
+  final Color? onSecondaryContainer;
+  final Color? tertiaryContainer;
+  final Color? onTertiaryContainer;
+  final Color? surfaceContainerLowest;
+  final Color? surfaceContainerLow;
+  final Color? surfaceContainer;
+  final Color? surfaceContainerHigh;
+  final Color? surfaceContainerHighest;
+  final Color? outline;
+  final Color? outlineVariant;
+
   static ThemeColors? of(BuildContext context) =>
       Theme.of(context).extension<ThemeColors>();
 
-  factory ThemeColors.fromTheme(ThemeData theme) => ThemeColors(
-    accent: theme.colorScheme.primary,
-    background: theme.scaffoldBackgroundColor,
-    card: theme.colorScheme.surface,
-    text: theme.colorScheme.onSurface,
-    muted: theme.colorScheme.onSurfaceVariant,
-  );
+  factory ThemeColors.fromTheme(ThemeData theme) {
+    final scheme = theme.colorScheme;
+    return ThemeColors(
+      accent: scheme.primary,
+      background: theme.scaffoldBackgroundColor,
+      card: scheme.surface,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+      secondary: scheme.secondary,
+      onSecondary: scheme.onSecondary,
+      tertiary: scheme.tertiary,
+      onTertiary: scheme.onTertiary,
+      primaryContainer: scheme.primaryContainer,
+      onPrimaryContainer: scheme.onPrimaryContainer,
+      secondaryContainer: scheme.secondaryContainer,
+      onSecondaryContainer: scheme.onSecondaryContainer,
+      tertiaryContainer: scheme.tertiaryContainer,
+      onTertiaryContainer: scheme.onTertiaryContainer,
+      surfaceContainerLowest: scheme.surfaceContainerLowest,
+      surfaceContainerLow: scheme.surfaceContainerLow,
+      surfaceContainer: scheme.surfaceContainer,
+      surfaceContainerHigh: scheme.surfaceContainerHigh,
+      surfaceContainerHighest: scheme.surfaceContainerHighest,
+      outline: scheme.outline,
+      outlineVariant: scheme.outlineVariant,
+    );
+  }
 
-  @override
-  ThemeColors copyWith({
+  factory ThemeColors.fromSeed({
+    required Color seed,
+    required Brightness brightness,
+    DynamicSchemeVariant variant = DynamicSchemeVariant.tonalSpot,
+    double contrastLevel = 0.0,
+    bool pureBlack = false,
+  }) {
+    final scheme = ColorScheme.fromSeed(
+      seedColor: seed,
+      brightness: brightness,
+      dynamicSchemeVariant: variant,
+      contrastLevel: contrastLevel.clamp(-1.0, 1.0),
+    );
+    final oled = pureBlack && brightness == Brightness.dark;
+    return ThemeColors(
+      accent: scheme.primary,
+      background: oled ? const Color(0xff000000) : scheme.surface,
+      card: oled ? const Color(0xff121212) : scheme.surfaceContainer,
+      text: scheme.onSurface,
+      muted: scheme.onSurfaceVariant,
+      secondary: scheme.secondary,
+      onSecondary: scheme.onSecondary,
+      tertiary: scheme.tertiary,
+      onTertiary: scheme.onTertiary,
+      primaryContainer: scheme.primaryContainer,
+      onPrimaryContainer: scheme.onPrimaryContainer,
+      secondaryContainer: scheme.secondaryContainer,
+      onSecondaryContainer: scheme.onSecondaryContainer,
+      tertiaryContainer: scheme.tertiaryContainer,
+      onTertiaryContainer: scheme.onTertiaryContainer,
+      surfaceContainerLowest: oled
+          ? const Color(0xff000000)
+          : scheme.surfaceContainerLowest,
+      surfaceContainerLow: oled
+          ? const Color(0xff0c0c0e)
+          : scheme.surfaceContainerLow,
+      surfaceContainer: oled
+          ? const Color(0xff121212)
+          : scheme.surfaceContainer,
+      surfaceContainerHigh: oled
+          ? const Color(0xff1e1e24)
+          : scheme.surfaceContainerHigh,
+      surfaceContainerHighest: oled
+          ? const Color(0xff282830)
+          : scheme.surfaceContainerHighest,
+      outline: scheme.outline,
+      outlineVariant: oled ? const Color(0xff3a3a44) : scheme.outlineVariant,
+    );
+  }
+
+  /// Applies a manual override to one or more of the 5 core colors while
+  /// clearing only the dependent derived roles so nested surfaces stay
+  /// harmonious and the manual value always takes priority.
+  ThemeColors withManualOverride({
     Color? accent,
     Color? background,
     Color? card,
@@ -444,6 +738,82 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
     card: card ?? this.card,
     text: text ?? this.text,
     muted: muted ?? this.muted,
+    secondary: secondary,
+    onSecondary: onSecondary,
+    tertiary: tertiary,
+    onTertiary: onTertiary,
+    primaryContainer: accent != null || card != null ? null : primaryContainer,
+    onPrimaryContainer: accent != null || text != null
+        ? null
+        : onPrimaryContainer,
+    secondaryContainer: card != null ? null : secondaryContainer,
+    onSecondaryContainer: text != null ? null : onSecondaryContainer,
+    tertiaryContainer: card != null ? null : tertiaryContainer,
+    onTertiaryContainer: text != null ? null : onTertiaryContainer,
+    surfaceContainerLowest: background != null ? null : surfaceContainerLowest,
+    surfaceContainerLow: background != null || card != null
+        ? null
+        : surfaceContainerLow,
+    surfaceContainer: card != null ? null : surfaceContainer,
+    surfaceContainerHigh: card != null || text != null
+        ? null
+        : surfaceContainerHigh,
+    surfaceContainerHighest: card != null || text != null
+        ? null
+        : surfaceContainerHighest,
+    outline: muted != null ? null : outline,
+    outlineVariant: card != null || text != null ? null : outlineVariant,
+  );
+
+  @override
+  ThemeColors copyWith({
+    Color? accent,
+    Color? background,
+    Color? card,
+    Color? text,
+    Color? muted,
+    Color? secondary,
+    Color? onSecondary,
+    Color? tertiary,
+    Color? onTertiary,
+    Color? primaryContainer,
+    Color? onPrimaryContainer,
+    Color? secondaryContainer,
+    Color? onSecondaryContainer,
+    Color? tertiaryContainer,
+    Color? onTertiaryContainer,
+    Color? surfaceContainerLowest,
+    Color? surfaceContainerLow,
+    Color? surfaceContainer,
+    Color? surfaceContainerHigh,
+    Color? surfaceContainerHighest,
+    Color? outline,
+    Color? outlineVariant,
+  }) => ThemeColors(
+    accent: accent ?? this.accent,
+    background: background ?? this.background,
+    card: card ?? this.card,
+    text: text ?? this.text,
+    muted: muted ?? this.muted,
+    secondary: secondary ?? this.secondary,
+    onSecondary: onSecondary ?? this.onSecondary,
+    tertiary: tertiary ?? this.tertiary,
+    onTertiary: onTertiary ?? this.onTertiary,
+    primaryContainer: primaryContainer ?? this.primaryContainer,
+    onPrimaryContainer: onPrimaryContainer ?? this.onPrimaryContainer,
+    secondaryContainer: secondaryContainer ?? this.secondaryContainer,
+    onSecondaryContainer: onSecondaryContainer ?? this.onSecondaryContainer,
+    tertiaryContainer: tertiaryContainer ?? this.tertiaryContainer,
+    onTertiaryContainer: onTertiaryContainer ?? this.onTertiaryContainer,
+    surfaceContainerLowest:
+        surfaceContainerLowest ?? this.surfaceContainerLowest,
+    surfaceContainerLow: surfaceContainerLow ?? this.surfaceContainerLow,
+    surfaceContainer: surfaceContainer ?? this.surfaceContainer,
+    surfaceContainerHigh: surfaceContainerHigh ?? this.surfaceContainerHigh,
+    surfaceContainerHighest:
+        surfaceContainerHighest ?? this.surfaceContainerHighest,
+    outline: outline ?? this.outline,
+    outlineVariant: outlineVariant ?? this.outlineVariant,
   );
 
   @override
@@ -455,6 +825,79 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
           card: Color.lerp(card, other.card, t)!,
           text: Color.lerp(text, other.text, t)!,
           muted: Color.lerp(muted, other.muted, t)!,
+          secondary: Color.lerp(resolvedSecondary, other.resolvedSecondary, t),
+          onSecondary: Color.lerp(
+            resolvedOnSecondary,
+            other.resolvedOnSecondary,
+            t,
+          ),
+          tertiary: Color.lerp(resolvedTertiary, other.resolvedTertiary, t),
+          onTertiary: Color.lerp(
+            resolvedOnTertiary,
+            other.resolvedOnTertiary,
+            t,
+          ),
+          primaryContainer: Color.lerp(
+            resolvedPrimaryContainer,
+            other.resolvedPrimaryContainer,
+            t,
+          ),
+          onPrimaryContainer: Color.lerp(
+            resolvedOnPrimaryContainer,
+            other.resolvedOnPrimaryContainer,
+            t,
+          ),
+          secondaryContainer: Color.lerp(
+            resolvedSecondaryContainer,
+            other.resolvedSecondaryContainer,
+            t,
+          ),
+          onSecondaryContainer: Color.lerp(
+            resolvedOnSecondaryContainer,
+            other.resolvedOnSecondaryContainer,
+            t,
+          ),
+          tertiaryContainer: Color.lerp(
+            resolvedTertiaryContainer,
+            other.resolvedTertiaryContainer,
+            t,
+          ),
+          onTertiaryContainer: Color.lerp(
+            resolvedOnTertiaryContainer,
+            other.resolvedOnTertiaryContainer,
+            t,
+          ),
+          surfaceContainerLowest: Color.lerp(
+            resolvedSurfaceContainerLowest,
+            other.resolvedSurfaceContainerLowest,
+            t,
+          ),
+          surfaceContainerLow: Color.lerp(
+            resolvedSurfaceContainerLow,
+            other.resolvedSurfaceContainerLow,
+            t,
+          ),
+          surfaceContainer: Color.lerp(
+            resolvedSurfaceContainer,
+            other.resolvedSurfaceContainer,
+            t,
+          ),
+          surfaceContainerHigh: Color.lerp(
+            resolvedSurfaceContainerHigh,
+            other.resolvedSurfaceContainerHigh,
+            t,
+          ),
+          surfaceContainerHighest: Color.lerp(
+            resolvedSurfaceContainerHighest,
+            other.resolvedSurfaceContainerHighest,
+            t,
+          ),
+          outline: Color.lerp(resolvedOutline, other.resolvedOutline, t),
+          outlineVariant: Color.lerp(
+            resolvedOutlineVariant,
+            other.resolvedOutlineVariant,
+            t,
+          ),
         );
 
   Map<String, dynamic> toJson() => {
@@ -463,7 +906,42 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
     'card': card.toARGB32(),
     'text': text.toARGB32(),
     'muted': muted.toARGB32(),
+    if (secondary != null) 'secondary': secondary!.toARGB32(),
+    if (onSecondary != null) 'onSecondary': onSecondary!.toARGB32(),
+    if (tertiary != null) 'tertiary': tertiary!.toARGB32(),
+    if (onTertiary != null) 'onTertiary': onTertiary!.toARGB32(),
+    if (primaryContainer != null)
+      'primaryContainer': primaryContainer!.toARGB32(),
+    if (onPrimaryContainer != null)
+      'onPrimaryContainer': onPrimaryContainer!.toARGB32(),
+    if (secondaryContainer != null)
+      'secondaryContainer': secondaryContainer!.toARGB32(),
+    if (onSecondaryContainer != null)
+      'onSecondaryContainer': onSecondaryContainer!.toARGB32(),
+    if (tertiaryContainer != null)
+      'tertiaryContainer': tertiaryContainer!.toARGB32(),
+    if (onTertiaryContainer != null)
+      'onTertiaryContainer': onTertiaryContainer!.toARGB32(),
+    if (surfaceContainerLowest != null)
+      'surfaceContainerLowest': surfaceContainerLowest!.toARGB32(),
+    if (surfaceContainerLow != null)
+      'surfaceContainerLow': surfaceContainerLow!.toARGB32(),
+    if (surfaceContainer != null)
+      'surfaceContainer': surfaceContainer!.toARGB32(),
+    if (surfaceContainerHigh != null)
+      'surfaceContainerHigh': surfaceContainerHigh!.toARGB32(),
+    if (surfaceContainerHighest != null)
+      'surfaceContainerHighest': surfaceContainerHighest!.toARGB32(),
+    if (outline != null) 'outline': outline!.toARGB32(),
+    if (outlineVariant != null) 'outlineVariant': outlineVariant!.toARGB32(),
   };
+
+  static Color? _optionalColor(Map raw, String key) {
+    final value = raw[key];
+    return value is int && value >= 0xff000000 && value <= 0xffffffff
+        ? Color(value)
+        : null;
+  }
 
   static ThemeColors? fromJson(Object? raw) {
     if (raw is! Map) return null;
@@ -482,6 +960,23 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
       card: Color(raw['card'] as int),
       text: Color(raw['text'] as int),
       muted: Color(raw['muted'] as int),
+      secondary: _optionalColor(raw, 'secondary'),
+      onSecondary: _optionalColor(raw, 'onSecondary'),
+      tertiary: _optionalColor(raw, 'tertiary'),
+      onTertiary: _optionalColor(raw, 'onTertiary'),
+      primaryContainer: _optionalColor(raw, 'primaryContainer'),
+      onPrimaryContainer: _optionalColor(raw, 'onPrimaryContainer'),
+      secondaryContainer: _optionalColor(raw, 'secondaryContainer'),
+      onSecondaryContainer: _optionalColor(raw, 'onSecondaryContainer'),
+      tertiaryContainer: _optionalColor(raw, 'tertiaryContainer'),
+      onTertiaryContainer: _optionalColor(raw, 'onTertiaryContainer'),
+      surfaceContainerLowest: _optionalColor(raw, 'surfaceContainerLowest'),
+      surfaceContainerLow: _optionalColor(raw, 'surfaceContainerLow'),
+      surfaceContainer: _optionalColor(raw, 'surfaceContainer'),
+      surfaceContainerHigh: _optionalColor(raw, 'surfaceContainerHigh'),
+      surfaceContainerHighest: _optionalColor(raw, 'surfaceContainerHighest'),
+      outline: _optionalColor(raw, 'outline'),
+      outlineVariant: _optionalColor(raw, 'outlineVariant'),
     );
   }
 
@@ -493,41 +988,86 @@ class ThemeColors extends ThemeExtension<ThemeColors> {
         : (second + .05) / (first + .05));
   }
 
-  Color get onAccent =>
-      contrast(accent, Colors.white) >= contrast(accent, Colors.black)
+  static Color _bestOn(Color bg) =>
+      contrast(bg, Colors.white) >= contrast(bg, Colors.black)
       ? Colors.white
       : Colors.black;
-  Color get line => Color.alphaBlend(text.withValues(alpha: .16), card);
+
+  static Color _shiftHue(Color base, double degrees, {double satScale = 0.85}) {
+    final hsl = HSLColor.fromColor(base);
+    return hsl
+        .withHue((hsl.hue + degrees) % 360)
+        .withSaturation((hsl.saturation * satScale).clamp(0.0, 1.0))
+        .toColor();
+  }
+
+  Color get onAccent => _bestOn(accent);
+  Color get line =>
+      outlineVariant ?? Color.alphaBlend(text.withValues(alpha: .16), card);
+
+  Color get resolvedSecondary => secondary ?? _shiftHue(accent, 24);
+  Color get resolvedOnSecondary => onSecondary ?? _bestOn(resolvedSecondary);
+  Color get resolvedTertiary =>
+      tertiary ?? _shiftHue(accent, -36, satScale: 0.9);
+  Color get resolvedOnTertiary => onTertiary ?? _bestOn(resolvedTertiary);
+
+  Color get resolvedPrimaryContainer =>
+      primaryContainer ?? Color.alphaBlend(accent.withValues(alpha: .14), card);
+  Color get resolvedOnPrimaryContainer => onPrimaryContainer ?? text;
+  Color get resolvedSecondaryContainer =>
+      secondaryContainer ??
+      Color.alphaBlend(resolvedSecondary.withValues(alpha: .14), card);
+  Color get resolvedOnSecondaryContainer => onSecondaryContainer ?? text;
+  Color get resolvedTertiaryContainer =>
+      tertiaryContainer ??
+      Color.alphaBlend(resolvedTertiary.withValues(alpha: .14), card);
+  Color get resolvedOnTertiaryContainer => onTertiaryContainer ?? text;
+
+  Color get resolvedSurfaceContainerLowest =>
+      surfaceContainerLowest ?? background;
+  Color get resolvedSurfaceContainerLow =>
+      surfaceContainerLow ??
+      Color.alphaBlend(card.withValues(alpha: .6), background);
+  Color get resolvedSurfaceContainer => surfaceContainer ?? card;
+  Color get resolvedSurfaceContainerHigh =>
+      surfaceContainerHigh ??
+      Color.alphaBlend(text.withValues(alpha: .05), card);
+  Color get resolvedSurfaceContainerHighest =>
+      surfaceContainerHighest ??
+      Color.alphaBlend(text.withValues(alpha: .10), card);
+  Color get resolvedOutline => outline ?? muted;
+  Color get resolvedOutlineVariant => line;
 
   ThemeData apply(ThemeData base, {double? radius}) {
     final shape = RoundedRectangleBorder(
       borderRadius: BorderRadius.circular(radius ?? 16),
-      side: BorderSide(color: line, width: .6),
+      side: BorderSide(color: resolvedOutlineVariant, width: .6),
     );
     final scheme = base.colorScheme.copyWith(
       primary: accent,
       onPrimary: onAccent,
-      secondary: accent,
-      onSecondary: onAccent,
-      primaryContainer: Color.alphaBlend(accent.withValues(alpha: .14), card),
-      onPrimaryContainer: text,
-      secondaryContainer: Color.alphaBlend(accent.withValues(alpha: .14), card),
-      onSecondaryContainer: text,
+      secondary: resolvedSecondary,
+      onSecondary: resolvedOnSecondary,
+      tertiary: resolvedTertiary,
+      onTertiary: resolvedOnTertiary,
+      primaryContainer: resolvedPrimaryContainer,
+      onPrimaryContainer: resolvedOnPrimaryContainer,
+      secondaryContainer: resolvedSecondaryContainer,
+      onSecondaryContainer: resolvedOnSecondaryContainer,
+      tertiaryContainer: resolvedTertiaryContainer,
+      onTertiaryContainer: resolvedOnTertiaryContainer,
       surface: card,
       onSurface: text,
       onSurfaceVariant: muted,
       surfaceDim: background,
       surfaceBright: card,
-      surfaceContainerLowest: background,
-      surfaceContainerLow: card,
-      surfaceContainer: card,
-      surfaceContainerHigh: Color.alphaBlend(text.withValues(alpha: .04), card),
-      surfaceContainerHighest: Color.alphaBlend(
-        text.withValues(alpha: .08),
-        card,
-      ),
-      outline: muted,
-      outlineVariant: line,
+      surfaceContainerLowest: resolvedSurfaceContainerLowest,
+      surfaceContainerLow: resolvedSurfaceContainerLow,
+      surfaceContainer: resolvedSurfaceContainer,
+      surfaceContainerHigh: resolvedSurfaceContainerHigh,
+      surfaceContainerHighest: resolvedSurfaceContainerHighest,
+      outline: resolvedOutline,
+      outlineVariant: resolvedOutlineVariant,
       surfaceTint: Colors.transparent,
     );
     return base.copyWith(

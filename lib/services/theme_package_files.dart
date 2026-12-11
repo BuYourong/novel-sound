@@ -82,6 +82,45 @@ class ThemePackageFiles {
         false;
   }
 
+  Future<bool> exportLegadoZip(ThemePackage package) async {
+    final bytes = await encodeLegadoZip(package);
+    final stamp = DateTime.now().toUtc().microsecondsSinceEpoch;
+    return await _files.invokeMethod<bool>('saveBackup', {
+          'name': 'legado-theme-$stamp.zip',
+          'bytes': bytes,
+        }) ??
+        false;
+  }
+
+  Future<Uint8List> encodeLegadoZip(ThemePackage package) async {
+    final presentation = package.presentation(Brightness.light);
+    Uint8List? dayBytes;
+    Uint8List? nightBytes;
+    final dayPath = presentation.dayBackground.path;
+    if (dayPath != null && dayPath.isNotEmpty) {
+      final file = await _ownedFile(dayPath);
+      if (file == null) {
+        throw const FormatException('主题白天背景图片已不可用，请重新选择后导出');
+      }
+      dayBytes = await normalizeImage(await _readImage(file));
+    }
+    final nightPath = presentation.nightBackground.path;
+    if (nightPath != null && nightPath.isNotEmpty) {
+      final file = await _ownedFile(nightPath);
+      if (file == null) {
+        throw const FormatException('主题夜间背景图片已不可用，请重新选择后导出');
+      }
+      nightBytes = await normalizeImage(await _readImage(file));
+    }
+    final bytes = LegadoThemeImporter.encodePortableZip(
+      package,
+      dayBackgroundBytes: dayBytes,
+      nightBackgroundBytes: nightBytes,
+    );
+    _checkPackageLength(bytes.length);
+    return bytes;
+  }
+
   Future<ThemePackage?> importPackage() async =>
       (await importPackageWithReport())?.package;
 
@@ -248,6 +287,8 @@ class ThemePackageFiles {
       );
       final extensions = presentation.mergeExtensions({
         'legado_import': draft.metadataExtension,
+        if (!draft.metadata.isEmpty) 'metadata': draft.metadata.toJson(),
+        if (draft.seed != null) 'seed': draft.seed!.toJson(),
       });
       final package = ThemePackage(
         id: 'custom.${_randomId()}',
