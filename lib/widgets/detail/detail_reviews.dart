@@ -6,6 +6,7 @@ import '../../models/book_comment.dart';
 import '../../models/book_detail.dart';
 import '../../services/poster_cache.dart';
 import '../app_ui/app_ui_scope.dart';
+import '../author_liked_badge.dart';
 import '../comment_emoji.dart';
 import '../copyable_text.dart';
 import '../home/home_design.dart';
@@ -364,16 +365,33 @@ class _PreviewReview extends StatelessWidget {
               _avatar(context),
               const SizedBox(width: 8),
               Expanded(
-                child: AppText(
-                  comment.userName,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: card ? palette.ink : scheme.onSurface,
-                    fontSize: card ? 13 : 12,
-                    fontWeight: card ? FontWeight.w500 : null,
-                    height: 1.4,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: AppText(
+                        comment.userName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: card ? palette.ink : scheme.onSurface,
+                          fontSize: card ? 13 : 12,
+                          fontWeight: card ? FontWeight.w500 : null,
+                          height: 1.4,
+                        ),
+                      ),
+                    ),
+                    if (comment.authorLiked) ...[
+                      const SizedBox(width: 6),
+                      AuthorLikedBadge(
+                        key: ValueKey(
+                          'detail_preview_author_liked_${comment.id}',
+                        ),
+                        mutedColor: card
+                            ? palette.muted
+                            : scheme.onSurfaceVariant,
+                      ),
+                    ],
+                  ],
                 ),
               ),
               if (comment.score > 0) ...[

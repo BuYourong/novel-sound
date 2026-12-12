@@ -203,14 +203,14 @@ flutter {
     source = "../.."
 }
 
-// Core binaries are pinned to the App version and copied byte-for-byte from
-// prebuilt/core. C crypto/tempo libraries are still built from native/.
+// Most core binaries follow the App version. Android temporarily stays on
+// the +212 account-sync build until its patch is ported to the +213 core.
+// C crypto/tempo libraries are still built from native/.
 val coreDirectory = rootProject.file("../prebuilt/core")
-val coreVersion = rootProject.file("../pubspec.yaml").readLines()
-    .single { it.startsWith("version:") }.substringAfter(':').trim()
+val androidCoreVersion = "1.0.207+212"
 val coreArtifacts = listOf(
-    "arm64-v8a" to "fqapi_core-$coreVersion-android-arm64.so",
-    "armeabi-v7a" to "fqapi_core-$coreVersion-android-armv7.so",
+    "arm64-v8a" to "fqapi_core-$androidCoreVersion-android-arm64.so",
+    "armeabi-v7a" to "fqapi_core-$androidCoreVersion-android-armv7.so",
 )
 val preparePrecompiledCore = tasks.register("preparePrecompiledCore") {
     group = "build setup"

@@ -5,6 +5,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
+// 本地账号同步补丁尚未移植到上游 +213 私仓核心。Android 暂时固定使用
+// 已验证的 +212 补丁成品；升级前必须完成补丁移植、契约测试和真机冒烟。
+const androidCoreVersion = '1.0.207+212';
+
 const targets = {
   'android-arm64': 'so',
   'android-armv7': 'so',
@@ -37,10 +41,15 @@ function resolveCore(root) {
   return {
     directory: path.join(root, 'prebuilt', 'core'),
     appVersion,
-    artifacts: Object.entries(targets).map(([platform, extension]) => ({
-      platform,
-      file: `fqapi_core-${appVersion}-${platform}.${extension}`,
-    })),
+    artifacts: Object.entries(targets).map(([platform, extension]) => {
+      const version = platform.startsWith('android-')
+        ? androidCoreVersion
+        : appVersion;
+      return {
+        platform,
+        file: `fqapi_core-${version}-${platform}.${extension}`,
+      };
+    }),
   };
 }
 

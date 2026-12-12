@@ -1,9 +1,12 @@
-# 从私有化前的同版本源码生成 Android 账号同步核心。
+# 从固定的私有化前源码基线生成 Android 账号同步核心。
+# 产物版本由 CoreVersion 决定，默认是已验证的 1.0.207+212，不跟随 App 版本。
 # 仅在本地构建环境使用；不会自动提交或推送，也不构建桌面平台。
 [CmdletBinding()]
 param(
     [string]$UpstreamCoreCommit = '11f463a99b486b339192e5cdc8b9ff55d6ab5850',
-    [string]$PatchPath = (Join-Path $PSScriptRoot '..\core-patches\fanqie-account-sync-v1.patch')
+    [string]$PatchPath = (Join-Path $PSScriptRoot '..\core-patches\fanqie-account-sync-v1.patch'),
+    # 该脚本只构建 11f463a9 基线上的补丁核心，不能随 App 版本自动改名。
+    [string]$CoreVersion = '1.0.207+212'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -12,10 +15,6 @@ $build = Join-Path $root '.build\fanqie-core'
 $ndk = Join-Path $root '.build\android-sdk\ndk\28.2.13676358'
 $rustHome = Join-Path $root '.build\cargo-home'
 $rustupHome = Join-Path $root '.build\rustup-home'
-$versionLine = Select-String -Path (Join-Path $root 'pubspec.yaml') -Pattern '^version:\s*(\S+)$'
-if (-not $versionLine) { throw '无法读取 pubspec 版本' }
-$version = $versionLine.Matches[0].Groups[1].Value
-
 if (-not (Test-Path (Join-Path $ndk 'toolchains\llvm\prebuilt\windows-x86_64\bin'))) {
     throw "缺少 Android NDK：$ndk"
 }
@@ -77,7 +76,7 @@ foreach ($target in $targets) {
         --release --target $target.Rust
     if ($LASTEXITCODE -ne 0) { throw "$($target.Rust) 核心构建失败" }
     $output = Join-Path $source "rust\target\$($target.Rust)\release\libfqapi_core.so"
-    $destination = Join-Path $root "prebuilt\core\fqapi_core-$version-$($target.Artifact).so"
+    $destination = Join-Path $root "prebuilt\core\fqapi_core-$CoreVersion-$($target.Artifact).so"
     Copy-Item $output $destination -Force
     Write-Host "已生成 $destination"
 }

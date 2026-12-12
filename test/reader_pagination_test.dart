@@ -421,6 +421,42 @@ void main() {
   );
 
   testWidgets(
+    'desktop wide spread fills ultrawide viewport while single-column caps at 1040dp',
+    (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      try {
+        SharedPreferences.setMockInitialValues({});
+        await _size(tester, const Size(2194, 1234));
+        await pumpReaderWidget(tester, _app());
+        await pumpReaderAndSettle(tester);
+
+        var pager = _pager(tester);
+        expect(pager.layout.spec.columns, 2);
+        // 2194dp window minus 248dp docked sidebar = 1946dp, well past the old 1440dp cap.
+        expect(pager.layout.spec.viewport.width, greaterThan(1800));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+
+        SharedPreferences.setMockInitialValues({
+          'reader_column_mode': ReaderColumnMode.single.name,
+        });
+        await _size(tester, const Size(2194, 1234));
+        await pumpReaderWidget(tester, _app());
+        await pumpReaderAndSettle(tester);
+
+        pager = _pager(tester);
+        expect(pager.layout.spec.columns, 1);
+        expect(pager.layout.spec.viewport.width, lessThanOrEqualTo(1040.0));
+        expect(pager.layout.spec.viewport.width, greaterThan(880.0));
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
+    },
+  );
+
+  testWidgets(
     'switching between scrolling and pagination preserves text and choice',
     (tester) async {
       await _size(tester, const Size(390, 760));
@@ -580,8 +616,11 @@ void main() {
       await _loadPreviewFont(tester);
       await pumpReaderWidget(tester, _app());
       await pumpReaderAndSettle(tester);
+      expect(_pager(tester).layout.pages.length, greaterThan(1));
+      expect(_pager(tester).pageIndex, 0);
       await _capture(tester, 'paged-reading');
       await _tapSide(tester, 1);
+      expect(_pager(tester).pageIndex, 1);
       await _capture(tester, 'paged-second');
       await _openAppearance(tester);
       expect(find.text('翻页'), findsOneWidget);
@@ -591,7 +630,7 @@ void main() {
     } finally {
       debugDisableShadows = oldShadows;
     }
-  }, skip: _previewFont.isEmpty);
+  });
 }
 
 final _surface = find.byKey(const ValueKey('reader-page-surface'));

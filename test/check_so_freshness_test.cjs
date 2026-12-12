@@ -18,7 +18,7 @@ function fixture(run) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'core-release-'));
   const directory = path.join(root, 'prebuilt', 'core');
   fs.mkdirSync(directory, { recursive: true });
-  const appVersion = '1.0.207+212';
+  const appVersion = '1.0.207+213';
   fs.writeFileSync(path.join(root, 'pubspec.yaml'), `version: ${appVersion}\n`);
   const core = resolveCore(root);
   for (const { platform, file } of core.artifacts) {
@@ -71,11 +71,14 @@ test('unrelated sidecar contents do not intercept direct staging', () =>
     );
   }));
 
-test('library filenames follow the unchanged App version', () =>
+test('library filenames follow the App version except pinned Android cores', () =>
   fixture(({ core, appVersion }) => {
     assert.equal(core.appVersion, appVersion);
     for (const artifact of core.artifacts) {
-      assert.ok(artifact.file.startsWith(`fqapi_core-${appVersion}-`));
+      const expectedVersion = artifact.platform.startsWith('android-')
+        ? '1.0.207+212'
+        : appVersion;
+      assert.ok(artifact.file.startsWith(`fqapi_core-${expectedVersion}-`));
     }
   }));
 

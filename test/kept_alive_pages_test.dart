@@ -7,7 +7,9 @@ import 'package:hive_ce/hive.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:fqapp/models/media_item.dart';
+import 'package:fqapp/services/chapter_cache_store.dart';
 import 'package:fqapp/pages/library_page.dart';
+import 'support/fakes.dart';
 import 'package:fqapp/pages/reading_statistics_page.dart';
 import 'package:fqapp/services/library_store.dart';
 import 'package:fqapp/services/shelf_store.dart';
@@ -15,7 +17,7 @@ import 'package:fqapp/services/shelf_view_store.dart';
 import 'package:fqapp/widgets/lazy_indexed_stack.dart';
 import 'package:fqapp/widgets/wenku/archive_shelf.dart';
 
-import 'support/fakes.dart';
+import 'support/temp_dir.dart';
 
 void main() {
   late Directory directory;
@@ -32,12 +34,13 @@ void main() {
   tearDown(() async {
     debugOnRebuildDirtyWidget = null;
     await Hive.close();
-    await directory.delete(recursive: true);
+    await deleteTempDir(directory);
   });
 
   testWidgets('hidden shelf and statistics catch up on the next tab visit', (
     tester,
   ) async {
+    _closeCacheOnTearDown(tester);
     final index = ValueNotifier<int>(0);
     addTearDown(index.dispose);
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
@@ -48,13 +51,11 @@ void main() {
           builder: (context, value, child) => LazyIndexedStack(
             index: value,
             children: [
-              LibraryPage(
-                shellIndex: 0,
-                // 隔离真实 Hive 目录扫描，避免测试关闭 Hive 后仍有后台开箱句柄。
-                cacheStore: MemoryChapterCache(),
-              ),
-              ReadingStatisticsPage(),
-              SizedBox.expand(child: Text('其他页面')),
+              // In-memory cache: the real singleton would reopen its Hive box
+              // from the unawaited update check after tearDown closes Hive.
+              LibraryPage(shellIndex: 0, cacheStore: MemoryChapterCache()),
+              const ReadingStatisticsPage(),
+              const SizedBox.expand(child: Text('其他页面')),
             ],
           ),
         ),
@@ -94,6 +95,7 @@ void main() {
   testWidgets('an opaque route defers a pending statistics refresh until pop', (
     tester,
   ) async {
+    _closeCacheOnTearDown(tester);
     addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
     final navigator = GlobalKey<NavigatorState>();
     await tester.pumpWidget(
@@ -130,6 +132,7 @@ void main() {
   testWidgets('hidden shelf keeps one carousel and does not replay entrance', (
     tester,
   ) async {
+    _closeCacheOnTearDown(tester);
     await tester.runAsync(() async {
       await ShelfStore.instance.init();
       await ShelfStore.instance.add(
@@ -184,6 +187,35 @@ void main() {
     expect(state.entranceCompleted, isTrue);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
+  });
+}
+
+/// Registered first so it runs last among the test's teardowns (after the
+/// pages are disposed). The cache's write chain was built in the FakeAsync
+/// zone, so its continuations only run when that zone is pumped, while Hive's
+/// file I/O needs real time. Alternate both until the close completes, before
+/// the shared `Hive.close()`.
+void _closeCacheOnTearDown(WidgetTester tester) {
+  addTearDown(() async {
+    var done = false;
+    Object? error;
+    StackTrace? stack;
+    ChapterCacheStore.instance.closeForTesting().then(
+      (_) => done = true,
+      onError: (Object e, StackTrace s) {
+        error = e;
+        stack = s;
+        done = true;
+      },
+    );
+    for (var i = 0; i < 200 && !done; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+    if (error != null) Error.throwWithStackTrace(error!, stack!);
+    expect(done, isTrue, reason: 'ChapterCacheStore.closeForTesting hung');
   });
 }
 
