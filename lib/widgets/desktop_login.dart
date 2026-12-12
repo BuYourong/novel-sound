@@ -5,7 +5,11 @@ import 'package:material_ui/material_ui.dart';
 import 'package:webview_windows/webview_windows.dart';
 
 class DesktopLogin extends StatefulWidget {
-  const DesktopLogin({super.key});
+  const DesktopLogin({super.key, this.provider = 'fanqie'});
+
+  /// 与 Android 通道保持一致：仅支持番茄和红果，不接受任意登录 URL。
+  final String provider;
+
   static final _controller = WebviewController();
   static Future<void>? _initializing;
   static VoidCallback? _cancel;
@@ -23,21 +27,23 @@ class DesktopLogin extends StatefulWidget {
         _initializing = null;
         throw e;
       });
-  static Future<String?> open(BuildContext context) async {
+  static Future<String?> open(
+    BuildContext context, {
+    String provider = 'fanqie',
+  }) async {
     await _initialize();
     if (!context.mounted) return null;
     return showDialog<String>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => const DesktopLogin(),
+      builder: (_) => DesktopLogin(provider: provider),
     );
   }
 
   static void cancel() => _cancel?.call();
-  static Future<void> clearSession() async {
+  static Future<void> clearSession({String provider = 'fanqie'}) async {
     await _initialize();
-    await _controller.clearCookies();
-    await _controller.clearCache();
+    await _controller.clearAccountCookies(provider);
   }
 
   @override
@@ -45,7 +51,26 @@ class DesktopLogin extends StatefulWidget {
 }
 
 class _DesktopLoginState extends State<DesktopLogin> {
-  String _hint = '请在番茄官方网页完成登录和验证，再点击“读取书架”。账号只用于读取。';
+  bool get _isHongguo => widget.provider == 'hongguo';
+  String get _title => _isHongguo ? '红果官方登录' : '番茄官方登录';
+  String get _confirmLabel => '完成登录，保存会话';
+  String get _cookieDomain =>
+      _isHongguo ? 'hongguoduanju.com' : 'fanqienovel.com';
+  List<String> get _allowedHosts => _isHongguo
+      ? const [
+          'hongguoduanju.com',
+          'snssdk.com',
+          'bytedance.com',
+          'zijieapi.com',
+          'douyin.com',
+        ]
+      : const [
+          'fanqienovel.com',
+          'snssdk.com',
+          'bytedance.com',
+          'zijieapi.com',
+        ];
+  String _hint = '请在官方网页完成登录和验证，再点击底部按钮。Cookie 仅保存在本机。';
   bool _reading = false;
   StreamSubscription<String>? _navigation;
   @override
@@ -59,12 +84,9 @@ class _DesktopLoginState extends State<DesktopLogin> {
       if (uri == null ||
           uri.scheme != 'https' ||
           uri.userInfo.isNotEmpty ||
-          ![
-            'fanqienovel.com',
-            'snssdk.com',
-            'bytedance.com',
-            'zijieapi.com',
-          ].any((host) => uri.host == host || uri.host.endsWith('.$host'))) {
+          !_allowedHosts.any(
+            (host) => uri.host == host || uri.host.endsWith('.$host'),
+          )) {
         unawaited(DesktopLogin._controller.stop());
         if (mounted) setState(() => _hint = '已阻止离开官方登录域名。');
       }
@@ -76,7 +98,9 @@ class _DesktopLoginState extends State<DesktopLogin> {
     );
     unawaited(
       DesktopLogin._controller.loadUrl(
-        'https://fanqienovel.com/main/writer/login',
+        _isHongguo
+            ? 'https://hongguoduanju.com/'
+            : 'https://fanqienovel.com/main/writer/login',
       ),
     );
   }
@@ -92,15 +116,16 @@ class _DesktopLoginState extends State<DesktopLogin> {
     if (_reading) return;
     setState(() => _reading = true);
     try {
-      final result = await DesktopLogin._controller.getFanqieCookies();
+      final result = await DesktopLogin._controller.getAccountCookies(
+        widget.provider,
+      );
       final cookies = (result['cookies'] as List? ?? []).whereType<Map>().where(
         (cookie) {
           final domain = (cookie['domain'] as String? ?? '').replaceFirst(
             RegExp(r'^\.'),
             '',
           );
-          return domain == 'fanqienovel.com' ||
-              domain.endsWith('.fanqienovel.com');
+          return domain == _cookieDomain || domain.endsWith('.$_cookieDomain');
         },
       ).toList();
       if (!cookies.any(
@@ -133,10 +158,13 @@ class _DesktopLoginState extends State<DesktopLogin> {
             padding: const EdgeInsets.all(16),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    '番茄官方登录 · 只读导入',
-                    style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                    _title,
+                    style: const TextStyle(
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -161,7 +189,7 @@ class _DesktopLoginState extends State<DesktopLogin> {
                 const SizedBox(width: 16),
                 FilledButton(
                   onPressed: _reading ? null : _read,
-                  child: Text(_reading ? '正在读取…' : '读取书架'),
+                  child: Text(_reading ? '正在读取…' : _confirmLabel),
                 ),
               ],
             ),

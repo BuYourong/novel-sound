@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 
+import 'account_core_service.dart';
 import 'backend_transport.dart';
 import 'core_library_manager.dart';
 import 'lan_share_preferences.dart';
@@ -27,6 +28,7 @@ class BackendService {
     AssetBundle? assets,
     Future<Directory> Function()? supportDirectory,
     BackendTransport? transport,
+    AccountCoreService? accountCore,
     Stopwatch Function()? createStopwatch,
     this.fallbackBaseUrl =
         'http://127.0.0.1:${RustBackendTransport.defaultPort}',
@@ -35,6 +37,7 @@ class BackendService {
   }) : _assets = assets ?? rootBundle,
        _supportDirectory = supportDirectory ?? getApplicationSupportDirectory,
        _transport = transport ?? RustBackendTransport(),
+       _accountCore = accountCore ?? AccountCoreService.instance,
        _createStopwatch = createStopwatch ?? Stopwatch.new;
 
   static final BackendService instance = BackendService();
@@ -42,6 +45,7 @@ class BackendService {
   final AssetBundle _assets;
   final Future<Directory> Function() _supportDirectory;
   final BackendTransport _transport;
+  final AccountCoreService _accountCore;
   // Tests pair elapsed-time budgets with their controlled deadline timers.
   final Stopwatch Function() _createStopwatch;
 
@@ -52,6 +56,7 @@ class BackendService {
   final Duration shutdownTimeout;
 
   Future<void>? _startFuture;
+  Future<void>? _startOperation;
   Future<void>? _stopFuture;
   bool _running = false;
   bool _coreStarted = false;
@@ -65,7 +70,9 @@ class BackendService {
   Future<void> _logWriteQueue = Future.value();
 
   /// The transport business calls go through.
-  BackendTransport get transport => _transport;
+  BackendTransport get transport => _transport is RustBackendTransport
+      ? AccountRoutingTransport(primary: _transport, accounts: _accountCore)
+      : _transport;
 
   /// Base URL used to resolve backend-relative resources.
   String get baseUrl =>
@@ -240,6 +247,10 @@ class BackendService {
     coreGate?.announceStart();
     late final Future<void> tracked;
     final operation = _startInternal(generation, clock, stopping);
+    _startOperation = operation;
+    operation.whenComplete(() {
+      if (identical(_startOperation, operation)) _startOperation = null;
+    }).ignore();
     tracked = Future.any<void>([operation, timeout.future])
         .catchError((Object error) {
           // 启动链没走到核心就失败了：挂起的请求立刻拿到失败原因，而不是
@@ -277,6 +288,8 @@ class BackendService {
     Stopwatch clock,
     Future<void>? stopping,
   ) async {
+    // 部署资源故障与主核心二进制故障分开处理：前者不应阻止账号库启动。
+    var deploymentFailed = false;
     try {
       await stopping;
       _checkGeneration(generation, clock);
@@ -288,11 +301,19 @@ class BackendService {
         (_) {},
         onError: (Object _, StackTrace _) {},
       );
-      await deployment;
+      Object? deploymentError;
+      StackTrace? deploymentStack;
+      try {
+        await deployment;
+      } catch (error, stack) {
+        deploymentFailed = true;
+        deploymentError = error;
+        deploymentStack = stack;
+      }
       _checkGeneration(generation, clock);
       final dir = await _backendDir();
       _checkGeneration(generation, clock);
-      final listenPort = await _configPort(dir);
+      final listenPort = deploymentFailed ? null : await _configPort(dir);
       _checkGeneration(generation, clock);
 
       // Reset the log file each start.
@@ -303,6 +324,23 @@ class BackendService {
         File(logPath).deleteSync();
       } catch (_) {}
       _logFile = File(logPath);
+
+      if (deploymentFailed) {
+        _log('core deployment failed: $deploymentError');
+      }
+      if (_transport is RustBackendTransport) {
+        await _startAccountCore(dir, useDefaults: deploymentFailed);
+        // 启动超时或 stop 会淘汰本轮；不能让迟到的账号启动继续拉起主核心。
+        _checkGeneration(generation, clock);
+      }
+      final recoveredDeploymentError = deploymentError;
+      if (deploymentFailed && recoveredDeploymentError != null) {
+        // 账号已独立启动，但主核心缺少完整运行资源，仍进入主核心失败页。
+        Error.throwWithStackTrace(
+          recoveredDeploymentError,
+          deploymentStack ?? StackTrace.current,
+        );
+      }
 
       final rustTransport = _transport;
       if (rustTransport is RustBackendTransport) {
@@ -360,10 +398,13 @@ class BackendService {
       if (_coreStarted && _coreGeneration == generation) {
         await _stopRunningBackend();
       }
+      // 主核心启动失败不回收账号实例：账号库独立运行，失败页仍可进入
+      // 账号管理并同步云端数据。用户主动 stop/restart 时才统一回收。
       Object failure = e;
       StackTrace failureStack = stack;
       final transport = _transport;
       if (ownsGeneration &&
+          !deploymentFailed &&
           clock.elapsed < startupTimeout &&
           transport is RustBackendTransport) {
         try {
@@ -479,6 +520,28 @@ class BackendService {
     return false;
   }
 
+  Future<void> _startAccountCore(
+    Directory dir, {
+    bool useDefaults = false,
+  }) async {
+    try {
+      // 部署可能在创建设备池之前中断；账号独立运行仍需可写的配置目录。
+      await Directory('${dir.path}/config').create(recursive: true);
+      await _accountCore.start(
+        AccountCoreConfig(
+          configPath: useDefaults ? '' : '${dir.path}/config/config.json',
+          poolPath: '${dir.path}/config/account_device_pool.json',
+          filterPath: useDefaults ? '' : '${dir.path}/config/filter.json',
+          runtimeDir: dir.path,
+          sourcePoolPath: '${dir.path}/config/device_pool.json',
+        ),
+      );
+    } catch (error) {
+      // 账号组件是可选增强：缺失或启动失败不能阻塞主阅读器。
+      _log('account core unavailable: $error');
+    }
+  }
+
   /// Stops the backend core. Safe to call repeatedly.
   Future<void> stop() {
     cancelStartupTimeout();
@@ -497,14 +560,15 @@ class BackendService {
     // A stop during deployment must not return before that startup has had a
     // chance to create the core; otherwise the core can be initialized after
     // stop() has already reported completion.
-    final starting = _startFuture;
+    final starting = _startOperation ?? _startFuture;
     try {
-      await starting;
+      await starting?.timeout(shutdownTimeout);
     } catch (_) {
-      // A failed start performs its own cleanup.
+      // 启动失败或等待超时后继续清理；账号队列会在迟到启动后执行停止。
     }
     try {
       await _stopRunningBackend();
+      await _stopAccountCore();
     } finally {
       await _logWriteQueue.timeout(
         shutdownTimeout,
@@ -512,6 +576,14 @@ class BackendService {
           _logLines.add('log writes still pending after logical stop');
         },
       );
+    }
+  }
+
+  Future<void> _stopAccountCore() async {
+    try {
+      await _accountCore.stop().timeout(shutdownTimeout);
+    } catch (error) {
+      _log('account core shutdown failed: ${error.runtimeType}');
     }
   }
 

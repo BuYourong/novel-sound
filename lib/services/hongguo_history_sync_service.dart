@@ -92,10 +92,7 @@ class HongguoHistorySyncService {
     if (code != 0) {
       final message = payload['message']?.toString() ?? '';
       if (code == 101108 || message.contains('NOT_LOGIN')) {
-        throw const HongguoHistoryException(
-          '红果登录已失效，请重新登录',
-          authExpired: true,
-        );
+        throw const HongguoHistoryException('红果登录已失效，请重新登录', authExpired: true);
       }
       throw HongguoHistoryException('红果云端暂不可用（错误码 $code），本机记录未更改');
     }
@@ -133,6 +130,9 @@ class HongguoHistorySyncService {
     }
 
     final records = <Map<String, dynamic>>[];
+    // 主内容核心不可用或详情接口失败时，一次失败后不再让每个云记录
+    // 各等待一次超时；进度本身仍可独立合并，资料留待下次同步补全。
+    var metadataUnavailable = false;
     for (final entry in selected) {
       final progress = entry.progress;
       final current = local[progress.seriesId];
@@ -143,7 +143,7 @@ class HongguoHistorySyncService {
           ? [for (final value in current!['categories'] as List) '$value']
           : <String>[];
       // 标题或类型缺失时共用一次详情请求；失败不阻塞按 ID 导入进度。
-      if (title.isEmpty || videoType == null) {
+      if ((title.isEmpty || videoType == null) && !metadataUnavailable) {
         try {
           final detail = await this.detail(progress.seriesId);
           if (title.isEmpty) title = detail.title;
@@ -151,7 +151,8 @@ class HongguoHistorySyncService {
           videoType ??= detail.videoType ?? VideoTypes.other;
           if (categories.isEmpty) categories = detail.categories;
         } catch (_) {
-          // 已有 manju 身份可兜底；其他未知类型等待下次同步重试。
+          metadataUnavailable = true;
+          // 已有本机资料可兜底；其他未知类型等待下次同步重试。
         }
       }
       records.add(

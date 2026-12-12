@@ -1,5 +1,222 @@
+diff --git a/rust/Cargo.toml b/rust/Cargo.toml
+index 2ad1a33..b6c28f0 100644
+--- a/rust/Cargo.toml
++++ b/rust/Cargo.toml
+@@ -9,6 +9,11 @@ description = "Rust native core for fqapp"
+ name = "fqapi_core"
+ crate-type = ["cdylib", "staticlib", "rlib"]
+ 
++# 账号专用动态库：复用账号协议实现，但不初始化第二套 flutter_rust_bridge。
++[[example]]
++name = "fq_account_core"
++crate-type = ["cdylib"]
++
+ [dependencies]
+ flutter_rust_bridge = "=2.13.0"
+ serde = { version = "1", features = ["derive"] }
+diff --git a/rust/examples/fq_account_core.rs b/rust/examples/fq_account_core.rs
+new file mode 100644
+index 0000000..09482e2
+--- /dev/null
++++ b/rust/examples/fq_account_core.rs
+@@ -0,0 +1,195 @@
++//! 账号专用动态库的 C ABI。
++//!
++//! 主核心继续使用 flutter_rust_bridge；这个很小的入口只负责在同一进程内
++//! 启动独立 Tokio 运行时和 loopback HTTP 服务。两个实例不共享 `api::CORE`，
++//! 账号路径还会在 HTTP 入口再次经过令牌与白名单检查。
++
++use std::ffi::{c_char, CStr, CString};
++use std::panic::{catch_unwind, AssertUnwindSafe};
++use std::sync::{Arc, Mutex, OnceLock};
++
++use fqapi_core::config::Config;
++use fqapi_core::device::DevicePool;
++use fqapi_core::endpoints::{Ctx, Server};
++use fqapi_core::filter::FilterManager;
++use fqapi_core::server::{serve_with_options, ListenMode, LoopbackHandle};
++use fqapi_core::sign::Manager;
++use fqapi_core::upstream::UpstreamClient;
++use base64::Engine;
++use serde_json::json;
++use tokio::runtime::Runtime;
++
++struct AccountRuntime {
++    runtime: Runtime,
++    server: Arc<Server>,
++    handle: LoopbackHandle,
++}
++
++static ACCOUNT_RUNTIME: OnceLock<Mutex<Option<AccountRuntime>>> = OnceLock::new();
++
++fn runtime_slot() -> &'static Mutex<Option<AccountRuntime>> {
++    ACCOUNT_RUNTIME.get_or_init(|| Mutex::new(None))
++}
++
++fn result_string(value: serde_json::Value) -> *mut c_char {
++    let text = serde_json::to_string(&value).unwrap_or_else(|_| {
++        "{\"ok\":false,\"error\":\"response serialization failed\"}".to_string()
++    });
++    match CString::new(text) {
++        Ok(value) => value.into_raw(),
++        Err(_) => CString::new("{\"ok\":false,\"error\":\"invalid response\"}")
++            .expect("static JSON has no NUL")
++            .into_raw(),
++    }
++}
++
++fn error_string(error: impl AsRef<str>) -> *mut c_char {
++    result_string(json!({"ok": false, "error": error.as_ref()}))
++}
++
++fn start_inner(input: &str) -> Result<serde_json::Value, String> {
++    let args: serde_json::Value =
++        serde_json::from_str(input).map_err(|_| "账号组件启动参数无效".to_string())?;
++    let config_path = args
++        .get("config_path")
++        .and_then(serde_json::Value::as_str)
++        .unwrap_or("");
++    let pool_path = args
++        .get("pool_path")
++        .and_then(serde_json::Value::as_str)
++        .unwrap_or("");
++    let filter_path = args
++        .get("filter_path")
++        .and_then(serde_json::Value::as_str)
++        .unwrap_or("");
++    let runtime_dir = args
++        .get("runtime_dir")
++        .and_then(serde_json::Value::as_str)
++        .unwrap_or("");
++    let pool_key = args
++        .get("pool_key")
++        .and_then(serde_json::Value::as_str)
++        .unwrap_or("");
++    if config_path.is_empty() || pool_path.is_empty() || runtime_dir.is_empty() {
++        return Err("账号组件缺少必要路径".to_string());
++    }
++    if !pool_key.is_empty() {
++        let key = base64::engine::general_purpose::STANDARD
++            .decode(pool_key)
++            .map_err(|_| "账号设备池密钥无效".to_string())?;
++        fqapi_core::device::pool_crypto::provision_pool_key(key)?;
++    }
++
++    let mut slot = runtime_slot()
++        .lock()
++        .map_err(|_| "账号组件状态锁不可用".to_string())?;
++    if slot.is_some() {
++        return Err("账号组件已经启动".to_string());
++    }
++
++    let runtime = tokio::runtime::Builder::new_multi_thread()
++        .worker_threads(2)
++        .thread_name("fq-account-core")
++        .enable_all()
++        .build()
++        .map_err(|error| format!("账号运行时创建失败: {error}"))?;
++
++    let started = runtime.block_on(async {
++        let cfg = Arc::new(Config::load(config_path)?);
++        fqapi_core::network::apply(&cfg.network_proxy)?;
++        fqapi_core::device::register::set_upstream_identity(cfg.upstream.clone());
++        let pool = DevicePool::for_runtime(pool_path).await?;
++        let signer = Manager::new();
++        let up = Arc::new(UpstreamClient::new(pool.clone(), signer)?);
++        let filters = Arc::new(FilterManager::load_with_base(filter_path, runtime_dir)?);
++        let ctx = Arc::new(Ctx {
++            up,
++            pool,
++            cfg,
++            // 账号接口不读取或提供静态缓存文件。
++            src_dir: String::new(),
++            filters,
++        });
++        let server = Arc::new(Server::for_account(ctx));
++        let handle = serve_with_options(
++            server.clone(),
++            0,
++            ListenMode::Loopback,
++            true,
++        )
++        .await?;
++        Ok::<_, String>((server, handle))
++    });
++
++    let (server, handle) = match started {
++        Ok(value) => value,
++        Err(error) => {
++            drop(slot);
++            drop(runtime);
++            return Err(error);
++        }
++    };
++    let port = handle.port;
++    let token = handle.token.clone();
++    *slot = Some(AccountRuntime {
++        runtime,
++        server,
++        handle,
++    });
++    Ok(json!({"ok": true, "port": port, "token": token}))
++}
++
++fn stop_inner() -> Result<(), String> {
++    let mut slot = runtime_slot()
++        .lock()
++        .map_err(|_| "账号组件状态锁不可用".to_string())?;
++    let Some(account) = slot.take() else {
++        return Ok(());
++    };
++    account.runtime.block_on(async {
++        account.server.cancel_requests();
++        account.handle.task.abort();
++        // 等待设备池提交退出，避免 Windows 下立即释放 DLL 或文件句柄。
++        account.server.ctx.pool.retire().await;
++    });
++    Ok(())
++}
++
++/// 启动账号服务。输入和返回值均为 UTF-8 JSON；返回字符串由
++/// `fq_account_free_string` 释放。失败时不会跨越 FFI 抛 panic。
++#[no_mangle]
++pub unsafe extern "C" fn fq_account_start(input: *const c_char) -> *mut c_char {
++    if input.is_null() {
++        return error_string("启动参数为空");
++    }
++    let result = catch_unwind(AssertUnwindSafe(|| {
++        let text = match CStr::from_ptr(input).to_str() {
++            Ok(text) => text,
++            Err(_) => return error_string("启动参数不是 UTF-8"),
++        };
++        match start_inner(text) {
++            Ok(value) => result_string(value),
++            Err(error) => error_string(error),
++        }
++    }));
++    result.unwrap_or_else(|_| error_string("账号组件启动发生内部错误"))
++}
++
++/// 停止账号服务并取消在途请求；可重复调用。
++#[no_mangle]
++pub extern "C" fn fq_account_stop() -> *mut c_char {
++    let result = catch_unwind(AssertUnwindSafe(stop_inner));
++    match result {
++        Ok(Ok(())) => result_string(json!({"ok": true})),
++        Ok(Err(error)) => error_string(error),
++        Err(_) => error_string("账号组件停止发生内部错误"),
++    }
++}
++
++#[no_mangle]
++pub unsafe extern "C" fn fq_account_free_string(value: *mut c_char) {
++    if value.is_null() {
++        return;
++    }
++    drop(CString::from_raw(value));
++}
 diff --git a/rust/src/dispatch.rs b/rust/src/dispatch.rs
-index 66dad27..2833794 100644
+index 66dad27..69326b6 100644
 --- a/rust/src/dispatch.rs
 +++ b/rust/src/dispatch.rs
 @@ -150,6 +150,15 @@ async fn read_range(path: &Path, offset: u64, length: u64) -> Result<Vec<u8>, St
@@ -18,7 +235,7 @@ index 66dad27..2833794 100644
  
  /// Largest body the account routes accept. Both handlers reject anything
  /// above this, so the loopback adapter refuses it before buffering.
-@@ -160,7 +169,15 @@ pub const ACCOUNT_REQUEST_BODY_LIMIT: usize = 16 * 1024;
+@@ -160,11 +169,37 @@ pub const ACCOUNT_REQUEST_BODY_LIMIT: usize = 16 * 1024;
  /// bodies, so draining them is enough.
  pub fn request_body_limit(path: &str) -> Option<usize> {
      match path {
@@ -35,7 +252,29 @@ index 66dad27..2833794 100644
          _ => None,
      }
  }
-@@ -187,6 +204,15 @@ const DEVICE_BOUND_WRITE_APIS: &[&str] = &[
+ 
++/// 账号专用进程唯一允许的路由集合；新增账号接口时必须同时加入这里和
++/// `request_body_limit`（如果它从 POST body 读取参数）。
++pub fn is_account_route(path: &str) -> bool {
++    matches!(
++        path,
++        ACCOUNT_HISTORY_PATH
++            | ACCOUNT_LIBRARY_PATH
++            | ACCOUNT_PROGRESS_PATH
++            | ACCOUNT_DIGG_PATH
++            | ACCOUNT_COMMENTS_PATH
++            | ACCOUNT_CAPABILITIES_PATH
++            | HONGGUO_HISTORY_PATH
++            | HONGGUO_FAVORITES_PATH
++            | HONGGUO_FAVORITE_UPDATE_PATH
++            | HONGGUO_PROGRESS_PATH
++    )
++}
++
+ /// APIs that submit user actions under the device identity (comments add /
+ /// digg / reply; the danmaku add route reuses `playlet_comment_add`). The
+ /// loopback adapter is callable by other local HTTP clients, so a GET must
+@@ -187,6 +222,15 @@ const DEVICE_BOUND_WRITE_APIS: &[&str] = &[
  /// device identity, and a sibling app on the same phone must not be able to
  /// post comments or danmaku on the user's behalf.
  pub fn requires_capability(path: &str) -> bool {
@@ -51,7 +290,7 @@ index 66dad27..2833794 100644
      let params = Params::parse("");
      match router::match_rest_path(path, &params) {
          Some(m) => DEVICE_BOUND_WRITE_APIS.contains(&m.api),
-@@ -206,6 +232,76 @@ pub async fn dispatch(server: &Server, req: &Request) -> Response {
+@@ -206,6 +250,76 @@ pub async fn dispatch(server: &Server, req: &Request) -> Response {
      if path == ACCOUNT_LIBRARY_PATH {
          return crate::endpoints::account_library::handle(ctx, req).await;
      }
@@ -130,7 +369,7 @@ index 66dad27..2833794 100644
          let devices = ctx.pool.count().await;
 diff --git a/rust/src/endpoints/account_sync.rs b/rust/src/endpoints/account_sync.rs
 new file mode 100644
-index 0000000..4ab3dbb
+index 0000000..1a65df2
 --- /dev/null
 +++ b/rust/src/endpoints/account_sync.rs
 @@ -0,0 +1,261 @@
@@ -888,7 +1127,7 @@ index 0000000..b1733c0
 +    )
 +}
 diff --git a/rust/src/endpoints/mod.rs b/rust/src/endpoints/mod.rs
-index cecdad7..93e686e 100644
+index cecdad7..f0ca6d4 100644
 --- a/rust/src/endpoints/mod.rs
 +++ b/rust/src/endpoints/mod.rs
 @@ -6,6 +6,7 @@
@@ -907,6 +1146,169 @@ index cecdad7..93e686e 100644
  pub mod manga;
  pub mod reader_video;
  pub mod router;
+@@ -153,6 +155,21 @@ impl Server {
+         s
+     }
+ 
++    /// 账号专用实例不需要普通内容路由表；账号分发器直接调用对应处理器。
++    pub fn for_account(ctx: Arc<Ctx>) -> Self {
++        Server {
++            ctx,
++            lifetime: tokio_util::sync::CancellationToken::new(),
++            routes: HashMap::new(),
++            raw: HashMap::new(),
++        }
++    }
++
++    /// 请求取消信号；独立账号运行时停止时使用。
++    pub fn cancel_requests(&self) {
++        self.lifetime.cancel();
++    }
++
+     pub fn add_route(&mut self, name: &'static str, handler: Handler) {
+         self.routes.insert(name, handler);
+     }
+diff --git a/rust/src/lib.rs b/rust/src/lib.rs
+index 6f2b5f1..5092862 100644
+--- a/rust/src/lib.rs
++++ b/rust/src/lib.rs
+@@ -27,7 +27,7 @@ pub mod endpoints;
+ pub mod error;
+ pub mod filter;
+ pub mod json;
+-mod network;
++pub mod network;
+ pub mod server;
+ pub mod sign;
+ pub mod static_files;
+diff --git a/rust/src/network.rs b/rust/src/network.rs
+index d263e79..4462c9e 100644
+--- a/rust/src/network.rs
++++ b/rust/src/network.rs
+@@ -57,12 +57,12 @@ impl NetworkProxy {
+ }
+ 
+ #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+-pub(crate) fn apply(_config: &NetworkProxy) -> Result<(), String> {
++pub fn apply(_config: &NetworkProxy) -> Result<(), String> {
+     Ok(())
+ }
+ 
+ #[cfg(any(target_os = "windows", target_os = "linux"))]
+-pub(crate) fn apply(config: &NetworkProxy) -> Result<(), String> {
++pub fn apply(config: &NetworkProxy) -> Result<(), String> {
+     let proxy = config.validate()?;
+     let mut policy = POLICY.write().map_err(|_| "network policy lock poisoned")?;
+     policy.generation = policy.generation.wrapping_add(1);
+diff --git a/rust/src/server.rs b/rust/src/server.rs
+index f8cb77a..059906c 100644
+--- a/rust/src/server.rs
++++ b/rust/src/server.rs
+@@ -66,6 +66,8 @@ struct AppState {
+     port: u16,
+     token: String,
+     mode: ListenMode,
++    /// 账号专用实例只暴露账号白名单，并且所有请求都必须携带会话令牌。
++    account_only: bool,
+ }
+ 
+ /// Only a busy port warrants trying the next port.
+@@ -116,6 +118,16 @@ pub async fn serve(
+     server: Arc<Server>,
+     port: u16,
+     mode: ListenMode,
++) -> Result<LoopbackHandle, String> {
++    serve_with_options(server, port, mode, false).await
++}
++
++/// 启动完整核心或账号专用实例；账号实例不开放普通内容接口和静态文件。
++pub async fn serve_with_options(
++    server: Arc<Server>,
++    port: u16,
++    mode: ListenMode,
++    account_only: bool,
+ ) -> Result<LoopbackHandle, String> {
+     let host: std::net::IpAddr = match mode {
+         ListenMode::Loopback => std::net::Ipv4Addr::LOCALHOST.into(),
+@@ -135,6 +147,7 @@ pub async fn serve(
+         port: local.port(),
+         token: token.clone(),
+         mode,
++        account_only,
+     };
+     let app = Router::new().fallback(handler).with_state(state);
+     let task = tokio::spawn(async move {
+@@ -261,12 +274,18 @@ async fn handle_request(state: AppState, req: axum::extract::Request) -> Respons
+     let request_path = scoped.unwrap_or(path).to_string();
+     // Reads answer any local client: external readers (Legado book sources,
+     // local tooling) cannot know the per-launch capability. Device-bound
+-    // writes still need it.
++    // writes still need it. 账号专用实例没有外部阅读器用途，所有路由都要令牌。
+     let capability_ok =
+         scoped.is_some() || bearer == Some(format!("Bearer {}", state.token).as_str()) || cookie_ok;
++    if state.account_only && !capability_ok {
++        return refuse(StatusCode::UNAUTHORIZED, "session required");
++    }
+     if !capability_ok && crate::dispatch::requires_capability(&request_path) {
+         return refuse(StatusCode::UNAUTHORIZED, "session required");
+     }
++    if state.account_only && !crate::dispatch::is_account_route(&request_path) {
++        return refuse(StatusCode::NOT_FOUND, "not found");
++    }
+     let declared = req
+         .headers()
+         .get(header::CONTENT_LENGTH)
+diff --git a/rust/tests/account_only_http.rs b/rust/tests/account_only_http.rs
+new file mode 100644
+index 0000000..d2295e9
+--- /dev/null
++++ b/rust/tests/account_only_http.rs
+@@ -0,0 +1,45 @@
++//! 账号专用实例的真实 loopback 契约：所有请求需要令牌，且只暴露账号路由。
++
++mod common;
++
++use common::{build_server, pool_json, TempDir};
++use fqapi_core::server::{serve_with_options, ListenMode};
++
++#[tokio::test]
++async fn account_listener_requires_token_and_hides_other_routes() {
++    let dir = TempDir::new("account-only-http");
++    let server = build_server(&dir, None, &[], &[], &pool_json(1)).await;
++    let handle = serve_with_options(server, 0, ListenMode::Loopback, true)
++        .await
++        .expect("account listener");
++    let origin = format!("http://127.0.0.1:{}", handle.port);
++    let client = reqwest::Client::new();
++    let capabilities = format!("{origin}/api/v1/account/fanqie/capabilities");
++
++    let anonymous = client
++        .get(&capabilities)
++        .send()
++        .await
++        .expect("anonymous response");
++    assert_eq!(anonymous.status().as_u16(), 401);
++
++    let ordinary = client
++        .get(format!("{origin}/health"))
++        .bearer_auth(&handle.token)
++        .send()
++        .await
++        .expect("ordinary route response");
++    assert_eq!(ordinary.status().as_u16(), 404);
++
++    let allowed = client
++        .get(capabilities)
++        .bearer_auth(&handle.token)
++        .send()
++        .await
++        .expect("capabilities response");
++    assert_eq!(allowed.status().as_u16(), 200);
++    let body: serde_json::Value = allowed.json().await.expect("capabilities json");
++    assert_eq!(body["data"]["cloud_progress_write"], true);
++
++    handle.task.abort();
++}
 diff --git a/rust/tests/fanqie_account_sync_contract.rs b/rust/tests/fanqie_account_sync_contract.rs
 new file mode 100644
 index 0000000..4c26452
@@ -1040,7 +1442,7 @@ index 0000000..4c26452
 +}
 diff --git a/rust/tests/hongguo_account_contract.rs b/rust/tests/hongguo_account_contract.rs
 new file mode 100644
-index 0000000..390fe23
+index 0000000..e7360c1
 --- /dev/null
 +++ b/rust/tests/hongguo_account_contract.rs
 @@ -0,0 +1,190 @@

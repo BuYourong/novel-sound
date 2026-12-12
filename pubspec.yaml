@@ -18,6 +18,9 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # of the product and file versions while build-number is used as the build suffix.
 version: 1.0.207+213
 
+# 独立 account-core crate 的二进制版本，不随主核心 +2xx 升级。
+account_core_version: 0.1.0
+
 environment:
   sdk: ^3.12.2
 

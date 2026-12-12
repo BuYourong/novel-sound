@@ -31,15 +31,24 @@ void main() {
     expect(await loadApplicationLabel(), defaultApplicationLabel);
   });
 
-  test('non-Android platforms do not query the Android bridge', () async {
-    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
-    var calls = 0;
-    messenger.setMockMethodCallHandler(channel, (call) async {
-      calls++;
-      return '不应使用';
-    });
+  test(
+    'Windows uses the coexist label without querying the Android bridge',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      var calls = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        calls++;
+        return '不应使用';
+      });
+
+      expect(await loadApplicationLabel(), '什锦铺·改');
+      expect(calls, 0);
+    },
+  );
+
+  test('other desktop platforms keep the default label', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
 
     expect(await loadApplicationLabel(), defaultApplicationLabel);
-    expect(calls, 0);
   });
 }

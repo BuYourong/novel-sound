@@ -4,6 +4,9 @@
 
 #include <format>
 #include <iostream>
+#include <memory>
+#include <utility>
+#include <vector>
 
 #include "util/composition.desktop.interop.h"
 #include "util/string_converter.h"
@@ -409,15 +412,104 @@ bool Webview::OpenDevTools() {
   return true;
 }
 
-void Webview::GetFanqieCookies(ScriptExecutedCallback callback) {
-  if (IsValid() && SUCCEEDED(webview_->CallDevToolsProtocolMethod(
-      L"Network.getCookies", L"{\"urls\":[\"https://fanqienovel.com/\"]}",
+namespace {
+
+// 登录 URL、Cookie 域和退出时清理的会话名全部固定在原生侧。
+// Dart 只能选择产品，不能传入任意 URL 或域名。
+bool AccountCookieConfig(const std::string& provider,
+                         std::string* get_json,
+                         std::vector<std::string>* delete_json) {
+  struct CookieTarget {
+    const char* get_url;
+    const char* domain;
+  };
+  std::vector<CookieTarget> targets;
+  if (provider == "fanqie") {
+    targets.push_back({"https://fanqienovel.com/", "fanqienovel.com"});
+  } else if (provider == "hongguo") {
+    targets.push_back({"https://hongguoduanju.com/", "hongguoduanju.com"});
+    targets.push_back({"https://www.hongguoduanju.com/", "hongguoduanju.com"});
+  } else {
+    return false;
+  }
+
+  std::string urls;
+  for (const auto& target : targets) {
+    if (!urls.empty()) urls += ",";
+    urls += std::format("\"{}\"", target.get_url);
+  }
+  *get_json = std::format("{{\"urls\":[{}]}}", urls);
+  for (const auto& target : targets) {
+    for (const char* name : {"sessionid", "sessionid_ss", "sid_tt"}) {
+      delete_json->push_back(std::format(
+          "{{\"name\":\"{}\",\"domain\":\"{}\"}}", name, target.domain));
+    }
+  }
+  return true;
+}
+
+void CallDevToolsJson(
+    wil::com_ptr<ICoreWebView2> webview,
+    const std::string& method,
+    const std::string& json,
+    Webview::ScriptExecutedCallback callback) {
+  const auto wide_method = util::Utf16FromUtf8(method);
+  const auto wide_json = util::Utf16FromUtf8(json);
+  const HRESULT hr = webview->CallDevToolsProtocolMethod(
+      wide_method.c_str(), wide_json.c_str(),
       Callback<ICoreWebView2CallDevToolsProtocolMethodCompletedHandler>(
-          [callback](HRESULT result, LPCWSTR json) {
-            callback(SUCCEEDED(result), json ? util::Utf8FromUtf16(json) : "{}");
+          [callback](HRESULT result, LPCWSTR response) {
+            callback(SUCCEEDED(result),
+                     response ? util::Utf8FromUtf16(response) : "{}");
             return S_OK;
-          }).Get()))) return;
-  callback(false, std::string());
+          })
+          .Get());
+  if (FAILED(hr)) callback(false, "{}");
+}
+
+}  // namespace
+
+void Webview::GetAccountCookies(const std::string& provider,
+                                ScriptExecutedCallback callback) {
+  std::string request;
+  std::vector<std::string> unused;
+  if (!IsValid() || !AccountCookieConfig(provider, &request, &unused)) {
+    callback(false, std::string());
+    return;
+  }
+  CallDevToolsJson(webview_, "Network.getCookies", request,
+                   std::move(callback));
+}
+
+void Webview::ClearAccountCookies(const std::string& provider,
+                                  ScriptExecutedCallback callback) {
+  std::string unused;
+  std::vector<std::string> requests;
+  if (!IsValid() || !AccountCookieConfig(provider, &unused, &requests)) {
+    callback(false, std::string());
+    return;
+  }
+
+  // DevTools 协议一次只能删一条；全部完成后再通知 Dart。每条删除互相独立，
+  // 即使某个名称本来不存在，也不应阻止其余会话 Cookie 被清理。
+  struct DeleteState {
+    size_t remaining;
+    bool all_succeeded = true;
+    ScriptExecutedCallback callback;
+  };
+  auto state = std::make_shared<DeleteState>();
+  state->remaining = requests.size();
+  state->callback = std::move(callback);
+  for (const auto& request : requests) {
+    CallDevToolsJson(
+        webview_, "Network.deleteCookies", request,
+        [state](bool success, const std::string&) {
+          state->all_succeeded = state->all_succeeded && success;
+          if (--state->remaining == 0) {
+            state->callback(state->all_succeeded, "{}");
+          }
+        });
+  }
 }
 
 bool Webview::ClearCookies() {

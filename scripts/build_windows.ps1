@@ -7,7 +7,9 @@ if (-not $FlutterRoot) {
     else { $FlutterRoot = Split-Path (Split-Path (Get-Command flutter -ErrorAction Stop).Source) }
 }
 $flutter = Join-Path $FlutterRoot 'bin\flutter.bat'
-$env:PATH = (Join-Path $repoRoot '.tools\bin') + ';' + $env:PATH
+# Cargokit 的 Windows 脚本通过该变量定位 Dart，直接/子进程 CMake 也依赖它。
+$env:FLUTTER_ROOT = $FlutterRoot
+$env:PATH = (Join-Path $repoRoot '.tools\bin') + ';' + (Join-Path $FlutterRoot 'bin\cache\dart-sdk\bin') + ';' + $env:PATH
 function Invoke-Checked([string]$program, [string[]]$arguments) {
     & $program @arguments
     if ($LASTEXITCODE -ne 0) { throw "$program failed: $LASTEXITCODE" }
@@ -60,7 +62,7 @@ try {
     }
     Invoke-Checked 'python' @('scripts/collect_windows_licenses.py')
     $bundle = Join-Path $buildRoot 'build\windows\x64\runner\Release'
-    foreach ($required in @('fqapp.exe', 'flutter_windows.dll', 'fqapi_core.dll', 'data\app.so')) {
+    foreach ($required in @('fqapp.exe', 'flutter_windows.dll', 'fqapi_core.dll', 'fq_account_core.dll', 'smtc_windows.dll', 'data\app.so')) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) { throw "Missing bundle file: $required" }
     }
     Copy-Item -LiteralPath (Join-Path $repoRoot 'LICENSE') -Destination (Join-Path $bundle 'LICENSE.txt')

@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:fqapp/services/network_proxy_preferences.dart';
+import 'package:fqapp/services/account_core_service.dart';
 import 'package:fqapp/services/backend_service.dart';
 import 'package:fqapp/services/backend_transport.dart';
 import 'package:fqapp/services/core_library_manager.dart';
@@ -36,12 +37,14 @@ void main() {
     Duration timeout = const Duration(seconds: 10),
     Duration shutdownTimeout = const Duration(seconds: 10),
     BackendTransport? transport,
+    AccountCoreService? accountCore,
     Stopwatch Function()? createStopwatch,
   }) {
     final backend = BackendService(
       assets: assets ?? _BackendAssets(),
       supportDirectory: () async => directory,
       transport: transport ?? _FakeRustTransport(),
+      accountCore: accountCore,
       createStopwatch: createStopwatch,
       startupTimeout: timeout,
       shutdownTimeout: shutdownTimeout,
@@ -211,6 +214,59 @@ void main() {
     },
   );
 
+  test(
+    'stop waits for account startup that outlived the start deadline',
+    () async {
+      await _withControlledTimers((clock) async {
+        final accounts = _BlockingAccountCore();
+        final transport = _FakeRustTransport();
+        final backend = createBackend(
+          transport: transport,
+          accountCore: accounts,
+          timeout: const Duration(seconds: 30),
+        );
+        final starting = backend.start();
+        await accounts.startEntered.future;
+        clock.elapse(const Duration(seconds: 30));
+        await expectLater(starting, throwsA(isA<StateError>()));
+
+        var stopped = false;
+        final stopping = backend.stop().then((_) => stopped = true);
+        await Future<void>.microtask(() {});
+        await Future<void>.microtask(() {});
+        expect(stopped, isFalse);
+        expect(accounts.stopCalls, 0);
+
+        accounts.allowStart.complete();
+        await stopping;
+        expect(accounts.startCalls, 1);
+        expect(accounts.stopCalls, 1);
+      });
+    },
+  );
+
+  test('stop has a bounded wait for a wedged startup operation', () async {
+    await _withControlledTimers((clock) async {
+      final transport = _FakeRustTransport(blockInit: true);
+      final backend = createBackend(
+        transport: transport,
+        timeout: const Duration(seconds: 30),
+        shutdownTimeout: const Duration(seconds: 5),
+      );
+      final starting = backend.start();
+      await transport.initEntered.future;
+      clock.elapse(const Duration(seconds: 30));
+      await expectLater(starting, throwsA(isA<StateError>()));
+
+      var stopped = false;
+      final stopping = backend.stop().then((_) => stopped = true);
+      clock.elapse(const Duration(seconds: 5));
+      await stopping;
+      expect(stopped, isTrue);
+      transport.allowInit.complete();
+    });
+  });
+
   test('stop during deployment waits and shuts the core down', () async {
     final assets = _BackendAssets(blockFirstLoad: true);
     final transport = _FakeRustTransport();
@@ -227,6 +283,52 @@ void main() {
     expect(transport.stopCalls, 1);
     expect(backend.isRunning, isFalse);
   });
+
+  test(
+    'main core failure does not stop the independent account service',
+    () async {
+      final transport = _FakeRustTransport(initResult: 'failed: core missing');
+      final accounts = _RecordingAccountCore();
+      final backend = createBackend(
+        transport: transport,
+        accountCore: accounts,
+      );
+
+      await expectLater(backend.start(), throwsStateError);
+
+      expect(accounts.startCalls, 1);
+      expect(accounts.stopCalls, 0);
+
+      await backend.stop();
+      expect(accounts.stopCalls, 1);
+    },
+  );
+
+  test(
+    'deployment failure still starts the independent account service',
+    () async {
+      final assets = _BackendAssets(failConfig: true);
+      final transport = _FakeRustTransport();
+      final accounts = _RecordingAccountCore();
+      final backend = createBackend(
+        assets: assets,
+        transport: transport,
+        accountCore: accounts,
+      );
+
+      await expectLater(backend.start(), throwsStateError);
+
+      expect(accounts.startCalls, 1);
+      expect(accounts.configs.single.configPath, isEmpty);
+      expect(accounts.configs.single.filterPath, isEmpty);
+      expect(accounts.stopCalls, 0);
+      expect(transport.initCalls, 0);
+      expect(transport.fallbackCalls, 0);
+
+      await backend.stop();
+      expect(accounts.stopCalls, 1);
+    },
+  );
 
   test('a start during shutdown waits and initializes a new core', () async {
     final transport = _FakeRustTransport(blockStop: true);
@@ -473,10 +575,44 @@ class _FakeRustTransport extends RustBackendTransport {
   }
 }
 
+class _RecordingAccountCore extends AccountCoreService {
+  int startCalls = 0;
+  int stopCalls = 0;
+  final configs = <AccountCoreConfig>[];
+
+  @override
+  Future<void> start(AccountCoreConfig config) async {
+    startCalls += 1;
+    configs.add(config);
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls += 1;
+  }
+}
+
+class _BlockingAccountCore extends _RecordingAccountCore {
+  final startEntered = Completer<void>();
+  final allowStart = Completer<void>();
+
+  @override
+  Future<void> start(AccountCoreConfig config) async {
+    super.start(config);
+    startEntered.complete();
+    await allowStart.future;
+  }
+}
+
 class _BackendAssets extends CachingAssetBundle {
-  _BackendAssets({this.blockFirstLoad = false, this.configPort = 18921});
+  _BackendAssets({
+    this.blockFirstLoad = false,
+    this.configPort = 18921,
+    this.failConfig = false,
+  });
 
   final bool blockFirstLoad;
+  final bool failConfig;
 
   /// Port written into the deployed `config.json`; null omits the key.
   final int? configPort;
@@ -502,6 +638,9 @@ class _BackendAssets extends CachingAssetBundle {
       })!;
     }
     if (key == 'assets/config/config.json') {
+      if (failConfig) {
+        throw StateError('config asset unavailable');
+      }
       final port = configPort;
       final body = port == null ? '{}' : '{"port":$port}';
       return ByteData.sublistView(Uint8List.fromList(utf8.encode(body)));

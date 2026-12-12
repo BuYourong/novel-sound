@@ -144,7 +144,10 @@ class Webview {
   void ExecuteScript(const std::string& script,
                      ScriptExecutedCallback callback);
   bool PostWebMessage(const std::string& json);
-  void GetFanqieCookies(ScriptExecutedCallback callback);
+  void GetAccountCookies(const std::string& provider,
+                         ScriptExecutedCallback callback);
+  void ClearAccountCookies(const std::string& provider,
+                           ScriptExecutedCallback callback);
   bool ClearCookies();
   bool ClearCache();
   bool SetCacheDisabled(bool disabled);

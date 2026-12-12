@@ -149,6 +149,9 @@ class HongguoFavoriteSyncService {
     final local = await readLocal();
     final shelfTypes = await readShelfTypes();
     final enriched = <HongguoCloudFavorite>[];
+    // 元数据是展示增强，不是收藏同步的前置条件。首个详情请求失败后
+    // 熔断本轮剩余请求，避免主核心故障把每次同步放大成 N 次超时。
+    var metadataUnavailable = false;
     for (final favorite in favorites) {
       if (!_allowsMerge(favorite.seriesId)) {
         continue;
@@ -168,7 +171,7 @@ class HongguoFavoriteSyncService {
       }
 
       // 标题补全和类型补全共用一次详情请求；失败时保留本机分类，下次重试。
-      if (title.isEmpty || !typeResolved) {
+      if ((title.isEmpty || !typeResolved) && !metadataUnavailable) {
         try {
           final detail = await this.detail(favorite.seriesId);
           if (title.isEmpty) title = detail.title;
@@ -178,9 +181,11 @@ class HongguoFavoriteSyncService {
             typeResolved = true;
           }
         } catch (_) {
+          metadataUnavailable = true;
           // 合并阶段还会尝试本机书架；仍无标题时跳过，不创建空卡片。
         }
-      } else if (cover.isEmpty) {
+      }
+      if (cover.isEmpty) {
         final localCover = current?['cover']?.toString() ?? '';
         if (localCover.isNotEmpty) cover = localCover;
       }

@@ -5,9 +5,10 @@
 const fs = require('node:fs');
 const path = require('node:path');
 
-// 本地账号同步补丁尚未移植到上游 +213 私仓核心。Android 暂时固定使用
-// 已验证的 +212 补丁成品；升级前必须完成补丁移植、契约测试和真机冒烟。
-const androidCoreVersion = '1.0.207+212';
+const androidAccountTargets = [
+  { platform: 'android-arm64', abi: 'arm64-v8a' },
+  { platform: 'android-armv7', abi: 'armeabi-v7a' },
+];
 
 const targets = {
   'android-arm64': 'so',
@@ -38,18 +39,19 @@ function resolveCore(root) {
   const pubspec = fs.readFileSync(path.join(root, 'pubspec.yaml'), 'utf8');
   const appVersion = /^version:\s*(\S+)\s*$/m.exec(pubspec)?.[1];
   if (!appVersion) throw new Error('missing App version in pubspec.yaml');
+  const accountCoreVersion =
+    /^account_core_version:\s*(\S+)\s*$/m.exec(pubspec)?.[1];
+  if (!accountCoreVersion) {
+    throw new Error('missing account_core_version in pubspec.yaml');
+  }
   return {
     directory: path.join(root, 'prebuilt', 'core'),
     appVersion,
-    artifacts: Object.entries(targets).map(([platform, extension]) => {
-      const version = platform.startsWith('android-')
-        ? androidCoreVersion
-        : appVersion;
-      return {
-        platform,
-        file: `fqapi_core-${version}-${platform}.${extension}`,
-      };
-    }),
+    accountCoreVersion,
+    artifacts: Object.entries(targets).map(([platform, extension]) => ({
+      platform,
+      file: `fqapi_core-${appVersion}-${platform}.${extension}`,
+    })),
   };
 }
 
@@ -64,6 +66,19 @@ function stageAndroid(root, core) {
     fs.copyFileSync(
       path.join(core.directory, artifact.file),
       path.join(directory, 'libfqapi_core.so'),
+    );
+  }
+  for (const target of androidAccountTargets) {
+    const directory = path.join(
+      root,
+      'android/app/src/main/jniLibs',
+      target.abi,
+    );
+    const file = `fq_account_core-${core.accountCoreVersion}-${target.platform}.so`;
+    fs.mkdirSync(directory, { recursive: true });
+    fs.copyFileSync(
+      path.join(core.directory, file),
+      path.join(directory, 'libfq_account_core.so'),
     );
   }
 }
@@ -105,4 +120,10 @@ if (require.main === module) {
     process.exitCode = 1;
   }
 }
-module.exports = { parseArgs, resolveCore, stageAndroid, hostLibrary };
+module.exports = {
+  parseArgs,
+  resolveCore,
+  stageAndroid,
+  hostLibrary,
+  androidAccountTargets,
+};

@@ -31,6 +31,10 @@ import 'linux_platform.dart';
 
 export 'desktop_window_geometry.dart' show DesktopMiniWindowMode;
 
+/// 桌面窗口与自绘标题栏共用的产品名称。
+String get desktopApplicationLabel =>
+    defaultTargetPlatform == TargetPlatform.windows ? '什锦铺·改' : '什锦铺';
+
 bool get isMediaDesktop =>
     !kIsWeb &&
     (defaultTargetPlatform == TargetPlatform.windows ||
@@ -238,7 +242,7 @@ class DesktopPlatform with WindowListener {
           size: resolved.size,
           minimumSize: minSize,
           center: resolved.position == null,
-          title: '什锦铺',
+          title: desktopApplicationLabel,
           titleBarStyle: isMacOSDesktop
               ? TitleBarStyle.normal
               : TitleBarStyle.hidden,
@@ -989,12 +993,7 @@ class DesktopPlatform with WindowListener {
       case 'fqapp/system_tts':
         return _speech(method, args);
       case 'fqapp/fanqie_account':
-        if (args['provider'] == 'hongguo') {
-          throw PlatformException(
-            code: 'UNSUPPORTED_PROVIDER',
-            message: '红果账号目前仅支持 Android',
-          );
-        }
+        final provider = args['provider'] == 'hongguo' ? 'hongguo' : 'fanqie';
         if (isMacOSDesktop &&
             const {'login', 'cancelLogin', 'clearSession'}.contains(method)) {
           return const MethodChannel('fqapp/macos').invokeMethod(method);
@@ -1004,14 +1003,14 @@ class DesktopPlatform with WindowListener {
           if (context == null) {
             throw PlatformException(code: 'not_ready', message: '窗口尚未就绪');
           }
-          return DesktopLogin.open(context);
+          return DesktopLogin.open(context, provider: provider);
         }
         if (method == 'cancelLogin') {
           DesktopLogin.cancel();
           return null;
         }
         if (method == 'clearSession') {
-          await DesktopLogin.clearSession();
+          await DesktopLogin.clearSession(provider: provider);
           return null;
         }
       case 'fqapp/eink-refresh':

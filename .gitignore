@@ -15,8 +15,10 @@ migrate_working_dir/
 # Local Node tooling dependencies
 /node_modules/
 
-# Open-source Rust plugin host build outputs; Cargo.lock is tracked.
+# Open-source Rust crates build outputs; Cargo.lock is tracked.
 /native/plugin_host/target/
+/account-core/target/
+/account-core/dist/
 
 # IntelliJ related
 *.iml

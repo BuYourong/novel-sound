@@ -88,6 +88,47 @@ void main() {
     expect(merged.single.typeResolved, isTrue);
   });
 
+  test(
+    'metadata outage skips further details and still merges cloud IDs',
+    () async {
+      final response = <String, dynamic>{
+        'code': 0,
+        'payload': <String, dynamic>{
+          'code': 0,
+          'data': <String, dynamic>{
+            'video_shelf_info': <dynamic>[
+              <String, dynamic>{'series_id': '1001', 'series_title': '云端剧名'},
+              <String, dynamic>{'series_id': '1002'},
+            ],
+          },
+        },
+      };
+      final merged = <HongguoCloudFavorite>[];
+      var detailCalls = 0;
+      final service = HongguoFavoriteSyncService(
+        api: _FakeApi(response),
+        readLocal: () async => const {},
+        merge: (favorites) async {
+          merged.addAll(favorites);
+          return const HongguoFavoriteMergeResult(
+            addedOrUpdated: 2,
+            skipped: 0,
+          );
+        },
+        detail: (_) async {
+          detailCalls++;
+          throw Exception('main core unavailable');
+        },
+      );
+
+      final result = await service.pullFavorites(cookie: 'sessionid=secret');
+
+      expect(result.cloudSeriesIds, {'1001', '1002'});
+      expect(merged.map((favorite) => favorite.seriesId), ['1001', '1002']);
+      expect(detailCalls, 1);
+    },
+  );
+
   test('business error is not treated as an empty favorite list', () async {
     final service = HongguoFavoriteSyncService(
       api: _FakeApi({

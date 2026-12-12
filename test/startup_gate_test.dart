@@ -115,6 +115,7 @@ void main() {
     expect(find.text('启动失败'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('服务面板'), findsOneWidget);
+    expect(find.text('账号管理'), findsOneWidget);
     expect(find.text('离线阅读'), findsOneWidget);
     // 失败页整屏接管，首页不再挂在下面。
     expect(find.byType(HomePage), findsNothing);

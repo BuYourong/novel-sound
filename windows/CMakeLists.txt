@@ -84,6 +84,18 @@ set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${FQAPP_PLUGIN_PREPARER}" "${FQAPP_PACKAGE_CONFIG}" "${FQAPP_GENERATED_PLUGINS}")
 include("${CMAKE_BINARY_DIR}/fqapp_plugins/generated_plugins.cmake")
 
+# Cargokit 直接调用 FLUTTER_ROOT 下的 dart；直接运行 CMake 时不会自动继承它。
+# generated_config.cmake 已由 Flutter 写入可靠的 SDK 路径，这里统一注入，
+# 避免 smtc_windows 等 Rust 插件因系统未安装 dart 而构建失败。
+if(FLUTTER_ROOT)
+  set(ENV{FLUTTER_ROOT} "${FLUTTER_ROOT}")
+  set(_fqapp_dart_sdk "${FLUTTER_ROOT}/bin/cache/dart-sdk/bin")
+  if(EXISTS "${_fqapp_dart_sdk}")
+    set(ENV{PATH} "${_fqapp_dart_sdk};$ENV{PATH}")
+  endif()
+  unset(_fqapp_dart_sdk)
+endif()
+
 # The pinned core and its streaming decoder are part of every desktop bundle.
 set(FQAPP_CORE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../prebuilt/core")
 file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml" FQAPP_VERSION_LINE REGEX "^version:")
@@ -95,6 +107,19 @@ if(NOT EXISTS "${FQAPP_CORE_DLL}")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
   "${FQAPP_CORE_DLL}" "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml")
+# 账号组件来自独立 account-core crate，版本与主核心/App 版本解耦。
+file(STRINGS "${CMAKE_CURRENT_SOURCE_DIR}/../pubspec.yaml"
+  FQAPP_ACCOUNT_VERSION_LINE REGEX "^account_core_version:[ \t]*[^ #]+")
+if(NOT FQAPP_ACCOUNT_VERSION_LINE)
+  message(FATAL_ERROR "Missing account_core_version in pubspec.yaml")
+endif()
+string(REGEX REPLACE "^account_core_version:[ \t]*([^ #]+).*$" "\\1"
+  FQAPP_ACCOUNT_CORE_VERSION "${FQAPP_ACCOUNT_VERSION_LINE}")
+set(FQAPP_ACCOUNT_CORE_NAME "fq_account_core-${FQAPP_ACCOUNT_CORE_VERSION}-windows-x64.dll")
+set(FQAPP_ACCOUNT_CORE_DLL "${FQAPP_CORE_DIR}/${FQAPP_ACCOUNT_CORE_NAME}")
+if(NOT EXISTS "${FQAPP_ACCOUNT_CORE_DLL}")
+  message(FATAL_ERROR "Missing prebuilt Windows account core: ${FQAPP_ACCOUNT_CORE_NAME}")
+endif()
 
 
 # === Installation ===
@@ -116,6 +141,8 @@ include(InstallRequiredSystemLibraries)
 
 install(FILES "${FQAPP_CORE_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
   RENAME "fqapi_core.dll" COMPONENT Runtime)
+install(FILES "${FQAPP_ACCOUNT_CORE_DLL}" DESTINATION "${INSTALL_BUNDLE_LIB_DIR}"
+  RENAME "fq_account_core.dll" COMPONENT Runtime)
 
 install(TARGETS ${BINARY_NAME} RUNTIME DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

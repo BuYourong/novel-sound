@@ -234,6 +234,7 @@ extension _ReaderPageIdeas on _ReaderPageState {
           groupId: chapter.itemId,
           itemVersion: version,
           paraIndex: paragraph.paraIndex,
+          count: _preferences.paragraphCommentCount,
           cursor: cursor,
         );
     if (accountPayload != null) {

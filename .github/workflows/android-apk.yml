@@ -281,6 +281,16 @@ jobs:
             readelf_bin="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
             "$readelf_bin" -l "$so" > "build/ci-artifacts/rust-core-program-headers-$abi.txt"
             node scripts/check_native_alignment.cjs "$so"
+            account_so=android/app/src/main/jniLibs/$abi/libfq_account_core.so
+            test -s "$account_so"
+            "$nm_bin" --dynamic --defined-only "$account_so" > "build/ci-artifacts/account-core-symbols-$abi.txt"
+            for symbol in fq_account_start fq_account_stop fq_account_free_string; do
+              if ! grep -Eq "[[:space:]]${symbol}$" "build/ci-artifacts/account-core-symbols-$abi.txt"; then
+                echo "Missing account C ABI symbol in $abi: $symbol" >&2
+                exit 1
+              fi
+            done
+            node scripts/check_native_alignment.cjs "$account_so"
           done
 
       # 只缓存两个最终产物 libbvc2transcode.so（约 13.9 MiB），不再缓存百兆级

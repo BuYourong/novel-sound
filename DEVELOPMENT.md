@@ -208,7 +208,7 @@ Android 使用 AGP 9 的公共 DSL 和内置 Kotlin，不再应用独立的 Kotl
 node scripts/prepare_core.cjs
 ```
 
-该入口通常按 App 版本列出九库路径；本 fork 的 Android 两个 ABI 例外，暂时固定为带账号同步补丁的 `1.0.207+212`，其余七库使用 `1.0.207+213`。公开构建不会下载私仓内容；fork 同样直接使用仓内文件。Android Gradle 和桌面打包步骤会直接把对应成品放到平台运行位置。上游七库来自私仓 run `48646171343`（核心提交 `8a8449e`，版本 `1.0.207+213`）；整批由原有发布脚本在本地完成组装校验，远端组装 job 受计费限制未启动。iOS 由 `prepare_ios_core.sh` 按该 run 组装记录校验后分发，见 [IOS.md](IOS.md)。Android 补丁核心升级前必须完成新版补丁移植、契约测试和真机冒烟。
+该入口按 App 版本列出九库路径，当前均为 `1.0.207+213`。账号番茄/红果接口由独立 `account-core/` crate 构建的 `fq_account_core` 提供：版本由 `pubspec.yaml` 的 `account_core_version` 单独管理，当前为 `0.1.0`；Android 两个 ABI 和 Windows x64 不再从 `fqapi_core` 源码树或账号补丁构建。Dart 仅将 `/api/v1/account/` 分流到该 loopback 实例。公开构建不会下载私仓内容；fork 同样直接使用仓内文件。Android Gradle、Windows CMake 和 `--stage-android` 会同时打包主核心与账号库。上游七库来自私仓 run `48646171343`（核心提交 `8a8449e`，版本 `1.0.207+213`）；整批由原有发布脚本在本地完成组装校验，远端组装 job 受计费限制未启动。iOS 由 `prepare_ios_core.sh` 按该 run 组装记录校验后分发，见 [IOS.md](IOS.md)。Android 两个 ABI 的官方 `+213` 主核心从公开提交 `6e5abc84` 恢复，与其余七库版本一致；账号库保持独立版本，升级主核心时不要求重新构建账号路由。
 
 `lib/src/rust/` 的生成绑定由核心维护者随接口契约更新，壳贡献者不手改、不重新生成。核心源码、Rust 测试与核心编译留在私仓。
 

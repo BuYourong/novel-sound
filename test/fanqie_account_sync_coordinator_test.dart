@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/services/api_client.dart';
 import 'package:fqapp/services/fanqie_account_session.dart';
@@ -5,6 +6,36 @@ import 'package:fqapp/services/fanqie_account_sync_coordinator.dart';
 import 'package:fqapp/services/secure_key_storage.dart';
 
 void main() {
+  test('Android and Windows expose account sync, other desktops do not', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final session = FanqieAccountSession(storage: InMemorySecureKeyStorage());
+    final coordinator = FanqieAccountSyncCoordinator(
+      session: session,
+      api: _CapabilityApi(),
+    );
+    addTearDown(coordinator.dispose);
+    expect(coordinator.supported, isTrue);
+
+    debugDefaultTargetPlatformOverride = TargetPlatform.linux;
+    expect(coordinator.supported, isFalse);
+  });
+
+  test('repeated initialization does not query capabilities twice', () async {
+    final api = _SuccessCapabilityApi();
+    final coordinator = FanqieAccountSyncCoordinator(
+      session: FanqieAccountSession(storage: InMemorySecureKeyStorage()),
+      api: api,
+      androidOnly: false,
+    );
+    addTearDown(coordinator.dispose);
+
+    await Future.wait([coordinator.initialize(), coordinator.initialize()]);
+    await coordinator.initialize();
+
+    expect(api.capabilityCalls, 1);
+  });
+
   test(
     'temporary capability failure is retried by the next progress pull',
     () async {
@@ -28,6 +59,18 @@ void main() {
       expect(result, isNotNull);
     },
   );
+}
+
+class _SuccessCapabilityApi extends ApiClient {
+  int capabilityCalls = 0;
+
+  @override
+  Future<Map<String, dynamic>> fanqieAccountCapabilities() async {
+    capabilityCalls++;
+    return {
+      'data': {'cloud_progress_write': true},
+    };
+  }
 }
 
 class _CapabilityApi extends ApiClient {
