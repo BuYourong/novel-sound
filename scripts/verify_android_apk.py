@@ -31,6 +31,7 @@ import zlib
 REQUIRED_LIBRARIES_BY_ABI = {
     "arm64-v8a": {
         "lib/arm64-v8a/libfqapi_core.so",
+        "lib/arm64-v8a/libfq_account_core.so",
         "lib/arm64-v8a/libshortplay_crypto.so",
         "lib/arm64-v8a/libbvc2transcode.so",
         "lib/arm64-v8a/libflutter.so",
@@ -38,6 +39,7 @@ REQUIRED_LIBRARIES_BY_ABI = {
     },
     "armeabi-v7a": {
         "lib/armeabi-v7a/libfqapi_core.so",
+        "lib/armeabi-v7a/libfq_account_core.so",
         "lib/armeabi-v7a/libshortplay_crypto.so",
         "lib/armeabi-v7a/libbvc2transcode.so",
         "lib/armeabi-v7a/libflutter.so",
@@ -115,7 +117,11 @@ def write_text(directory: Path, relative: str, content: str) -> None:
 
 
 def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]:
-    required_libraries = REQUIRED_LIBRARIES_BY_ABI[abi]
+    abis = tuple(REQUIRED_LIBRARIES_BY_ABI) if abi == "all" else (abi,)
+    allowed_abis = None if abi == "all" else abis
+    required_libraries = set().union(
+        *(REQUIRED_LIBRARIES_BY_ABI[item] for item in abis)
+    )
     entries = archive.infolist()
     if len(entries) > MAX_ZIP_ENTRIES:
         raise VerificationError("APK has too many ZIP entries")
@@ -139,11 +145,11 @@ def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]
             raise VerificationError(f"ZIP symlinks are not allowed: {name!r}")
         if entry.flag_bits & 1:
             raise VerificationError(f"Encrypted ZIP entries are not allowed: {name!r}")
-        if parts[0] == "lib" and len(parts) >= 2 and parts[1] != abi:
-            raise VerificationError(f"Unexpected APK ABI: {parts[1]!r} (expected {abi})")
+        if allowed_abis is not None and parts[0] == "lib" and len(parts) >= 2 and parts[1] not in allowed_abis:
+            raise VerificationError(f"Unexpected APK ABI: {parts[1]!r} (expected {', '.join(abis)})")
         if not name.lower().endswith(".so"):
             continue
-        if (entry.is_dir() or len(parts) != 3 or parts[:2] != ["lib", abi]
+        if (entry.is_dir() or len(parts) != 3 or (allowed_abis is not None and parts[1] not in allowed_abis)
                 or re.fullmatch(r"lib[A-Za-z0-9_.+\-]+\.so", parts[2]) is None):
             raise VerificationError(f"Native library has an unsupported APK location: {name!r}")
         # The same report remains safe to generate on a case-insensitive host.
@@ -163,6 +169,15 @@ def inspect_archive(archive: zipfile.ZipFile, abi: str) -> list[zipfile.ZipInfo]
     missing = required_libraries.difference(entry.filename for entry in native_entries)
     if missing:
         raise VerificationError(f"APK is missing required {abi} libraries: " + ", ".join(sorted(missing)))
+    for current_abi in abis:
+        abi_entries = [entry for entry in native_entries if entry.filename.startswith(f"lib/{current_abi}/")]
+        if not abi_entries:
+            raise VerificationError(f"APK contains no native libraries for {current_abi}")
+    if abi == "all":
+        native_entries = [
+            entry for entry in native_entries
+            if entry.filename.split("/")[1] in REQUIRED_LIBRARIES_BY_ABI
+        ]
     return sorted(native_entries, key=lambda entry: entry.filename)
 
 
@@ -429,10 +444,11 @@ def verify(args: argparse.Namespace, report_dir: Path, report: dict) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--apk", required=True, help="Built APK to verify without modifying it")
-    parser.add_argument("--abi", choices=sorted(REQUIRED_LIBRARIES_BY_ABI),
+    parser.add_argument("--abi", choices=[*sorted(REQUIRED_LIBRARIES_BY_ABI), "all"],
                         default="arm64-v8a",
                         help="Native ABI the APK must contain (default: arm64-v8a). "
-                             "A split-per-ABI build is verified once per APK, each with its own ABI.")
+                             "Use 'all' for a universal APK containing every supported ABI; "
+                             "a split-per-ABI build is verified once per APK with its own ABI.")
     parser.add_argument("--build-tools", required=True, help="Android SDK build-tools version directory")
     parser.add_argument("--report-dir", required=True, help="Directory for verification logs, JSON, and extracted libraries")
     parser.add_argument("--expected-signer-sha256", type=sha256_argument,

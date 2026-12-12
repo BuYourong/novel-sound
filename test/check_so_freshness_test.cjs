@@ -12,6 +12,7 @@ const {
   resolveCore,
   stageAndroid,
   hostLibrary,
+  androidAccountTargets,
 } = require('../scripts/prepare_core.cjs');
 
 function fixture(run) {
@@ -19,10 +20,18 @@ function fixture(run) {
   const directory = path.join(root, 'prebuilt', 'core');
   fs.mkdirSync(directory, { recursive: true });
   const appVersion = '1.0.207+213';
-  fs.writeFileSync(path.join(root, 'pubspec.yaml'), `version: ${appVersion}\n`);
+  const accountCoreVersion = '0.1.0';
+  fs.writeFileSync(
+    path.join(root, 'pubspec.yaml'),
+    `version: ${appVersion}\naccount_core_version: ${accountCoreVersion}\n`,
+  );
   const core = resolveCore(root);
   for (const { platform, file } of core.artifacts) {
     fs.writeFileSync(path.join(directory, file), platform);
+  }
+  for (const target of androidAccountTargets) {
+    const file = `fq_account_core-${accountCoreVersion}-${target.platform}.so`;
+    fs.writeFileSync(path.join(directory, file), file);
   }
   try {
     run({ root, directory, core, appVersion });
@@ -31,10 +40,13 @@ function fixture(run) {
   }
 }
 
-test('all nine library paths are resolved without sidecar files', () =>
+test('all main and account library paths are resolved without sidecar files', () =>
   fixture(({ directory, core }) => {
     assert.equal(core.artifacts.length, 9);
-    assert.equal(fs.readdirSync(directory).length, 9);
+    assert.equal(
+      fs.readdirSync(directory).length,
+      core.artifacts.length + androidAccountTargets.length,
+    );
     assert.ok(!fs.existsSync(path.join(directory, 'manifest.json')));
     assert.ok(!fs.existsSync(path.join(directory, 'SHA256SUMS')));
   }));
@@ -55,6 +67,25 @@ test('Android staging copies current library bytes directly', () =>
     );
   }));
 
+test('Android staging copies both account-core ABIs beside the main core', () =>
+  fixture(({ root, directory, core }) => {
+    stageAndroid(root, core);
+    for (const target of androidAccountTargets) {
+      const file = `fq_account_core-${core.accountCoreVersion}-${target.platform}.so`;
+      assert.deepEqual(
+        fs.readFileSync(
+          path.join(
+            root,
+            'android/app/src/main/jniLibs',
+            target.abi,
+            'libfq_account_core.so',
+          ),
+        ),
+        fs.readFileSync(path.join(directory, file)),
+      );
+    }
+  }));
+
 test('unrelated sidecar contents do not intercept direct staging', () =>
   fixture(({ root, directory, core }) => {
     fs.writeFileSync(path.join(directory, 'manifest.json'), 'obsolete');
@@ -71,14 +102,11 @@ test('unrelated sidecar contents do not intercept direct staging', () =>
     );
   }));
 
-test('library filenames follow the App version except pinned Android cores', () =>
+test('library filenames follow the App version on every platform', () =>
   fixture(({ core, appVersion }) => {
     assert.equal(core.appVersion, appVersion);
     for (const artifact of core.artifacts) {
-      const expectedVersion = artifact.platform.startsWith('android-')
-        ? '1.0.207+212'
-        : appVersion;
-      assert.ok(artifact.file.startsWith(`fqapi_core-${expectedVersion}-`));
+      assert.ok(artifact.file.startsWith(`fqapi_core-${appVersion}-`));
     }
   }));
 
@@ -147,6 +175,34 @@ test('the App version is required to select filenames', () =>
     fs.writeFileSync(path.join(root, 'pubspec.yaml'), 'name: fqapp\n');
     assert.throws(() => resolveCore(root), /missing App version/);
   }));
+
+test('account crate and build entry do not depend on the upstream core tree', () => {
+  const root = path.resolve(__dirname, '..');
+  const manifest = fs.readFileSync(
+    path.join(root, 'account-core/Cargo.toml'),
+    'utf8',
+  );
+  const build = fs.readFileSync(
+    path.join(root, 'scripts/build_account_core.ps1'),
+    'utf8',
+  );
+  assert.doesNotMatch(manifest, /fqapi_core/);
+  assert.doesNotMatch(build, /fanqie-account-sync-v1\.patch|git archive|UpstreamCoreCommit/);
+  assert.match(manifest, /^name = "fq-account-core"/m);
+  assert.match(manifest, /^name = "fq_account_core"/m);
+});
+
+test('Gradle selects the main core from pubspec instead of a pinned old version', () => {
+  const root = path.resolve(__dirname, '..');
+  const gradle = fs.readFileSync(
+    path.join(root, 'android/app/build.gradle.kts'),
+    'utf8',
+  );
+  assert.match(gradle, /pubspec\.yaml/);
+  assert.match(gradle, /mainCoreVersion/);
+  assert.doesNotMatch(gradle, /androidCoreVersion\s*=\s*["']1\.0\.207\+212/);
+  assert.match(gradle, /fqapi_core-\$mainCoreVersion-android-arm64/);
+});
 
 test('Android staging and host selection use only their platform binaries', () =>
   fixture(({ root, directory, core }) => {

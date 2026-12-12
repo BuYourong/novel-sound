@@ -36,6 +36,7 @@ import 'pages/api_service_page.dart';
 import 'pages/audio_page.dart';
 import 'pages/cached_books_page.dart';
 import 'pages/drama_page.dart';
+import 'pages/fanqie_history_import_page.dart';
 import 'pages/library_page.dart';
 import 'pages/mine_page.dart';
 import 'pages/theme_page.dart';
@@ -1138,15 +1139,17 @@ class _RootShellState extends State<RootShell>
       }
       // 成功路径不再有整屏闸门，界面不需要为此重建；只有失败才要换屏。
       if (mounted) _scheduleLegacyUiNotice();
-      // 账号能力查询与云进度均为可选网络行为，失败不影响阅读和后端使用。
-      unawaited(FanqieAccountSyncCoordinator.instance.initialize());
-      unawaited(HongguoAccountCoordinator.instance.initialize());
     } catch (e) {
       if (mounted) {
         setState(() {
           _backendError = '$e';
         });
       }
+    } finally {
+      // 账号协调器使用独立账号传输；即使主内容核心启动失败，也要恢复
+      // 已保存的登录态和待同步队列。初始化内部自行处理可选网络错误。
+      unawaited(FanqieAccountSyncCoordinator.instance.initialize());
+      unawaited(HongguoAccountCoordinator.instance.initialize());
     }
   }
 
@@ -1429,6 +1432,17 @@ class _RootShellState extends State<RootShell>
                 OutlinedButton(
                   onPressed: _startBackend,
                   child: const Text('重试'),
+                ),
+                TextButton.icon(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) =>
+                          const FanqieHistoryImportPage(accountOnly: true),
+                    ),
+                  ),
+                  icon: const Icon(LucideIcons.user_round_cog),
+                  label: const Text('账号管理'),
                 ),
                 TextButton.icon(
                   onPressed: () => Navigator.push(

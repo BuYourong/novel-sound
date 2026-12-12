@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:fqapp/pages/fanqie_history_import_page.dart';
 import 'package:fqapp/pages/mine_page.dart';
 import 'package:fqapp/services/api_client.dart';
+import 'package:fqapp/services/fanqie_account_sync_coordinator.dart';
 import 'package:fqapp/services/hongguo_account_coordinator.dart';
 import 'package:fqapp/services/hongguo_favorite_sync_service.dart';
 import 'package:fqapp/services/hongguo_history_sync_service.dart';
@@ -15,6 +16,128 @@ import 'package:fqapp/widgets/settings/settings_adaptive.dart';
 import 'support/app_ui_host.dart';
 
 void main() {
+  testWidgets('fanqie logout requires confirmation before clearing session', (
+    tester,
+  ) async {
+    final accountSync = FanqieAccountSyncCoordinator.instance;
+    final session = accountSync.session;
+    final calls = <MethodCall>[];
+    const channel = MethodChannel('fqapp/fanqie_account');
+    const secureChannel = MethodChannel('fqapp/secure_keys');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      calls.add(call);
+      return null;
+    });
+    messenger.setMockMethodCallHandler(secureChannel, (_) async => null);
+    await session.save('sessionid=fanqie-secret');
+    final hongguo = HongguoAccountCoordinator(
+      session: HongguoAccountSession(storage: InMemorySecureKeyStorage()),
+      accountChannel: _FakeAccountChannel(),
+      api: _FakeApi(),
+      androidOnly: false,
+    );
+    addTearDown(hongguo.dispose);
+    addTearDown(() async {
+      await session.clear();
+      messenger.setMockMethodCallHandler(channel, null);
+      messenger.setMockMethodCallHandler(secureChannel, null);
+    });
+    final style = AppThemeStyleStore()..value = AppThemeStyle.archive;
+    addTearDown(style.dispose);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+
+    await tester.pumpWidget(
+      AppUiHost(
+        store: style,
+        home: FanqieHistoryImportPage(
+          accountOnly: true,
+          hongguoAccountSync: hongguo,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final logout = find.byKey(const ValueKey('fanqie-cloud-logout'));
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('account-management-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(logout, 300, scrollable: scrollable);
+    await tester.ensureVisible(logout);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+
+    expect(find.text('退出番茄小说账号？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(session.isLoggedIn, isTrue);
+    expect(calls.where((call) => call.method == 'clearSession'), isEmpty);
+
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认退出'));
+    await tester.pumpAndSettle();
+
+    expect(session.isLoggedIn, isFalse);
+    expect(calls.where((call) => call.method == 'clearSession'), hasLength(1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('hongguo logout requires confirmation before clearing session', (
+    tester,
+  ) async {
+    final session = HongguoAccountSession(storage: InMemorySecureKeyStorage());
+    await session.save('sessionid=hongguo-secret');
+    final channel = _FakeAccountChannel();
+    final coordinator = HongguoAccountCoordinator(
+      session: session,
+      accountChannel: channel,
+      api: _FakeApi(),
+      androidOnly: false,
+    );
+    addTearDown(coordinator.dispose);
+    final style = AppThemeStyleStore()..value = AppThemeStyle.archive;
+    addTearDown(style.dispose);
+    addTearDown(() => tester.pumpWidget(const SizedBox.shrink()));
+
+    await tester.pumpWidget(
+      AppUiHost(
+        store: style,
+        home: FanqieHistoryImportPage(
+          accountOnly: true,
+          hongguoAccountSync: coordinator,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final logout = find.byKey(const ValueKey('hongguo-account-logout'));
+    final scrollable = find.descendant(
+      of: find.byKey(const ValueKey('account-management-scroll')),
+      matching: find.byType(Scrollable),
+    );
+    await tester.scrollUntilVisible(logout, 300, scrollable: scrollable);
+    await tester.ensureVisible(logout);
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+
+    expect(find.text('退出红果短剧账号？'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(session.isLoggedIn, isTrue);
+    expect(channel.clearSessionCalls, 0);
+
+    await tester.tap(logout);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('确认退出'));
+    await tester.pumpAndSettle();
+
+    expect(session.isLoggedIn, isFalse);
+    expect(channel.clearSessionCalls, 1);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('minimal mine keeps the shared account management entry', (
     tester,
   ) async {
@@ -249,12 +372,16 @@ class _FakeAccountChannel extends AppMethodChannel {
   _FakeAccountChannel() : super('test/hongguo_account_section');
 
   dynamic loginArguments;
+  int clearSessionCalls = 0;
 
   @override
   Future<T?> invokeMethod<T>(String method, [dynamic arguments]) async {
     if (method == 'login') {
       loginArguments = arguments;
       return 'sessionid=hongguo-secret' as T;
+    }
+    if (method == 'clearSession') {
+      clearSessionCalls++;
     }
     return null;
   }

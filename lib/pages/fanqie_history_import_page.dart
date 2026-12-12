@@ -337,12 +337,43 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
     }
   }
 
-  Future<void> _logout() => _run(() async {
-    await _accountSync.logout();
-    if (mounted) {
-      setState(() => _message = '已退出本应用中的番茄网页登录，已采集的数据仍保留');
-    }
-  });
+  Future<bool> _confirmLogout({
+    required String title,
+    required String accountName,
+  }) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(title),
+        content: Text('将清除本应用中的$accountName登录状态，本机书籍、历史和收藏不会删除。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('确认退出'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
+  }
+
+  Future<void> _logout() async {
+    final confirmed = await _confirmLogout(
+      title: '退出番茄小说账号？',
+      accountName: '番茄小说',
+    );
+    if (!confirmed || !mounted) return;
+    await _run(() async {
+      await _accountSync.logout();
+      if (mounted) {
+        setState(() => _message = '已退出本应用中的番茄网页登录，已采集的数据仍保留');
+      }
+    });
+  }
 
   Future<void> _loginAndSync() => _run(() async {
     final error = await _accountSync.login();
@@ -421,10 +452,19 @@ class _FanqieHistoryImportPageState extends State<FanqieHistoryImportPage> {
     });
   });
 
-  Future<void> _logoutHongguo() => _run(() async {
-    await _hongguoSync.logout();
-    if (mounted) setState(() => _message = '已退出红果账号，番茄账号与本机记录仍保留');
-  });
+  Future<void> _logoutHongguo() async {
+    final confirmed = await _confirmLogout(
+      title: '退出红果短剧账号？',
+      accountName: '红果短剧',
+    );
+    if (!confirmed || !mounted) return;
+    await _run(() async {
+      await _hongguoSync.logout();
+      if (mounted) {
+        setState(() => _message = '已退出红果账号，番茄账号与本机记录仍保留');
+      }
+    });
+  }
 
   Future<void> _pullCloudProgress() => _run(() async {
     final result = await _accountSync.pullProgress(forceShelf: true);

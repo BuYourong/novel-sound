@@ -137,37 +137,79 @@ void main() {
     expect(detailIds, ['1002']);
   });
 
-  test('account change before merge discards the stale cloud response', () async {
-    var mergeCalls = 0;
-    var cookieStillCurrent = true;
-    final service = HongguoHistorySyncService(
-      api: _FakeApi(
-        response: {
-          'code': 0,
-          'payload': {
+  test(
+    'metadata outage stops repeated detail waits but keeps importing',
+    () async {
+      final records = <Map<String, dynamic>>[];
+      var detailCalls = 0;
+      final service = HongguoHistorySyncService(
+        api: _FakeApi(
+          response: {
             'code': 0,
-            'data': {
-              'video_data': [_cloudRow(seriesId: '1001', time: 1765000000)],
+            'payload': {
+              'code': 0,
+              'data': {
+                'video_data': [
+                  _cloudRow(seriesId: '1001', time: 1765000000),
+                  _cloudRow(seriesId: '1002', time: 1765000001),
+                ],
+              },
             },
           },
+        ),
+        readLocal: () async => const {},
+        merge: (incoming) async {
+          records.addAll(incoming);
+          return incoming.length;
         },
-      ),
-      readLocal: () async => const {},
-      merge: (_) async {
-        mergeCalls++;
-        return 1;
-      },
-      detail: (_) async => SeriesDetail.empty,
-      canMerge: () => cookieStillCurrent,
-    );
+        detail: (_) async {
+          detailCalls++;
+          throw Exception('main core unavailable');
+        },
+      );
 
-    final future = service.pullHistory(cookie: 'sessionid=secret');
-    cookieStillCurrent = false;
-    final result = await future;
+      final result = await service.pullHistory(cookie: 'sessionid=secret');
 
-    expect(mergeCalls, 0);
-    expect(result.merged, 0);
-  });
+      expect(result.merged, 2);
+      expect(records.map((row) => row['seriesId']).toSet(), {'1001', '1002'});
+      expect(detailCalls, 1);
+    },
+  );
+
+  test(
+    'account change before merge discards the stale cloud response',
+    () async {
+      var mergeCalls = 0;
+      var cookieStillCurrent = true;
+      final service = HongguoHistorySyncService(
+        api: _FakeApi(
+          response: {
+            'code': 0,
+            'payload': {
+              'code': 0,
+              'data': {
+                'video_data': [_cloudRow(seriesId: '1001', time: 1765000000)],
+              },
+            },
+          },
+        ),
+        readLocal: () async => const {},
+        merge: (_) async {
+          mergeCalls++;
+          return 1;
+        },
+        detail: (_) async => SeriesDetail.empty,
+        canMerge: () => cookieStillCurrent,
+      );
+
+      final future = service.pullHistory(cookie: 'sessionid=secret');
+      cookieStillCurrent = false;
+      final result = await future;
+
+      expect(mergeCalls, 0);
+      expect(result.merged, 0);
+    },
+  );
 
   test(
     'stale progress still resolves missing video type as metadata only',

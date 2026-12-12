@@ -298,6 +298,22 @@ class WebviewController extends ValueNotifier<WebviewValue> {
     return jsonDecode(raw ?? '{}') as Map<String, dynamic>;
   }
 
+  /// 读取固定产品站点的 Cookie，包括 HttpOnly 条目。
+  Future<Map<String, dynamic>> getAccountCookies(String provider) async {
+    final raw = await _methodChannel.invokeMethod<String>(
+      'getAccountCookies',
+      provider,
+    );
+    return jsonDecode(raw ?? '{}') as Map<String, dynamic>;
+  }
+
+  /// 只清除指定产品的会话 Cookie，不影响另一个账号的 WebView 会话。
+  Future<void> clearAccountCookies(String provider) async {
+    if (_isDisposed) return;
+    assert(value.isInitialized);
+    await _methodChannel.invokeMethod<void>('clearAccountCookies', provider);
+  }
+
   /// Clears browser cookies.
   Future<void> clearCookies() async {
     if (_isDisposed) {

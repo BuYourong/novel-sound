@@ -634,11 +634,35 @@ void WebviewBridge::HandleMethodCall(
     return result->Error(kMethodFailed);
   }
 
-  if (method_name == "getFanqieCookies") {
+  if (method_name == "getFanqieCookies" ||
+      method_name == "getAccountCookies") {
+    std::string provider = "fanqie";
+    if (method_name == "getAccountCookies") {
+      if (const auto value = std::get_if<std::string>(method_call.arguments())) {
+        provider = *value;
+      } else {
+        return result->Error(kErrorInvalidArgs);
+      }
+    }
     std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> shared_result = std::move(result);
-    webview_->GetFanqieCookies([shared_result](bool success, const std::string& json) {
+    webview_->GetAccountCookies(provider, [shared_result](bool success, const std::string& json) {
       if (success) shared_result->Success(json);
       else shared_result->Error(kMethodFailed, "Cannot read official session.");
+    });
+    return;
+  }
+
+  if (method_name == "clearAccountCookies") {
+    std::string provider;
+    if (const auto value = std::get_if<std::string>(method_call.arguments())) {
+      provider = *value;
+    } else {
+      return result->Error(kErrorInvalidArgs);
+    }
+    std::shared_ptr<flutter::MethodResult<flutter::EncodableValue>> shared_result = std::move(result);
+    webview_->ClearAccountCookies(provider, [shared_result](bool success, const std::string&) {
+      if (success) shared_result->Success();
+      else shared_result->Error(kMethodFailed, "Cannot clear official session.");
     });
     return;
   }

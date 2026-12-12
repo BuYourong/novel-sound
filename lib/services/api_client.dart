@@ -232,6 +232,7 @@ class ApiClient {
     required String groupId,
     required String itemVersion,
     required int paraIndex,
+    int count = 20,
     String? cursor,
   }) async {
     final response = await _accountWrite(
@@ -246,7 +247,7 @@ class ApiClient {
         'server_channel': 38,
         'item_version': itemVersion,
         'para_index': paraIndex,
-        'count': 20,
+        'count': count,
         if (cursor != null && cursor.isNotEmpty) 'cursor': cursor,
       },
     );

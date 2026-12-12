@@ -112,6 +112,7 @@ android {
             useLegacyPackaging = true
             // Keep the pinned core byte-for-byte identical to prebuilt/core.
             keepDebugSymbols += "**/libfqapi_core.so"
+            keepDebugSymbols += "**/libfq_account_core.so"
         }
     }
 
@@ -203,27 +204,38 @@ flutter {
     source = "../.."
 }
 
-// Most core binaries follow the App version. Android temporarily stays on
-// the +212 account-sync build until its patch is ported to the +213 core.
+// 主核心版本与 pubspec/Flutter 保持一致；账号库独立版本化，不随主核心升级。
 // C crypto/tempo libraries are still built from native/.
 val coreDirectory = rootProject.file("../prebuilt/core")
-val androidCoreVersion = "1.0.207+212"
+val pubspecVersion = rootProject.file("../pubspec.yaml").readText()
+val mainCoreVersion = Regex("""(?m)^version:\s*([^\s#]+)""")
+    .find(pubspecVersion)
+    ?.groupValues
+    ?.get(1)
+    ?: throw GradleException("无法从 pubspec.yaml 读取主核心版本")
+val accountCoreVersion = Regex("""(?m)^account_core_version:\s*([^\s#]+)""")
+    .find(pubspecVersion)
+    ?.groupValues
+    ?.get(1)
+    ?: throw GradleException("无法从 pubspec.yaml 读取账号核心版本")
 val coreArtifacts = listOf(
-    "arm64-v8a" to "fqapi_core-$androidCoreVersion-android-arm64.so",
-    "armeabi-v7a" to "fqapi_core-$androidCoreVersion-android-armv7.so",
+    Triple("arm64-v8a", "fqapi_core-$mainCoreVersion-android-arm64.so", "libfqapi_core.so"),
+    Triple("armeabi-v7a", "fqapi_core-$mainCoreVersion-android-armv7.so", "libfqapi_core.so"),
+    Triple("arm64-v8a", "fq_account_core-$accountCoreVersion-android-arm64.so", "libfq_account_core.so"),
+    Triple("armeabi-v7a", "fq_account_core-$accountCoreVersion-android-armv7.so", "libfq_account_core.so"),
 )
 val preparePrecompiledCore = tasks.register("preparePrecompiledCore") {
     group = "build setup"
     description = "Stages the checked-in Android core binaries."
     inputs.files(coreArtifacts.map { (_, artifact) -> coreDirectory.resolve(artifact) })
-    outputs.files(coreArtifacts.map { (abi, _) ->
-        layout.projectDirectory.file("src/main/jniLibs/$abi/libfqapi_core.so")
+    outputs.files(coreArtifacts.map { (abi, _, outputName) ->
+        layout.projectDirectory.file("src/main/jniLibs/$abi/$outputName")
     })
     doLast {
-        for ((abi, artifact) in coreArtifacts) {
+        for ((abi, artifact, outputName) in coreArtifacts) {
             val source = coreDirectory.resolve(artifact)
             val destination = layout.projectDirectory.file(
-                "src/main/jniLibs/$abi/libfqapi_core.so"
+                "src/main/jniLibs/$abi/$outputName"
             ).asFile
             destination.parentFile.mkdirs()
             source.copyTo(destination, overwrite = true)
@@ -240,8 +252,10 @@ val verifyRequiredNativeLibraries = tasks.register("verifyRequiredNativeLibrarie
         Triple("arm64-v8a", 2, 183),
         Triple("armeabi-v7a", 1, 40),
     )
-    val nativeFiles = nativeLibraries.map { (abi, _, _) ->
-        layout.projectDirectory.file("src/main/jniLibs/$abi/libfqapi_core.so").asFile
+    val nativeFiles = nativeLibraries.flatMap { (abi, _, _) ->
+        listOf("libfqapi_core.so", "libfq_account_core.so").map { name ->
+            layout.projectDirectory.file("src/main/jniLibs/$abi/$name").asFile
+        }
     }
     // Optional inputs let the task report missing files with setup guidance,
     // instead of Gradle failing input validation before our check can run.
@@ -261,9 +275,12 @@ val verifyRequiredNativeLibraries = tasks.register("verifyRequiredNativeLibrarie
                 )
             }
         }
-        val failures = nativeLibraries.mapIndexedNotNull { index, (abi, elfClass, machine) ->
-            val library = nativeFiles[index]
-            when {
+        val failures = nativeLibraries.flatMap { (abi, elfClass, machine) ->
+            listOf("libfqapi_core.so", "libfq_account_core.so").mapNotNull { name ->
+                val library = layout.projectDirectory.file(
+                    "src/main/jniLibs/$abi/$name"
+                ).asFile
+                val failure = when {
                 !library.isFile -> "${library.name} ($abi): missing (${library.path})"
                 library.length() == 0L -> "${library.name} ($abi): empty file"
                 library.length() < 64L -> "${library.name} ($abi): truncated ELF header"
@@ -285,6 +302,8 @@ val verifyRequiredNativeLibraries = tasks.register("verifyRequiredNativeLibrarie
                         "${library.name} ($abi): cannot read ELF header (${error.message})"
                     }
                 }
+                }
+                failure
             }
         }
         if (failures.isNotEmpty()) {

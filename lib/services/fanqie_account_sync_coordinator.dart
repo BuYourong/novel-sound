@@ -17,7 +17,7 @@ enum FanqieSyncAvailability { unsupported, signedOut, ready }
 
 /// 连接账号会话、API 与进度队列的应用级协调器。
 ///
-/// 只有 Android 启用账号写入；其他平台保留原有一次性导入，不显示同步入口。
+/// Android 与 Windows 启用账号同步；其他平台保留原有一次性导入。
 class FanqieAccountSyncCoordinator extends ChangeNotifier {
   FanqieAccountSyncCoordinator({
     FanqieAccountSession? session,
@@ -57,10 +57,13 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
   Future<int?>? _shelfFlight;
   String? _shelfError;
   int _accountGeneration = 0;
+  Future<void>? _initializeFlight;
 
   FanqieAccountSession get session => _session;
   bool get supported =>
-      !androidOnly || defaultTargetPlatform == TargetPlatform.android;
+      !androidOnly ||
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.windows;
   bool get canWrite => supported && _writeSupported && _session.isLoggedIn;
   FanqieSyncAvailability get availability => !supported
       ? FanqieSyncAvailability.unsupported
@@ -75,8 +78,17 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
   String? get shelfError => _shelfError;
   bool get busy => _busy;
 
-  Future<void> initialize() async {
-    if (!supported) return;
+  Future<void> initialize() {
+    if (!supported) return Future.value();
+    // 启动失败页和正常启动都可能触发初始化，共享同一个 Future，
+    // 避免重复恢复会话、查询能力和拉取云端进度。
+    return _initializeFlight ??= _initializeOnce().onError((error, stack) {
+      _initializeFlight = null;
+      Error.throwWithStackTrace(error!, stack);
+    });
+  }
+
+  Future<void> _initializeOnce() async {
     await _session.restore();
     await checkCapabilities();
     if (_session.isLoggedIn) unawaited(pullProgress());
@@ -113,7 +125,9 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
     _lastError = null;
     notifyListeners();
     try {
-      final cookie = await _accountChannel.invokeMethod<String>('login');
+      final cookie = await _accountChannel.invokeMethod<String>('login', {
+        'provider': 'fanqie',
+      });
       // 用户关闭登录窗口时保留原有状态，不当作成功或失败。
       if (cookie == null || cookie.isEmpty) return null;
       await _session.save(cookie);
@@ -144,7 +158,9 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
 
   Future<void> logout() async {
     try {
-      await _accountChannel.invokeMethod<void>('clearSession');
+      await _accountChannel.invokeMethod<void>('clearSession', {
+        'provider': 'fanqie',
+      });
     } catch (_) {
       // 即使原生清理失败，也必须删除本应用保存的 Cookie。
     }
@@ -268,6 +284,7 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
     required String groupId,
     required String itemVersion,
     required int paraIndex,
+    int count = 20,
     String? cursor,
   }) async {
     final cookie = _session.cookie;
@@ -279,6 +296,7 @@ class FanqieAccountSyncCoordinator extends ChangeNotifier {
         groupId: groupId,
         itemVersion: itemVersion,
         paraIndex: paraIndex,
+        count: count,
         cursor: cursor,
       );
     } on ApiException catch (error) {

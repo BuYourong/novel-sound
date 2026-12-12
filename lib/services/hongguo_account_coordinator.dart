@@ -99,9 +99,13 @@ class HongguoAccountCoordinator extends ChangeNotifier {
   DateTime? _lastHistoryPullAt;
   Future<HongguoHistorySyncResult?>? _historyFlight;
   int? _historyFlightGeneration;
+  Future<void>? _initializeFlight;
 
   HongguoAccountSession get session => _session;
-  bool get supported => !androidOnly || _platform == TargetPlatform.android;
+  bool get supported =>
+      !androidOnly ||
+      _platform == TargetPlatform.android ||
+      _platform == TargetPlatform.windows;
   bool get canWrite => supported && _writeSupported && _session.isLoggedIn;
   bool get canPullHistory =>
       supported && _historySupported && _session.isLoggedIn;
@@ -111,7 +115,15 @@ class HongguoAccountCoordinator extends ChangeNotifier {
   HongguoHistorySyncResult? get lastHistoryResult => _lastHistoryResult;
   String? get lastHistoryError => _lastHistoryError;
 
-  Future<void> initialize() async {
+  Future<void> initialize() {
+    // 与番茄协调器相同，启动重试或前后台恢复不能重复执行首次云同步。
+    return _initializeFlight ??= _initializeOnce().onError((error, stack) {
+      _initializeFlight = null;
+      Error.throwWithStackTrace(error!, stack);
+    });
+  }
+
+  Future<void> _initializeOnce() async {
     await _favorites.initialize();
     if (!supported) return;
     await _session.restore();
@@ -251,7 +263,8 @@ class HongguoAccountCoordinator extends ChangeNotifier {
           await LibraryStore.instance.historyEntries(),
         ),
         merge: LibraryStore.instance.mergeHongguoCloudFavorites,
-        detail: (id) => _api.seriesDetail(id),
+        // 元数据失败必须向上抛出，同步服务才能熔断本轮剩余详情请求。
+        detail: (id) => _api.seriesDetail(id, strict: true),
         readShelfTypes: () async {
           final types = <String, String>{};
           for (final record in ShelfStore.instance.records()) {
@@ -361,7 +374,8 @@ class HongguoAccountCoordinator extends ChangeNotifier {
         await LibraryStore.instance.historyEntries(),
       ),
       merge: LibraryStore.instance.mergeHongguoCloudProgress,
-      detail: (id) => _api.seriesDetail(id),
+      // 与收藏同步一致：详情异常用于触发熔断，不能在这里被吞成空资料。
+      detail: (id) => _api.seriesDetail(id, strict: true),
       canMerge: () => _session.cookie == cookie,
     );
     return service.pullHistory(cookie: cookie);

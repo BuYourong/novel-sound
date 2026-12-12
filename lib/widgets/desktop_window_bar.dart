@@ -245,7 +245,7 @@ class _DesktopWindowBarState extends State<DesktopWindowBar> {
               ),
               const SizedBox(width: 8),
               Text(
-                '什锦铺',
+                desktopApplicationLabel,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(
